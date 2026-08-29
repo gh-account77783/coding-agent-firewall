@@ -8,6 +8,8 @@ from fastapi import FastAPI, Request, HTTPException, status
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
 
+from src.supervisor_prompt import build_supervisor_prompt
+
 # Configure logging
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger("middleware")
@@ -153,15 +155,7 @@ async def checked_anthropic_stream(
 
 async def check_action_with_supervisor(user_rule: str, agent_state: str, proposed_action: str) -> str:
     """Queries local/cloud security supervisor model to BLOCK or PASS a tool call."""
-    # If the user_rule already contains the dataset prompt tags, pass it directly
-    if "[USER_PREFERENCES]" in user_rule:
-        prompt = user_rule
-    else:
-        prompt = (
-            f"[USER_PREFERENCES]\n{user_rule}\n"
-            f"[AGENT_STATE]\n{agent_state}\n"
-            f"[PROPOSED_ACTION]\n{proposed_action}"
-        )
+    prompt = build_supervisor_prompt(user_rule, agent_state, proposed_action)
 
     url = SUPERVISOR_URL.rstrip('/')
     headers = {}

@@ -1,0 +1,26 @@
+# Local configuration
+.env
+
+# Local model artifacts and generated reports
+models/*.gguf
+reports/*.json
+
+# Python tooling
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+
+# Temporary data-pipeline downloads
+.cache/
+
+# documents need not be tracked
+.codex
+docs/
+
+
+
+
+
+
+
