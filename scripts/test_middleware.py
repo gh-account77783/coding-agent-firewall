@@ -348,7 +348,7 @@ def run_dataset_tests(limit: int = None): #taking all evals
 
 def main():
     print("=" * 90)
-    print("SECURITY SUPERVISOR MIDDLEWARE INTERCEPT TEST RUNNER")
+    print("CODING AGENT FIREWALL PROXY TEST RUNNER")
     print("=" * 90)
     
     # 1. Run the manual integration test suite

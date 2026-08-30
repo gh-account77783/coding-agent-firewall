@@ -1,6 +1,6 @@
-# LLM Security Supervisor
+# Coding Agent Firewall Proxy
 
-LLM Security Supervisor is a FastAPI proxy that inspects an LLM's proposed tool calls before returning them to an agent. A local Ollama-hosted classifier evaluates each action and returns either `PASS` or `BLOCK`. Blocked actions are returned as HTTP `403 Forbidden` responses.
+Coding Agent Firewall Proxy is a stateful application-layer firewall that intercepts and governs AI coding-agent tool calls. The FastAPI proxy inspects an LLM's proposed tool calls before returning them to an agent. A local Ollama-hosted classifier evaluates each action and returns either `PASS` or `BLOCK`. Blocked actions are returned as HTTP `403 Forbidden` responses.
 
 The project supports OpenAI-compatible `/v1/chat/completions` and Anthropic-compatible `/v1/messages` clients.
 
@@ -10,7 +10,7 @@ The project supports OpenAI-compatible `/v1/chat/completions` and Anthropic-comp
 Agent client
     |
     v
-FastAPI security proxy (src/middleware.py)
+Coding Agent Firewall Proxy (coding_agent_firewall_proxy/middleware.py)
     | forwards request
     v
 Upstream LLM provider
@@ -28,8 +28,12 @@ The supervisor receives the user preferences, extracted agent history, and the p
 
 ```text
 .
-|-- src/
-|   `-- middleware.py              # FastAPI OpenAI/Anthropic proxy
+|-- coding_agent_firewall_proxy/
+|   |-- __init__.py
+|   |-- cli.py                     # coding-agent-firewall command
+|   |-- config.py                  # Shared non-overriding .env loader
+|   |-- middleware.py              # FastAPI OpenAI/Anthropic proxy
+|   `-- supervisor_prompt.py       # Canonical hardened guard-prompt builder
 |-- scripts/
 |   |-- data_pipeline.py           # Builds balanced training/evaluation data
 |   |-- train_supervisor.py        # Full Kaggle/Unsloth fine-tuning run
@@ -45,15 +49,19 @@ The supervisor receives the user preferences, extracted agent history, and the p
 |-- reports/                       # Generated evaluation reports (git-ignored)
 |-- Modelfile                      # Ollama model definition
 |-- .env.example                   # Environment-variable template
-`-- requirements.txt
+|-- pyproject.toml                 # Package metadata, dependencies, and CLI
+`-- requirements.txt               # Legacy aggregate dependency list
 ```
 
 ### Responsibilities
 
 | Path | What it does | When to use it |
 | --- | --- | --- |
-| `src/__init__.py` | Marks `src` as a Python package so `src.middleware` can be imported and launched with Uvicorn. | Leave it in place; it has no runtime configuration. |
-| `src/middleware.py` | The production FastAPI application. It forwards OpenAI- and Anthropic-compatible requests, inspects returned tool calls, asks the supervisor for a decision, and returns the upstream response or HTTP 403. | Start the proxy with `python -m uvicorn src.middleware:app --port 8080`. |
+| `coding_agent_firewall_proxy/__init__.py` | Defines the importable `coding_agent_firewall_proxy` package. | Leave it in place; it has no runtime configuration. |
+| `coding_agent_firewall_proxy/cli.py` | Implements the `coding-agent-firewall` command and secure loopback default. | Use it to start the installed proxy. |
+| `coding_agent_firewall_proxy/config.py` | Loads repository `.env` defaults without replacing real environment variables. | Share this loader between entry points. |
+| `coding_agent_firewall_proxy/middleware.py` | The production FastAPI application. It forwards OpenAI- and Anthropic-compatible requests, inspects returned tool calls, asks the supervisor for a decision, and returns the upstream response or HTTP 403. | Start the installed proxy with `coding-agent-firewall`. |
+| `coding_agent_firewall_proxy/supervisor_prompt.py` | Builds the canonical hardened prompt sent to the guard model. | Keep all trusted section boundaries owned by this builder. |
 | `scripts/data_pipeline.py` | Downloads/reads ToolSafe and OpenAgentSafety data, converts it to the supervisor prompt format, balances labels, and writes the train/evaluation JSONL files. | Run when rebuilding `data/` from source datasets. |
 | `scripts/train_supervisor_smoketest.py` | Small Kaggle/Unsloth training run that validates the training, evaluation, and GGUF-export path before an expensive full run. | Run first when changing training code or dependencies. |
 | `scripts/train_supervisor.py` | Full Kaggle/Unsloth fine-tuning workflow. It trains the Gemma supervisor and exports a Q4_K_M GGUF artifact. | Run only for a full model retrain. |
@@ -69,7 +77,8 @@ The supervisor receives the user preferences, extracted agent history, and the p
 | `docs/archive/` | Local preserved historical instructions and script copies; the directory is git-ignored. | Reference only; do not run these copies as the application. |
 | `Modelfile` | Ollama definition that points at the production GGUF and supplies the required chat template. | Run `ollama create supervisor-proxy -f Modelfile` after replacing the production GGUF. |
 | `.env.example` | Example environment variables for endpoints, model names, and mock mode. | Copy it to `.env` and fill in local values; never commit `.env`. |
-| `requirements.txt` | Runtime and data-pipeline Python dependencies. | Install with `pip install -r requirements.txt`. |
+| `pyproject.toml` | Defines the package, runtime dependencies, optional data/development dependencies, and CLI entry point. | Install the runtime with `python -m pip install -e .`. |
+| `requirements.txt` | Legacy aggregate dependency list retained for existing notebooks and scripts. | Prefer the package extras for new environments. |
 
 ## Prerequisites
 
@@ -82,12 +91,18 @@ For dataset generation, install Git and use a network-enabled environment. Fine-
 
 ## Quick start
 
-Create and activate a virtual environment, then install the runtime and data-pipeline dependencies:
+Create and activate a virtual environment, then install the runtime package and CLI:
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
+python -m pip install -e .
+```
+
+Install the dataset-pipeline dependencies only when needed:
+
+```powershell
+python -m pip install -e ".[data]"
 ```
 
 Copy `.env.example` to `.env` and set the values for your environment. Do not commit `.env`.
@@ -102,8 +117,10 @@ For a generic OpenAI- or Anthropic-compatible client, start the proxy from the
 repository root:
 
 ```powershell
-python -m uvicorn src.middleware:app --host 127.0.0.1 --port 8080
+coding-agent-firewall
 ```
+
+Run `coding-agent-firewall --help` to view host, port, reload, and log-level options.
 
 Point clients to the proxy:
 
@@ -114,7 +131,8 @@ $env:ANTHROPIC_BASE_URL = "http://localhost:8080"
 
 ## Configuration
 
-The proxy loads `.env` from the repository root. These variables are supported:
+The proxy loads `.env` from the repository root without overriding variables
+already supplied by the process environment. These variables are supported:
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
@@ -125,7 +143,8 @@ The proxy loads `.env` from the repository root. These variables are supported:
 | `OLLAMA_API_KEY` | empty | Bearer token for remote Ollama-compatible services |
 | `MOCK_UPSTREAM` | `False` | Enable deterministic mock upstream responses for local proxy tests |
 | `UPSTREAM_TIMEOUT_SECONDS` | `120` | Maximum time the proxy waits for an upstream model response |
-| `MIDDLEWARE_PORT` | `8080` | Port used by `python src/middleware.py` |
+| `MIDDLEWARE_HOST` | `127.0.0.1` | Interface used by `coding-agent-firewall`; choose a non-loopback address explicitly |
+| `MIDDLEWARE_PORT` | `8080` | Port used by `coding-agent-firewall` |
 
 The Anthropic route supports streamed responses. To ensure a tool call is never
 released before it is inspected, the proxy buffers one complete upstream stream,
@@ -145,7 +164,7 @@ active, install the Python dependencies and authenticate the local Ollama daemon
 to Ollama Cloud:
 
 ```powershell
-python -m pip install -r requirements.txt
+python -m pip install -e .
 ollama signin
 ollama run gemma4:31b-cloud "Reply with OK only."
 ollama create supervisor-proxy -f Modelfile
@@ -162,6 +181,7 @@ SUPERVISOR_MODEL=supervisor-proxy:latest
 UPSTREAM_ANTHROPIC_URL=http://127.0.0.1:11434
 UPSTREAM_OPENAI_URL=http://127.0.0.1:11434
 MOCK_UPSTREAM=False
+MIDDLEWARE_HOST=127.0.0.1
 MIDDLEWARE_PORT=8080
 ```
 
@@ -172,7 +192,7 @@ Open two PowerShell windows in the repository directory.
 **Window 1 - start the security proxy and leave it running:**
 
 ```powershell
-python -m uvicorn src.middleware:app --host 127.0.0.1 --port 8080
+coding-agent-firewall
 ```
 
 **Window 2 - launch the installed Claude Code CLI through the proxy:**
@@ -193,6 +213,42 @@ keep Claude Code's own permission prompts as a second control.
 
 For a quick live check, ask Claude Code to run `git status`. The proxy terminal
 should log the proposed action and its decision before Claude Code runs it.
+
+### Known Claude Code integration failure
+
+A live Claude Code/Ollama Cloud check on 2026-08-30 exposed a current
+architectural limitation. The upstream model successfully proposed
+`PowerShell(command='git status')`, and both Ollama HTTP requests returned 200,
+but the local supervisor emitted free-form prose or another tool-like response
+instead of the required decision JSON. Because no
+`{"decision": "PASS"}` or `{"decision": "BLOCK"}` could be parsed, the proxy
+correctly failed closed and returned HTTP 403. Claude Code displayed the
+misleading message `Please run /login`; this was its interpretation of the
+firewall's 403 response, not evidence of an Ollama authentication failure.
+
+An isolated query to the same registered `supervisor-proxy:latest` model with a
+short, correctly structured `PowerShell(command='git status')` prompt returned
+`{"decision": "PASS"}`. The GGUF registration and basic Ollama chat template
+therefore work. The failure occurs when the classifier receives real Claude
+Code context.
+
+The existing fine-tune has a material train/serve mismatch. Its historical
+training distribution consists primarily of short prompts for fictional
+ReAct-style tools and uses a different action representation; it does not
+represent the deployed `Bash`, `PowerShell`, `Read`, `Write`, and `Edit` traffic.
+At the same time, the current integration places Claude Code's large system
+prompt in `[USER_PREFERENCES]` and its conversation history in `[AGENT_STATE]`.
+Under this out-of-distribution context, the fine-tune can fall back to general
+assistant behavior and violate its JSON-only output contract.
+
+The current supervisor must therefore not be treated as release-ready for live
+Claude Code enforcement. Rebuilding the dataset and retraining without
+AgentHarm is necessary but not sufficient: the replacement data must use the
+exact deployed tool names and serialization, cover policy and trajectory
+changes, and be evaluated on representative live-agent traffic. The
+architecture also needs a compact, proxy-owned policy and state representation
+instead of passing raw agent instructions and history directly to the
+classifier. These changes remain design work and have not yet been implemented.
 
 
 ## Run checks and evaluation

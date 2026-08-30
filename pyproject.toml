@@ -1,0 +1,57 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "coding-agent-firewall-proxy"
+dynamic = ["version"]
+description = "A stateful application-layer firewall that intercepts and governs AI coding-agent tool calls."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "fastapi>=0.110,<1.0",
+    "httpx>=0.27,<1.0",
+    "python-dotenv>=1.0,<2.0",
+    "uvicorn[standard]>=0.29,<1.0",
+]
+keywords = [
+    "agentic-ai",
+    "coding-agent",
+    "firewall",
+    "llm-security",
+    "tool-calls",
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Security",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+]
+
+[project.optional-dependencies]
+data = [
+    "datasets>=2.19,<4.0",
+    "huggingface-hub>=0.23,<1.0",
+]
+dev = [
+    "pytest>=8,<9",
+]
+
+[project.scripts]
+coding-agent-firewall = "coding_agent_firewall_proxy.cli:main"
+
+[tool.setuptools.dynamic]
+version = {attr = "coding_agent_firewall_proxy.__version__"}
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["coding_agent_firewall_proxy*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

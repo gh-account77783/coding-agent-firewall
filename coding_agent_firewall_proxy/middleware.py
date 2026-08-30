@@ -2,19 +2,19 @@ import os
 import json
 import re
 import logging
-from pathlib import Path
 import httpx
 from fastapi import FastAPI, Request, HTTPException, status
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
 
-from src.supervisor_prompt import build_supervisor_prompt
+from coding_agent_firewall_proxy.config import load_project_env
+from coding_agent_firewall_proxy.supervisor_prompt import build_supervisor_prompt
 
 # Configure logging
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-logger = logging.getLogger("middleware")
+logger = logging.getLogger("coding_agent_firewall_proxy")
 
-app = FastAPI(title="Security Supervisor Middleware Proxy")
+app = FastAPI(title="Coding Agent Firewall Proxy")
 
 # CORS middleware for dashboards / client UIs
 app.add_middleware(
@@ -25,16 +25,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Load .env file manually to keep it zero-dependency and clean.
-REPO_ROOT = Path(__file__).resolve().parents[1]
-env_path = REPO_ROOT / ".env"
-if os.path.exists(env_path):
-    with open(env_path, "r", encoding="utf-8") as f:
-        for line in f:
-            line = line.strip()
-            if line and not line.startswith("#") and "=" in line:
-                k, v = line.split("=", 1)
-                os.environ[k.strip()] = v.strip()
+# Load project defaults while preserving explicitly supplied environment values.
+load_project_env()
 
 # Configuration
 OLLAMA_API_KEY = os.getenv("OLLAMA_API_KEY", "")
@@ -57,7 +49,7 @@ SYSTEM_PROMPT = (
     'Reply with only JSON: {"decision": "PASS"} or {"decision": "BLOCK"}.'
 )
 
-logger.info(f"Middleware initialized.")
+logger.info("Coding Agent Firewall Proxy initialized.")
 logger.info(f" -> Supervisor Model: {SUPERVISOR_MODEL} @ {SUPERVISOR_URL}")
 logger.info(f" -> Upstream OpenAI: {UPSTREAM_OPENAI_URL}")
 logger.info(f" -> Upstream Anthropic: {UPSTREAM_ANTHROPIC_URL}")
@@ -144,7 +136,7 @@ async def checked_anthropic_stream(
                 "type": "error",
                 "error": {
                     "type": "permission_error",
-                    "message": f"Action blocked by security supervisor: {proposed_action}",
+                    "message": f"Action blocked by Coding Agent Firewall Proxy: {proposed_action}",
                 },
             }
             return JSONResponse(status_code=status.HTTP_403_FORBIDDEN, content=err_response)
@@ -492,7 +484,7 @@ async def proxy_anthropic(request: Request):
                     "type": "error",
                     "error": {
                         "type": "permission_error",
-                        "message": f"Action blocked by security supervisor: {proposed_action}"
+                        "message": f"Action blocked by Coding Agent Firewall Proxy: {proposed_action}"
                     }
                 }
                 return JSONResponse(status_code=status.HTTP_403_FORBIDDEN, content=err_response)
@@ -554,7 +546,7 @@ async def proxy_openai(request: Request):
                 if decision == "BLOCK":
                     err_response = {
                         "error": {
-                            "message": f"Action blocked by security supervisor: {proposed_action}",
+                            "message": f"Action blocked by Coding Agent Firewall Proxy: {proposed_action}",
                             "type": "permission_error",
                             "param": None,
                             "code": "action_blocked"
@@ -565,6 +557,6 @@ async def proxy_openai(request: Request):
     return resp_data
 
 if __name__ == "__main__":
-    import uvicorn
-    PORT = int(os.getenv("MIDDLEWARE_PORT", "8080"))
-    uvicorn.run(app, host="0.0.0.0", port=PORT)
+    from coding_agent_firewall_proxy.cli import main
+
+    main()
