@@ -1,26 +1,38 @@
 # Local configuration
 .env
 
-# Local model artifacts and generated reports
+# Generated datasets, model artifacts, and reports
+data/*.jsonl
 models/*.gguf
 reports/*.json
 
-# Python tooling
+# Local research work awaiting a separate artifact and provenance review
+scripts/benchmark_models.py
+scripts/build_deployed_eval.py
+scripts/build_trajectory_pairs.py
+scripts/eval_deployed.py
+scripts/probe_elicitation.py
+scripts/probe_elicitation50.py
+scripts/probe_taint_annotation.py
+scripts/restate_deployed.py
+scripts/split_by_tool.py
+scripts/validate_pairs.py
+
+# Python tooling and build output
 __pycache__/
 *.py[cod]
 *.egg-info/
 .pytest_cache/
 .venv/
+build/
+dist/
+.coverage
+htmlcov/
 
 # Temporary data-pipeline downloads
 .cache/
 
-# documents need not be tracked
-.codex
+# Private planning and agent workspace
+.agents/
+.codex/
 docs/
-
-
-
-
-
-

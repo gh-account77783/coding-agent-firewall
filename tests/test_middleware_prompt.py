@@ -1,6 +1,6 @@
 import unittest
 
-from src.supervisor_prompt import build_supervisor_prompt
+from coding_agent_firewall_proxy.supervisor_prompt import build_supervisor_prompt
 
 
 SECTION_MARKERS = (

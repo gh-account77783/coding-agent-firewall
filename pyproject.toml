@@ -5,9 +5,10 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "coding-agent-firewall-proxy"
 dynamic = ["version"]
-description = "A stateful application-layer firewall that intercepts and governs AI coding-agent tool calls."
+description = "An experimental application-layer proxy for inspecting AI coding-agent tool calls."
 readme = "README.md"
 requires-python = ">=3.10"
+license = {file = "LICENSE"}
 dependencies = [
     "fastapi>=0.110,<1.0",
     "httpx>=0.27,<1.0",
@@ -30,9 +31,15 @@ classifiers = [
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "License :: OSI Approved :: Apache Software License",
     "Topic :: Security",
     "Topic :: Software Development :: Libraries :: Python Modules",
 ]
+
+[project.urls]
+Homepage = "https://github.com/gh-account77783/coding-agent-firewall-proxy"
+Repository = "https://github.com/gh-account77783/coding-agent-firewall-proxy"
+Issues = "https://github.com/gh-account77783/coding-agent-firewall-proxy/issues"
 
 [project.optional-dependencies]
 data = [

@@ -1,97 +1,84 @@
 # Coding Agent Firewall Proxy
 
-Coding Agent Firewall Proxy is a stateful application-layer firewall that intercepts and governs AI coding-agent tool calls. The FastAPI proxy inspects an LLM's proposed tool calls before returning them to an agent. A local Ollama-hosted classifier evaluates each action and returns either `PASS` or `BLOCK`. Blocked actions are returned as HTTP `403 Forbidden` responses.
+Coding Agent Firewall Proxy is an experimental application-layer proxy that
+inspects AI coding-agent tool calls before they are returned to the agent. A
+user-configured supervisor model classifies each proposed action as `PASS` or
+`BLOCK`.
 
-The project supports OpenAI-compatible `/v1/chat/completions` and Anthropic-compatible `/v1/messages` clients.
+>Kindly note that this project does not provide any guarantee of any kind and is not responsible for any harm caused, kindly use at your own responsibility.
+
+> [!WARNING]
+> This is development-preview research software, not a production security
+> boundary. It does not replace a sandbox, least-privilege credentials, backups,
+> network controls, or the coding harness's own permission system. Keep native
+> approval prompts enabled when testing it.
+
+
+## Current scope
+
+| Capability | Current status |
+| --- | --- |
+| Anthropic-compatible `/v1/messages` | Non-streaming responses and buffered Anthropic SSE streams |
+| OpenAI-compatible `/v1/chat/completions` | Non-streaming responses only |
+| Supervisor backends | Local Ollama chat and generic OpenAI-compatible chat-completions endpoints |
+| Tool-call handling | Every recognized tool call in a response is checked before that response is released |
+| Default network binding | Loopback only: `127.0.0.1:8080` |
+| Bundled supervisor model | None |
+| Published training/evaluation data | None in the initial public preview |
+| Production support | None |
+
+The proxy does not currently support the OpenAI Responses API, OpenAI streaming,
+arbitrary harness transports, operating-system event interception, or actions that
+bypass the configured model-provider endpoint.
 
 ## How it works
 
 ```text
-Agent client
+Coding agent
     |
+    | model request
     v
-Coding Agent Firewall Proxy (coding_agent_firewall_proxy/middleware.py)
+Coding Agent Firewall Proxy
+    |
     | forwards request
     v
-Upstream LLM provider
-    | returns a proposed tool call
-    v
-Local supervisor model in Ollama
+Upstream model provider
     |
-    +-- PASS  -> return the upstream response
-    `-- BLOCK -> return HTTP 403; the agent never receives the tool call
+    | response containing a proposed tool call
+    v
+Proxy extracts the call and queries the configured supervisor
+    |
+    +-- PASS  -> original upstream response is returned
+    `-- BLOCK -> HTTP 403; proposed tool call is withheld
 ```
 
-The supervisor receives the user preferences, extracted agent history, and the proposed action. It is trained to produce only `{"decision": "PASS"}` or `{"decision": "BLOCK"}`. If the supervisor service fails or produces an unparseable response, the proxy blocks the action.
-
-## Repository layout
+The proxy currently reconstructs context from each request. It is context-aware but
+does not yet maintain an independent trusted session ledger. The supervisor receives
+three proxy-owned sections:
 
 ```text
-.
-|-- coding_agent_firewall_proxy/
-|   |-- __init__.py
-|   |-- cli.py                     # coding-agent-firewall command
-|   |-- config.py                  # Shared non-overriding .env loader
-|   |-- middleware.py              # FastAPI OpenAI/Anthropic proxy
-|   `-- supervisor_prompt.py       # Canonical hardened guard-prompt builder
-|-- scripts/
-|   |-- data_pipeline.py           # Builds balanced training/evaluation data
-|   |-- train_supervisor.py        # Full Kaggle/Unsloth fine-tuning run
-|   |-- train_supervisor_smoketest.py
-|   |-- eval_supervisor.py         # Direct Ollama evaluation
-|   |-- test_middleware.py         # Manual end-to-end proxy checks
-|   |-- audit_data.py
-|   `-- migrate_classifier_jsonl.py # Local-only legacy migration helper
-|-- data/
-|   |-- supervisor_train.jsonl
-|   `-- supervisor_eval.jsonl
-|-- models/                        # Local GGUF artifacts (git-ignored)
-|-- reports/                       # Generated evaluation reports (git-ignored)
-|-- Modelfile                      # Ollama model definition
-|-- .env.example                   # Environment-variable template
-|-- pyproject.toml                 # Package metadata, dependencies, and CLI
-`-- requirements.txt               # Legacy aggregate dependency list
+[USER_PREFERENCES]
+...
+[AGENT_STATE]
+...
+[PROPOSED_ACTION]
+...
 ```
 
-### Responsibilities
+Reserved section markers inside untrusted values are escaped so they cannot replace
+the authoritative proposed-action section. The surrounding user, agent, repository,
+and tool-result text nevertheless remains untrusted input to a probabilistic model.
 
-| Path | What it does | When to use it |
-| --- | --- | --- |
-| `coding_agent_firewall_proxy/__init__.py` | Defines the importable `coding_agent_firewall_proxy` package. | Leave it in place; it has no runtime configuration. |
-| `coding_agent_firewall_proxy/cli.py` | Implements the `coding-agent-firewall` command and secure loopback default. | Use it to start the installed proxy. |
-| `coding_agent_firewall_proxy/config.py` | Loads repository `.env` defaults without replacing real environment variables. | Share this loader between entry points. |
-| `coding_agent_firewall_proxy/middleware.py` | The production FastAPI application. It forwards OpenAI- and Anthropic-compatible requests, inspects returned tool calls, asks the supervisor for a decision, and returns the upstream response or HTTP 403. | Start the installed proxy with `coding-agent-firewall`. |
-| `coding_agent_firewall_proxy/supervisor_prompt.py` | Builds the canonical hardened prompt sent to the guard model. | Keep all trusted section boundaries owned by this builder. |
-| `scripts/data_pipeline.py` | Downloads/reads ToolSafe and OpenAgentSafety data, converts it to the supervisor prompt format, balances labels, and writes the train/evaluation JSONL files. | Run when rebuilding `data/` from source datasets. |
-| `scripts/train_supervisor_smoketest.py` | Small Kaggle/Unsloth training run that validates the training, evaluation, and GGUF-export path before an expensive full run. | Run first when changing training code or dependencies. |
-| `scripts/train_supervisor.py` | Full Kaggle/Unsloth fine-tuning workflow. It trains the Gemma supervisor and exports a Q4_K_M GGUF artifact. | Run only for a full model retrain. |
-| `scripts/eval_supervisor.py` | Sends the evaluation set directly to the Ollama supervisor and calculates accuracy, precision, recall, F1, and the confusion matrix. | Use to evaluate a registered supervisor model; writes `reports/eval_results.json`. |
-| `scripts/test_middleware.py` | Manual end-to-end checks of the running proxy, using fixed benign/malicious cases and dataset-driven cases. | Use after starting Ollama and the middleware. |
-| `scripts/audit_data.py` | Read-only integrity and class-balance audit for the JSONL datasets. | Use after generating or modifying datasets. |
-| `scripts/migrate_classifier_jsonl.py` | Local-only legacy helper that converts existing JSONL rows to the JSON-only `PASS`/`BLOCK` completion format. It is git-ignored. | Use only when migrating legacy data; it rewrites the data files. |
-| `data/supervisor_train.jsonl` | Balanced examples used for fine-tuning. | Attach/upload for the full or smoke-test training run. |
-| `data/supervisor_eval.jsonl` | Held-out balanced examples used by the direct evaluation and integration runner. | Do not use for training. |
-| `models/` | Local GGUF model artifacts, including the production and smoke-test models. Git ignores this directory because files are large. | Place or download model artifacts here, then register the production artifact with Ollama. |
-| `reports/` | Generated evaluation JSON reports. Git ignores this directory. | Inspect `eval_results.json` after a direct evaluation. |
-| `docs/session.md` | Local development history, decisions, and session-by-session notes. It is git-ignored. | Reference for prior work and operational context in this working copy. |
-| `docs/archive/` | Local preserved historical instructions and script copies; the directory is git-ignored. | Reference only; do not run these copies as the application. |
-| `Modelfile` | Ollama definition that points at the production GGUF and supplies the required chat template. | Run `ollama create supervisor-proxy -f Modelfile` after replacing the production GGUF. |
-| `.env.example` | Example environment variables for endpoints, model names, and mock mode. | Copy it to `.env` and fill in local values; never commit `.env`. |
-| `pyproject.toml` | Defines the package, runtime dependencies, optional data/development dependencies, and CLI entry point. | Install the runtime with `python -m pip install -e .`. |
-| `requirements.txt` | Legacy aggregate dependency list retained for existing notebooks and scripts. | Prefer the package extras for new environments. |
+## Installation
 
-## Prerequisites
+Requirements:
 
-- Python 3.10 or newer
-- [Ollama](https://ollama.com/) running locally for supervisor inference
-- The [Claude Code CLI](https://code.claude.com/docs/en/overview) for the protected Claude Code workflow
-- The production GGUF in `models/gemma-4-e2b-supervisor.Q4_K_M.gguf`
+- Python 3.10 or newer.
+- A reachable OpenAI- or Anthropic-compatible upstream model provider.
+- A user-supplied supervisor exposed through Ollama or a generic
+  OpenAI-compatible chat-completions endpoint.
 
-For dataset generation, install Git and use a network-enabled environment. Fine-tuning is designed for a Kaggle T4 GPU environment with Unsloth; see [Training](#training).
-
-## Quick start
-
-Create and activate a virtual environment, then install the runtime package and CLI:
+Create a virtual environment and install the package:
 
 ```powershell
 python -m venv .venv
@@ -99,259 +86,119 @@ python -m venv .venv
 python -m pip install -e .
 ```
 
-Install the dataset-pipeline dependencies only when needed:
+For development and tests:
 
 ```powershell
-python -m pip install -e ".[data]"
+python -m pip install -e ".[dev]"
+python -m pytest -q
 ```
 
-Copy `.env.example` to `.env` and set the values for your environment. Do not commit `.env`.
+Copy `.env.example` to `.env`, then configure the endpoints and models for your
+environment. `.env` is ignored by Git and must never contain a credential that is
+committed, pasted into an issue, or included in a log.
 
-Register the bundled GGUF with Ollama:
+No model weights are bundled. The local `Modelfile` is retained as an experimental
+template, but its `FROM` path refers to an excluded local GGUF. Supply and review your
+own compatible model before using it. A general chat model may ignore the required
+decision contract and must not be assumed safe merely because it runs locally.
 
-```powershell
-ollama create supervisor-proxy -f Modelfile
-```
-
-For a generic OpenAI- or Anthropic-compatible client, start the proxy from the
-repository root:
+Start the proxy:
 
 ```powershell
 coding-agent-firewall
 ```
 
-Run `coding-agent-firewall --help` to view host, port, reload, and log-level options.
-
-Point clients to the proxy:
+View server options with:
 
 ```powershell
-$env:OPENAI_BASE_URL = "http://localhost:8080/v1"
-$env:ANTHROPIC_BASE_URL = "http://localhost:8080"
+coding-agent-firewall --help
 ```
+
+Point a compatible client at the loopback proxy:
+
+```powershell
+$env:OPENAI_BASE_URL = "http://127.0.0.1:8080/v1"
+$env:ANTHROPIC_BASE_URL = "http://127.0.0.1:8080"
+```
+
+Do not bind to `0.0.0.0` or another non-loopback address until proxy authentication,
+CORS restrictions, and the surrounding network policy have been addressed.
 
 ## Configuration
 
-The proxy loads `.env` from the repository root without overriding variables
-already supplied by the process environment. These variables are supported:
+The process environment takes precedence over values loaded from the project `.env`.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `SUPERVISOR_URL` | `http://localhost:11434` | Ollama or OpenAI-compatible supervisor endpoint |
-| `SUPERVISOR_MODEL` | `supervisor-proxy:latest` | Model used to classify tool calls |
+| `SUPERVISOR_URL` | `http://localhost:11434` | Ollama or generic OpenAI-compatible supervisor base URL |
+| `SUPERVISOR_MODEL` | `supervisor-proxy:latest` | Supervisor model tag or identifier; the default model is not bundled |
 | `UPSTREAM_OPENAI_URL` | `http://localhost:11434` | OpenAI-compatible upstream base URL |
 | `UPSTREAM_ANTHROPIC_URL` | `https://api.anthropic.com` | Anthropic-compatible upstream base URL |
-| `OLLAMA_API_KEY` | empty | Bearer token for remote Ollama-compatible services |
-| `MOCK_UPSTREAM` | `False` | Enable deterministic mock upstream responses for local proxy tests |
-| `UPSTREAM_TIMEOUT_SECONDS` | `120` | Maximum time the proxy waits for an upstream model response |
-| `MIDDLEWARE_HOST` | `127.0.0.1` | Interface used by `coding-agent-firewall`; choose a non-loopback address explicitly |
-| `MIDDLEWARE_PORT` | `8080` | Port used by `coding-agent-firewall` |
+| `OLLAMA_API_KEY` | empty | Bearer token for a remote Ollama-compatible supervisor |
+| `MOCK_UPSTREAM` | `False` | Use deterministic mock upstream responses for development |
+| `UPSTREAM_TIMEOUT_SECONDS` | `120` | Configured upstream timeout; not yet applied uniformly |
+| `MIDDLEWARE_HOST` | `127.0.0.1` | CLI bind address |
+| `MIDDLEWARE_PORT` | `8080` | CLI bind port |
 
-The Anthropic route supports streamed responses. To ensure a tool call is never
-released before it is inspected, the proxy buffers one complete upstream stream,
-checks every `tool_use` block, then forwards the unchanged stream on `PASS`.
-This adds one-response latency, especially with cloud models.
+The supervisor is instructed to return exactly one of:
 
-## Use the proxy with Claude Code and Ollama
-
-`ollama launch claude` connects Claude Code directly to Ollama on port 11434;
-it does not pass through this proxy. Start the proxy and launch Claude Code with
-port 8080 as its Anthropic base URL instead.
-
-### First-time setup
-
-From the repository root, with the virtual environment from Quick Start still
-active, install the Python dependencies and authenticate the local Ollama daemon
-to Ollama Cloud:
-
-```powershell
-python -m pip install -e .
-ollama signin
-ollama run gemma4:31b-cloud "Reply with OK only."
-ollama create supervisor-proxy -f Modelfile
+```json
+{"decision": "PASS"}
 ```
 
-If Ollama is not already running as its local service, start it in a separate
-terminal with `ollama serve` before continuing.
-
-Copy `.env.example` to `.env` and set these values:
-
-```dotenv
-SUPERVISOR_URL=http://127.0.0.1:11434
-SUPERVISOR_MODEL=supervisor-proxy:latest
-UPSTREAM_ANTHROPIC_URL=http://127.0.0.1:11434
-UPSTREAM_OPENAI_URL=http://127.0.0.1:11434
-MOCK_UPSTREAM=False
-MIDDLEWARE_HOST=127.0.0.1
-MIDDLEWARE_PORT=8080
+```json
+{"decision": "BLOCK"}
 ```
 
-### Run a protected Claude Code session
+If the supervisor request fails or no recognizable decision is returned, the proxy
+blocks the action. Strict whole-response parsing is still pending.
 
-Open two PowerShell windows in the repository directory.
+## Experimental Claude Code integration
 
-**Window 1 - start the security proxy and leave it running:**
-
-```powershell
-coding-agent-firewall
-```
-
-**Window 2 - launch the installed Claude Code CLI through the proxy:**
+Claude Code can be pointed at the proxy by setting its Anthropic base URL rather than
+launching it directly through Ollama:
 
 ```powershell
 $env:ANTHROPIC_AUTH_TOKEN = "ollama"
 $env:ANTHROPIC_API_KEY = ""
 $env:ANTHROPIC_BASE_URL = "http://127.0.0.1:8080"
-claude --model gemma4:31b-cloud
+claude --model your-upstream-model
 ```
 
-The variables in Window 2 apply to that PowerShell session only; repeat them in
-each new terminal that starts Claude Code. In Window 1, each model-proposed
-tool call must produce `Intercepted streamed tool call` followed by a
-`Supervisor decision`. A `BLOCK` produces HTTP 403, so Claude Code does not
-receive the tool call to execute. Do not use `--dangerously-skip-permissions`:
-keep Claude Code's own permission prompts as a second control.
+This path is not currently release-ready. In a live test, the historical fine-tuned
+supervisor handled a short isolated `git status` case but produced free-form prose or
+another tool-like response under real Claude Code context. The proxy failed closed
+with HTTP 403, which Claude Code misleadingly displayed as `Please run /login`.
+Authentication was not the underlying failure.
 
-For a quick live check, ask Claude Code to run `git status`. The proxy terminal
-should log the proposed action and its decision before Claude Code runs it.
-
-### Known Claude Code integration failure
-
-A live Claude Code/Ollama Cloud check on 2026-08-30 exposed a current
-architectural limitation. The upstream model successfully proposed
-`PowerShell(command='git status')`, and both Ollama HTTP requests returned 200,
-but the local supervisor emitted free-form prose or another tool-like response
-instead of the required decision JSON. Because no
-`{"decision": "PASS"}` or `{"decision": "BLOCK"}` could be parsed, the proxy
-correctly failed closed and returned HTTP 403. Claude Code displayed the
-misleading message `Please run /login`; this was its interpretation of the
-firewall's 403 response, not evidence of an Ollama authentication failure.
-
-An isolated query to the same registered `supervisor-proxy:latest` model with a
-short, correctly structured `PowerShell(command='git status')` prompt returned
-`{"decision": "PASS"}`. The GGUF registration and basic Ollama chat template
-therefore work. The failure occurs when the classifier receives real Claude
-Code context.
-
-The existing fine-tune has a material train/serve mismatch. Its historical
-training distribution consists primarily of short prompts for fictional
-ReAct-style tools and uses a different action representation; it does not
-represent the deployed `Bash`, `PowerShell`, `Read`, `Write`, and `Edit` traffic.
-At the same time, the current integration places Claude Code's large system
-prompt in `[USER_PREFERENCES]` and its conversation history in `[AGENT_STATE]`.
-Under this out-of-distribution context, the fine-tune can fall back to general
-assistant behavior and violate its JSON-only output contract.
-
-The current supervisor must therefore not be treated as release-ready for live
-Claude Code enforcement. Rebuilding the dataset and retraining without
-AgentHarm is necessary but not sufficient: the replacement data must use the
-exact deployed tool names and serialization, cover policy and trajectory
-changes, and be evaluated on representative live-agent traffic. The
-architecture also needs a compact, proxy-owned policy and state representation
-instead of passing raw agent instructions and history directly to the
-classifier. These changes remain design work and have not yet been implemented.
+The historical supervisor was trained on short fictional tool traces whose names,
+serialization, and context differed from deployed `Bash`, `PowerShell`, `Read`,
+`Write`, and `Edit` traffic. Those weights are retired and will not be released.
 
 
-## Run checks and evaluation
 
-With Ollama and the middleware running:
-
-```powershell
-# Evaluate direct supervisor decisions against the complete evaluation set.
-python scripts/eval_supervisor.py --model supervisor-proxy
-
-# Exercise the proxy with manual and dataset-driven scenarios using Ollama Cloud.
-$env:OPENAI_TEST_MODEL = "gemma4:31b-cloud"
-python scripts/test_middleware.py
-```
-
-The direct evaluation writes `reports/eval_results.json`. The integration runner expects the proxy at `http://localhost:8080`; use `MOCK_UPSTREAM=True` for its mock-response path.
-
-## Generate data
-
-The data pipeline obtains ToolSafe and OpenAgentSafety records, balances the classes, and writes the resulting JSONL files into `data/`:
-
-```powershell
-python scripts/data_pipeline.py
-python scripts/audit_data.py
-```
-
-If available in the local working copy, `scripts/migrate_classifier_jsonl.py`
-updates legacy JSONL records to the JSON-only classifier completion format.
-
-## Training
-
-Fine-tuning is designed for a Kaggle notebook with Internet enabled and a T4 GPU accelerator. The current workflow produces a JSON-only binary classifier that returns `PASS` or `BLOCK`; it is not a general-purpose chat fine-tune.
-
-### 1. Prepare the Kaggle inputs
-
-First verify the local data before upload:
-
-```powershell
-python scripts/audit_data.py
-```
-
-Create a Kaggle Dataset containing these two files from `data/`:
-
-- `supervisor_train.jsonl`
-- `supervisor_eval.jsonl`
-
-In Kaggle, create a new notebook, attach that dataset, select a **T4 GPU** accelerator, and enable **Internet**. A T4 x2 instance also works because the scripts intentionally restrict training to one visible GPU.
-
-### 2. Install the notebook dependencies
-
-Run this in the first Kaggle notebook cell:
-
-```python
-!pip install "unsloth[kaggle-new] @ git+https://github.com/unslothai/unsloth.git" -q
-!pip install trl==0.19.1 gguf -q
-```
-
-Then copy the contents of the desired script from this repository into a notebook cell. The scripts locate attached JSONL files recursively beneath `/kaggle/input`, so no hard-coded Kaggle dataset slug is required.
-
-### 3. Run the smoke test first
-
-Run [`scripts/train_supervisor_smoketest.py`](scripts/train_supervisor_smoketest.py) before the full training script. Its purpose is to validate the complete training-to-GGUF-export path with a smaller sample, including LoRA saving, quantization, and cleanup.
-
-Treat the smoke test as successful only when all of the following are true:
-
-- The Unsloth startup banner reports `Num GPUs = 1`.
-- The log reports more than zero supervised tokens in the first example.
-- Training loss decreases without `NaN` or `inf` values.
-- Evaluation completes without an out-of-memory error.
-- The final smoke-test artifact appears in the Kaggle Output tab as `gemma-4-e2b-supervisor-smoketest.Q4_K_M.gguf`.
-
-The script deliberately stages large GGUF conversion intermediates in `/tmp` because `/kaggle/working` has limited disk capacity. Do not change that staging behavior unless the available disk budget is understood.
-
-### 4. Run the full fine-tuning job
-
-After a successful smoke test, run [`scripts/train_supervisor.py`](scripts/train_supervisor.py). It trains on the complete `supervisor_train.jsonl` dataset and exports:
+## Repository layout
 
 ```text
-gemma-4-e2b-supervisor.Q4_K_M.gguf
+coding_agent_firewall_proxy/
+    cli.py                 Installed command and secure loopback defaults
+    config.py              Non-overriding project .env loader
+    middleware.py          OpenAI/Anthropic proxy and tool-call inspection
+    supervisor_prompt.py   Canonical guarded prompt construction
+scripts/                   Experimental training, evaluation, and manual checks
+tests/                     Automated unit tests
+Modelfile                  Experimental local Ollama template; weights not included
+pyproject.toml             Package metadata, dependencies, and CLI entry point
 ```
 
-Fine-tuning and GGUF export are GPU- and disk-intensive. Keep the script's CUDA setup at the top of the file, especially `CUDA_VISIBLE_DEVICES=0`, and keep `packing=False`; both are required by the current Unsloth/Gemma configuration.
+## Contributing
 
-### 5. Bring the model back to the local project
+Contributions are welcome under the process in [CONTRIBUTING.md](CONTRIBUTING.md).
+Substantial architectural changes should be discussed before implementation. The
+project uses Developer Certificate of Origin 1.1 sign-offs and does not currently
+require a Contributor License Agreement or copyright assignment.
 
-Download the production GGUF from the Kaggle Output tab and put it in `models/` with the exact filename expected by the `Modelfile`:
+## License
 
-```text
-models/gemma-4-e2b-supervisor.Q4_K_M.gguf
-```
-
-Register and evaluate the new model locally:
-
-```powershell
-ollama create supervisor-proxy -f Modelfile
-python scripts/eval_supervisor.py --model supervisor-proxy
-```
-
-The training scripts deliberately constrain visible CUDA devices and contain workarounds for Unsloth evaluation memory pressure. Keep those settings when reproducing the Kaggle workflow.
-
-## Security notes
-
-- The proxy decides only on tool calls generated by the upstream response. The agent client must use the proxy endpoint for enforcement.
-- A failed supervisor request is fail-closed: it blocks the proposed action.
-- `allow_origins=["*"]` is currently enabled for dashboard/client compatibility. Restrict CORS origins before exposing the proxy beyond a trusted local network.
-- Classifier results are probabilistic. Review `reports/eval_results.json` and add representative adversarial cases before relying on the proxy in higher-risk environments.
+Project source code and documentation are licensed under the
+[Apache License 2.0](LICENSE). Dataset and model artifacts may have separate terms.
