@@ -29,7 +29,7 @@ The project does not currently require a Contributor License Agreement or copyri
 
 ## Developer Certificate of Origin
 
-All commits must be signed off under the [Developer Certificate of Origin 1.1](https://developercertificate.org/). The sign-off certifies that you created the contribution, received it under an appropriate licence, or otherwise have the right to submit it under the project's licence.
+Every contribution commit submitted after adoption of this policy must be signed off under the [Developer Certificate of Origin 1.1](https://developercertificate.org/). The sign-off certifies that you created the contribution, received it under an appropriate licence, or otherwise have the right to submit it under the project's licence. Commits already present before this policy was adopted are grandfathered and are not represented as DCO-signed.
 
 Create a signed-off commit with:
 
@@ -79,7 +79,7 @@ Do not submit AgentHarm-derived training data, the removed blended supervisor da
 2. Work in a focused branch.
 3. Run the relevant tests and record the commands and results.
 4. Review the diff for secrets, generated artifacts, unrelated files, and licensing problems.
-5. Sign off every commit with `git commit -s`.
+5. Sign off every new contribution commit with `git commit -s`.
 6. Open a pull request explaining the purpose, security impact, testing, data/model provenance if applicable, and known limitations.
 
 Acceptance of a contribution means that it may be incorporated into the Apache-2.0 project. It does not guarantee authorship on a research paper. Paper authorship will be determined separately according to actual scholarly contribution and the applicable venue's authorship standards.

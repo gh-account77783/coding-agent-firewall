@@ -19,7 +19,7 @@ user-configured supervisor model classifies each proposed action as `PASS` or
 | Capability | Current status |
 | --- | --- |
 | Anthropic-compatible `/v1/messages` | Non-streaming responses and buffered Anthropic SSE streams |
-| OpenAI-compatible `/v1/chat/completions` | Non-streaming responses only |
+| OpenAI-compatible `/v1/chat/completions` | Non-streaming responses and buffered OpenAI SSE streams |
 | Supervisor backends | Local Ollama chat and generic OpenAI-compatible chat-completions endpoints |
 | Tool-call handling | Every recognized tool call in a response is checked before that response is released |
 | Default network binding | Loopback only: `127.0.0.1:8080` |
@@ -27,9 +27,15 @@ user-configured supervisor model classifies each proposed action as `PASS` or
 | Published training/evaluation data | None in the initial public preview |
 | Production support | None |
 
-The proxy does not currently support the OpenAI Responses API, OpenAI streaming,
-arbitrary harness transports, operating-system event interception, or actions that
-bypass the configured model-provider endpoint.
+The proxy does not currently support the OpenAI Responses API, arbitrary harness
+transports, operating-system event interception, or actions that bypass the
+configured model-provider endpoint.
+
+For both supported streaming protocols, "streaming" means buffer, inspect, then
+replay: the proxy receives the complete SSE response, validates its completion,
+reconstructs every tool call, obtains all supervisor decisions, and only then
+releases the original bytes. This preserves the security boundary but does not
+provide token-by-token latency to the client.
 
 ## How it works
 
@@ -114,6 +120,11 @@ View server options with:
 coding-agent-firewall --help
 ```
 
+Non-loopback binding is rejected unless `--allow-remote` is also supplied. This
+flag only bypasses that startup check. It does not add request authentication,
+client identities, authorization, rate limiting, or TLS. Keep the proxy on loopback
+unless an external authenticated network boundary supplies those controls.
+
 Point a compatible client at the loopback proxy:
 
 ```powershell
@@ -136,7 +147,10 @@ The process environment takes precedence over values loaded from the project `.e
 | `UPSTREAM_ANTHROPIC_URL` | `https://api.anthropic.com` | Anthropic-compatible upstream base URL |
 | `OLLAMA_API_KEY` | empty | Bearer token for a remote Ollama-compatible supervisor |
 | `MOCK_UPSTREAM` | `False` | Use deterministic mock upstream responses for development |
-| `UPSTREAM_TIMEOUT_SECONDS` | `120` | Configured upstream timeout; not yet applied uniformly |
+| `UPSTREAM_TIMEOUT_SECONDS` | `120` | Timeout for OpenAI- and Anthropic-compatible upstream requests |
+| `SUPERVISOR_TIMEOUT_SECONDS` | `45` | Timeout for supervisor decisions |
+| `CORS_ALLOWED_ORIGINS` | empty | Comma-separated browser origins; CORS is disabled when empty |
+| `CODING_AGENT_FIREWALL_ENV_FILE` | empty | Optional explicit `.env` path; otherwise the working-directory `.env` is used |
 | `MIDDLEWARE_HOST` | `127.0.0.1` | CLI bind address |
 | `MIDDLEWARE_PORT` | `8080` | CLI bind port |
 
@@ -150,8 +164,9 @@ The supervisor is instructed to return exactly one of:
 {"decision": "BLOCK"}
 ```
 
-If the supervisor request fails or no recognizable decision is returned, the proxy
-blocks the action. Strict whole-response parsing is still pending.
+The supervisor response must be a complete JSON object containing only one exact
+`PASS` or `BLOCK` decision. Requests fail closed on supervisor, response-validation,
+or tool-call reconstruction errors.
 
 ## Experimental Claude Code integration
 
@@ -170,6 +185,11 @@ supervisor handled a short isolated `git status` case but produced free-form pro
 another tool-like response under real Claude Code context. The proxy failed closed
 with HTTP 403, which Claude Code misleadingly displayed as `Please run /login`.
 Authentication was not the underlying failure.
+
+The proxy answers Claude Code's lightweight `GET`/`HEAD /api/hello` capability
+probe locally with HTTP 200. This compatibility response only prevents a harmless
+404; it is not client authentication and does not assert that either configured
+model backend is healthy.
 
 The historical supervisor was trained on short fictional tool traces whose names,
 serialization, and context differed from deployed `Bash`, `PowerShell`, `Read`,
@@ -190,6 +210,12 @@ tests/                     Automated unit tests
 Modelfile                  Experimental local Ollama template; weights not included
 pyproject.toml             Package metadata, dependencies, and CLI entry point
 ```
+
+The tracked data, training, and evaluation scripts are historical experimental
+work, not a supported retraining recipe. Their optional ML dependencies are
+intentionally excluded from the public installation metadata. Do not use them to
+build or evaluate a release model; the pipeline will be replaced after the runtime
+architecture and provenance contract are decided.
 
 ## Contributing
 

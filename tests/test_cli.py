@@ -30,6 +30,7 @@ class CodingAgentFirewallCliTests(unittest.TestCase):
             [
                 "--host",
                 "0.0.0.0",
+                "--allow-remote",
                 "--port",
                 "9090",
                 "--reload",
@@ -45,6 +46,13 @@ class CodingAgentFirewallCliTests(unittest.TestCase):
             reload=True,
             log_level="debug",
         )
+
+    @patch("uvicorn.run")
+    def test_rejects_non_loopback_without_explicit_acknowledgement(self, run):
+        with redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                main(["--host", "0.0.0.0"])
+        run.assert_not_called()
 
     def test_rejects_invalid_port(self):
         with redirect_stderr(io.StringIO()):

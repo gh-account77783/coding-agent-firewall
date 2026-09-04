@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import os
 from collections.abc import Sequence
 
@@ -23,6 +24,16 @@ def _port(value: str) -> int:
     if not 1 <= port <= 65535:
         raise argparse.ArgumentTypeError("port must be between 1 and 65535")
     return port
+
+
+def _is_loopback_host(value: str) -> bool:
+    """Return whether a CLI bind target is explicitly loopback-only."""
+    if value.lower() == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(value).is_loopback
+    except ValueError:
+        return False
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -54,6 +65,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="reload when source files change; intended for development only",
     )
     parser.add_argument(
+        "--allow-remote",
+        action="store_true",
+        help=(
+            "allow a non-loopback bind address despite the absence of proxy "
+            "authentication; unsafe unless protected by an external network boundary"
+        ),
+    )
+    parser.add_argument(
         "--log-level",
         choices=("critical", "error", "warning", "info", "debug", "trace"),
         default="info",
@@ -65,7 +84,10 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> None:
     """Run the firewall proxy using Uvicorn."""
     load_project_env()
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if not _is_loopback_host(args.host) and not args.allow_remote:
+        parser.error("a non-loopback --host requires the explicit --allow-remote acknowledgement")
 
     import uvicorn
 

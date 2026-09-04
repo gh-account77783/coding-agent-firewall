@@ -42,10 +42,6 @@ Repository = "https://github.com/gh-account77783/coding-agent-firewall-proxy"
 Issues = "https://github.com/gh-account77783/coding-agent-firewall-proxy/issues"
 
 [project.optional-dependencies]
-data = [
-    "datasets>=2.19,<4.0",
-    "huggingface-hub>=0.23,<1.0",
-]
 dev = [
     "pytest>=8,<9",
 ]

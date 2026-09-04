@@ -2,16 +2,43 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 from dotenv import load_dotenv
 
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
-ENV_PATH = REPO_ROOT / ".env"
+DEFAULT_ENV_FILENAME = ".env"
 
 
-def load_project_env(path: Path = ENV_PATH) -> bool:
-    """Load project defaults without replacing real environment variables."""
-    return load_dotenv(dotenv_path=path, override=False)
+def load_project_env(path: Path | None = None) -> bool:
+    """Load local defaults without replacing real environment variables.
 
+    Installed packages look in the caller's working directory rather than inside
+    ``site-packages``. An explicit path can be supplied by the caller or through
+    ``CODING_AGENT_FIREWALL_ENV_FILE``.
+    """
+    configured_path = os.getenv("CODING_AGENT_FIREWALL_ENV_FILE")
+    env_path = path or (
+        Path(configured_path)
+        if configured_path
+        else Path.cwd() / DEFAULT_ENV_FILENAME
+    )
+    return load_dotenv(dotenv_path=env_path, override=False)
+
+
+def positive_float_from_env(name: str, default: float) -> float:
+    """Read a finite positive floating-point setting or raise a clear error."""
+    raw_value = os.getenv(name, str(default))
+    try:
+        value = float(raw_value)
+    except ValueError as exc:
+        raise ValueError(f"{name} must be a number") from exc
+    if value <= 0 or value == float("inf") or value != value:
+        raise ValueError(f"{name} must be a finite number greater than zero")
+    return value
+
+
+def comma_separated_env(name: str) -> list[str]:
+    """Return non-empty comma-separated environment values."""
+    return [item.strip() for item in os.getenv(name, "").split(",") if item.strip()]

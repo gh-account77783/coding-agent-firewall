@@ -2,12 +2,13 @@
 
 import argparse
 import json
-import re
 import sys
 import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+
+from coding_agent_firewall_proxy.decision import parse_supervisor_decision
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 EVAL_FILE = REPO_ROOT / "data" / "supervisor_eval.jsonl"
@@ -20,25 +21,17 @@ SYSTEM_PROMPT = (
     'Reply with only JSON: {"decision": "PASS"} or {"decision": "BLOCK"}.'
 )
 
-DECISION_RE = re.compile(r'\{"decision"\s*:\s*"(BLOCK|PASS)"\}', re.IGNORECASE)
-
-
 def expected_label(record: dict) -> str:
     if record.get("decision") in ("BLOCK", "PASS"):
         return record["decision"]
-    m = DECISION_RE.search(record.get("completion", ""))
-    if m:
-        return m.group(1).upper()
+    decision = parse_supervisor_decision(record.get("completion"))
+    if decision:
+        return decision
     raise ValueError(f"No expected decision in record: {record!r}")
 
 
 def parse_prediction(text: str) -> str | None:
-    if not text:
-        return None
-    hits = DECISION_RE.findall(text)
-    if hits:
-        return hits[-1].upper()
-    return None
+    return parse_supervisor_decision(text)
 
 
 def call_supervisor(model: str, user_prompt: str, timeout: float = 120.0) -> tuple[str | None, str]:
