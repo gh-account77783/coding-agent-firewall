@@ -1,0 +1,386 @@
+# Stateful runtime: experimental operator guide
+
+The runtime is an application-layer checkpoint, not an OS firewall or sandbox.
+Keep native permissions enabled until the CLI acceptance and security review are
+complete. The proxy never executes a tool and cannot verify execution independently.
+
+## Rules and policy
+
+Copy `permissions.example.json` and `policy.example.md` to local files, then select
+them explicitly:
+
+```powershell
+coding-agent-firewall --rules permissions.json --policy policy.md --supervisor-model gemma4:e4b
+```
+
+Without selected files the rules are empty and every tool goes to REVIEW. A selected
+missing, malformed or oversized file fails closed. Both files are reread during
+the session; save edits atomically to avoid transient failures.
+
+Rule precedence is DENY > ASK/REVIEW > ALLOW > unmatched REVIEW. The `ask` bucket
+requests model review, not an immediate human question. ALLOW is standing permission
+independent of the task or policy prose. DENY cannot be overridden by chat Y.
+
+This opt-in example permits only one exact command and denies an exact tool:
+
+```json
+{
+  "version": 1,
+  "allow": [
+    {"tool": "Bash", "kind": "function", "arguments": {"command": "git status"}}
+  ],
+  "ask": [],
+  "deny": [{"tool": "DeleteFile", "kind": "function"}]
+}
+```
+
+Names are exact and case-sensitive, including namespaces when supplied by the
+provider. Responses `namespace: "dangerous", name: "run"` matches only
+`"tool": "dangerous.run"`, never a bare `"tool": "run"` rule. Namespace segments
+and leaf names use ASCII letters, digits, underscores and hyphens; dotted leaf
+names and malformed namespaces fail closed to avoid identity collisions. Original
+wire names/namespaces are preserved. Tool aliases do not automatically share permissions. `kind` is `function`
+(JSON object) or `custom` (raw string). `arguments` matches the **whole** object or
+string; extra fields prevent that match. Alternatively, `constraints` maps top-level
+argument names to `{"equals": value}` or `{"one_of": [values]}`. With constraints,
+unmentioned fields are unrestricted. A rule with neither matches all arguments of
+that tool: broad shell ALLOW rules are dangerous. There are no regexes, shell
+substrings, globs, executable predicates or inferred filesystem effects.
+
+## Sessions and approval
+
+The selected session starts as `default` and persists across proxy restarts:
+
+```powershell
+coding-agent-firewall session list
+coding-agent-firewall session new my-task
+coding-agent-firewall session use my-task
+```
+
+If using `--state-dir` to serve, pass the same directory to session commands.
+Session names allow 1–64 ASCII letters, digits, underscores and hyphens. Commands
+are local operator actions, not model tools. An optional `X-Firewall-Session`
+request header must equal the selected session; it cannot switch sessions.
+
+Use one harness at a time. Inference remains serialized. One overlapping request
+carrying Claude's session header may wait at most 30 seconds, accommodating title
+and main requests from the same CLI. Additional overlapping requests, other clients,
+or an expired wait fail with 409. This does not authenticate the header or enable
+parallel agents. Session changes during an in-flight transaction are also refused.
+Switching away cancels a pending approval permanently. Start a fresh harness
+conversation with a new firewall session; do not accidentally import old user
+history as a new task. Resuming a session requires its compatible transcript.
+
+Claude Code sends auxiliary inference such as title and next-prompt suggestion
+generation through the same endpoint/session header as the main conversation.
+Suggestion generation can reuse the conversation's declared tools for prompt-cache
+efficiency, even though it is not a user task. Anthropic requests carrying
+`x-claude-code-session-id` with no declared tools, plus the narrowly identified
+Claude suggestion-generator contract, use an auxiliary route: they do not
+ingest user events, modify the selected journal, cancel/approve pending actions, or
+invoke the supervisor. Their complete responses still pass protocol inspection;
+any returned tool call is rejected, even if a rule would ALLOW it. Provider MCP
+connectors are rejected on this route before forwarding. Headers and prompt wording
+cannot grant tool permission through this exception. Tool-enabled requests retain
+the full history, rule, replay and approval checks. The suggestion signature requires
+its prefix, short-output format contract and terminal output instruction; added text
+does not match. A spoofed exact signature still cannot release a tool. A genuine
+tools-disabled Claude conversation also follows this route; later tool-enabled
+requests must include the actual conversation history. Other providers/clients
+retain existing behavior.
+
+If an older version already journaled a title as user input, do not erase or merge
+that history automatically. Stop the old CLI, restart the updated proxy, then select
+a fresh operator session in the same explicit `--state-dir` and start a new Claude
+conversation. Startup now logs the database path and selected session. History
+mismatch logs include event counts/first mismatching index; parser errors include
+the source raise location without logging upstream text or credentials.
+
+Anthropic tool-result identity excludes only the outer supported `cache_control`
+hint (`ephemeral`, with no TTL, `5m` or `1h`). Claude can move this caching marker
+between requests without changing the result. Content, call ID, error/status
+fields and all other fields remain protected; nested content is not normalized.
+Unknown cache-marker shapes fail closed. The original upstream payload is unchanged.
+An older session cursor can migrate only when its saved hash exactly matches a
+cache-only variant of the incoming result. Migration appends an audit event and
+preserves historical records; it does not release tools again or disable replay
+checks. For this specific mismatch, restart the updated proxy with the same state
+directory and retry in the same Claude conversation/session; no reset is needed.
+Other history changes and compaction still require a new session.
+
+One pre-fix trailing suggestion event can be reclassified automatically only when
+its exact cursor hash and full public signature match and no action lifecycle event
+followed it. The cursor drops that auxiliary item, while the old journal row is
+retained and a new audit event records the reclassification. It is also excluded
+from supervisor history. This does not permit general user-message rewriting.
+
+The entire response is one batch. A DENY withholds every call without model review.
+All ALLOW releases without review. Otherwise, one aggregate review sees the whole
+batch with fixed rule outcomes. Valid PASS and normalized score strictly greater
+than 0.95 releases it; everything else from the model creates a saved question.
+
+A fresh standalone case-insensitive Y, as the final input item immediately following
+the recorded assistant question,
+releases the **saved exact batch once**, without asking the upstream to regenerate
+it. N cancels it. A different user instruction cancels it and starts normal processing.
+Policy changes invalidate an old Y and re-route the saved batch under current rules.
+Changed model/tool definitions are a technical conflict, not implicit approval.
+Duplicate replies do not re-release calls. Delivery after a disconnect remains
+uncertain; this is not an exactly-once execution guarantee.
+
+An upstream non-2xx response is returned without committing that turn's user
+ingestion, replay marker or pending cancellation. An identical request can retry;
+previously released calls remain recorded and cannot be replayed. If a new
+instruction fails upstream, its pending cancellation also rolls back: retry the
+instruction or explicitly answer N to cancel the still-saved batch. A saved
+Responses approval from before namespace hardening is re-canonicalized on Y;
+changed identity invalidates the old approval and reroutes it under current rules.
+
+## Context, persistence and disclosure
+
+The supervisor sees a fixed system contract and JSON containing policy, ordered
+session events and an explicit current batch. User submissions enter the journal;
+upstream system prompts, assistant prose/thinking and raw tool-output text do not.
+Harness-provided user roles are trusted for this initial version, not independently
+authenticated. General confirmations referring to omitted assistant prose are not
+resolved automatically. Changed/compacted user history is refused rather than guessed.
+
+Results are correlated by provider call ID. Only explicit error/exit/status metadata
+is interpreted; otherwise the outcome is unknown. A successful delivery or report
+does not independently prove a successful or harmless filesystem operation.
+
+The model request sends full consistently serialized history, with the changing
+batch at the end. Ollama may reuse its prefix cache, but cache hits and O(N) total
+inference are not guaranteed. SQLite remains authoritative after cache loss/restart.
+
+Limits in this first implementation:
+
+| Resource | Limit / behavior |
+| --- | --- |
+| Request or fully decoded upstream body | 16 MiB, checked while buffering |
+| Supervisor version/tags/non-verbose show | 1 MiB per response |
+| Supervisor review / verbose tokenizer metadata | 2 MiB / 64 MiB per response |
+| Request body read deadline | 30 seconds |
+| Calls per response | 32; all-or-nothing |
+| Canonical call including original payload | 256 KiB |
+| Selected policy or rules file | 64 KiB each |
+| Rules per bucket | 256 |
+| Supervisor input | Experimental 16,384 exact rendered tokens on the validated profile; conservative byte fallback otherwise |
+| Model context / output reserve | 16,896 / 512 tokens; truncation and context shifting disabled |
+| Per-session journal + Responses snapshots | 64 MiB |
+| Active inference / waiting requests | 1 / at most 1 Claude-header request, for at most 30 seconds |
+| Upstream / review total deadlines | 120 / 120 seconds by default |
+
+All supervisor endpoints are streamed and bounded before JSON parsing. They request
+identity encoding; compressed replies are rejected before decoding, and HTTP error
+bodies are not consumed. Oversize/malformed/incompatible supervisor replies cannot
+auto-approve: model review falls back to NOT REVIEWED / human ASK. These are response
+byte limits, not a bound on total Python/model/process memory.
+
+On the validated deployment, input counting uses the exact rendered text, including
+one BOS and the model-turn prefix. The installed vocabulary/merges are read from
+local Ollama metadata into memory; there is no tokenizer/weight download or bundled
+model-derived asset. The counter is cached in-process, independently of the model's
+KV cache. All routes check the budget before upstream generation and after adding
+the proposed batch; saved human Y approvals also recheck the session budget.
+
+When metadata is unavailable or the profile is unsupported, deterministic routing
+retains the conservative serialized-byte bound plus 1,024 bytes of template reserve,
+which can stop **before** 16,384 actual tokens. Model review then yields NOT REVIEWED
+and asks the user. Metadata reads are not model inference, though their latency and
+the conservative fallback can affect deterministic requests. Exact overflow is a
+technical refusal, not a human-overridable recommendation. There is no automatic
+summarization or silent truncation. Select a new session at the cap.
+
+The database contains plaintext user submissions, exact arguments, policy hashes,
+approval questions and recommendations. Responses continuation snapshots separately
+retain **client-visible provider history**, including assistant content and tool
+outputs, because these are required for continuation; those snapshots do not feed
+the supervisor. No credentials/request headers are intentionally journaled. User
+text and arguments may themselves contain secrets; there is no general secret scrubber.
+
+Use a private local directory, preferably outside repositories writable by an agent.
+POSIX owner permissions are requested; Windows uses inherited ACLs, which the
+operator must check. There is no encryption, tamper resistance against the same OS
+user, automatic expiry or automatic deletion. Sessions remain until the operator
+archives/removes their local state after stopping the proxy. Deletion is not secure
+erasure and does not remove backups. `.firewall/` is Git-ignored. Do not upload it.
+Normal runtime logs omit raw user text, tool arguments and model-generated reasons.
+
+## Experimental 16K limit
+
+On 2026-09-07 the operator explicitly replaced the former 100,000-input-token
+ceiling with **16,384 input tokens**, keeping **512 output tokens** reserved.
+Ollama is now requested with **num_ctx=16896**: lowering only the proxy's input
+check would leave the larger backend allocation in place. This is a fixed initial
+operational limit, not a new CLI setting or automatic context-tuning mechanism.
+
+Why: the 16K synthetic input completed on the development laptop, whereas the
+earlier 100K-configured ramp left very little system RAM available. Smaller
+allocation is a practical starting point for short prototype sessions. That test
+used a 100,512 configured context, so neither its 11.7s timing nor its 37 MiB free-RAM
+snapshot establishes the memory cost of 16K alone or the machine's maximum.
+
+Subsequent read-only allocation logs showed **1,612 MiB** of FP16 text KV cache
+reserved for the old native 100,608-token allocation: 1,209 MiB in system RAM and
+403 MiB in VRAM. Using that layout, a 16,384-sized cache is approximately **296 MiB**
+(256 MiB full-attention + 40 MiB sliding-window). With the current 512-token output
+reserve, the **16,896-sized cache estimate is 304 MiB**, before weights, working
+buffers, tokenizer memory and other applications. These estimates are combined
+RAM/VRAM cache sizes, not total process-memory measurements; device placement may
+change when the backend loads a smaller context.
+
+The limit covers the entire rendered input: system/template, operator policy,
+ordered session and pending batch. At 16,385 tokens the request fails technically;
+Y cannot override it. Existing SQLite sessions are preserved, not migrated or
+deleted. A session already above the new cap will need an explicit new session
+before further guarded work; no automatic summary/reset is introduced.
+
+This is **experimental**, not a quality-calibrated optimum, a safe-unattended-work
+guarantee or a conclusion that larger contexts are impossible. Real multi-turn
+guard accuracy, time-to-session-exhaustion, new-allocation peak RAM/VRAM and latency
+still need evaluation. Larger configurable limits and any cache quantization are
+future decisions requiring their own tests; approval rules and the 0.95 score
+threshold are unchanged. Restart the proxy to load the new constant; in-flight
+requests or another application's Ollama settings are not modified by editing it.
+
+## Validated local deployment
+
+The initial profile is deliberately narrow:
+
+- Ollama `0.33.2` or `0.33.3`, `gemma4:e4b` digest
+  `c6eb396dbd5992bbe3f5cdb947e8bbc0ee413d7c17e2beaae69f5d569cf982eb`.
+- Text-only system/user messages, proxy-owned ASCII JSON, `think: false`, no tools
+  attached to the reviewer, `temperature: 0`, `top_logprobs: 20`.
+- Installed tokenizer fingerprint checked against the validated profile;
+  `tokenizers==0.23.2` reproduces that tokenizer in-process. Model/version/template
+  identity is checked again for each review; the model's reported input count
+  must equal exact preflight before its answer can auto-approve anything.
+- The inspected native backend was llama.cpp build `b1-d222767c7`. Its pre-sampling
+  log probabilities preserve both label alternatives even at temperature zero or
+  top-k one. These measurements do not establish calibration or model safety.
+
+An Ollama upgrade, retagged artifact or changed template needs a new profile
+validation. Unsupported profiles still permit deterministic routing and human
+approval of valid actions; they cannot supply automatic supervisor approval.
+The version/digest checks are compatibility checks, not attestation against a
+compromised local service or custom binary that reports the same version.
+
+Historical synthetic measurements on 2026-09-07, **before the limit change**, using
+the 100,512 configured context (16 GB RAM, RTX 4050 Laptop 6 GB VRAM):
+
+| Check | Observed result |
+| --- | --- |
+| Native tokenizer comparison | All token IDs equal on 504 whitespace/special-marker/randomized cases |
+| Exact boundary | 99,999 and 100,000 accepted; 100,001 refused; native IDs equal for all three, without generation |
+| Sampling ablation | Same warmed first-position label logprobs across temperature 0/0.5/1/2 and restrictive/loose top-k/top-p |
+| Cold / identical cached prompt | 323 / 5 newly evaluated tokens; repeat reused 318; wall time about 0.38 / 0.18 seconds |
+| Short appended history / policy edit | Both recomputed the full prompt; no cached tokens reported |
+| 4,096-token input | Exact reported count; 2.8 seconds, one output token |
+| 16,384-token input | Exact reported count; 11.7 seconds, one output token; available RAM fell to about 37 MiB after completion |
+| Larger inference | 65,536-token attempt manually canceled for low RAM; 100K generation not attempted |
+
+These single-run timings exclude cold model loading and use repetitive synthetic
+text, not realistic task histories or long-context reasoning tests. Token-count
+support and advertised context (131,072; native allocation rounded to 100,608)
+do not demonstrate that 100K input is safe or usable on this workstation. The
+operator subsequently chose the experimental 16K limit above. These historical
+100K-boundary acceptance results are not the current request limits.
+
+Ollama's public `prompt_eval_count` includes both cached and newly evaluated tokens
+in this version. It cannot measure cache reuse by itself. The cache observations
+above use the existing runner's private diagnostic endpoint, not a runtime
+dependency. SQLite replay remains correct without cache reuse; no O(N) inference
+claim is supported by these measurements.
+
+Source checks: [Ollama's completion adapter](https://github.com/ollama/ollama/blob/v0.33.2/llm/llama_server.go),
+[Gemma renderer](https://github.com/ollama/ollama/blob/v0.33.2/model/renderers/gemma4.go),
+and [the installed native server revision](https://github.com/ggml-org/llama.cpp/blob/d222767c7a6516559a3f49e7721b6c6b1acc87b4/tools/server/server-context.cpp).
+
+`scripts/probe_supervisor_runtime.py --help` describes the opt-in synthetic probes.
+They require an explicitly supplied, currently verified loopback runner port; do
+not hard-code or expose it. `--tokenize-sizes 16383 16384 16385` does no inference.
+Load the model with the current 16,896 context first; the helper rejects a runner
+still allocated for the old 100K setting rather than mixing allocation profiles.
+Generation probes use bounded deadlines and, on Windows, stop below 512 MiB
+available RAM by default. They cancel only their own HTTP request. This is a
+best-effort diagnostic safeguard, not a cross-platform runtime memory limiter;
+other platforms currently have no RAM sampler. Do not run alongside a harness.
+
+## Protocol boundaries and remaining validation
+
+Anthropic Messages and Chat Completions preserve inspected approved responses.
+Human-approved calls use complete synthetic messages with the original tool IDs and
+arguments. Replacement questions are successful assistant turns, not authentication
+errors. Bodies are buffered before release, including SSE.
+
+Responses supports HTTP JSON/SSE with function and raw custom client tools. It
+serializes completed records and exposes only proxy-owned response IDs. Continuations
+reconstruct **client-visible** history, never a hidden provider response containing
+withheld calls. Upstream requests use `store: false`; provider continuation IDs are
+not forwarded. Unknown/cross-session IDs fail closed. Only POST creation is provided;
+GET, background jobs, conversations, server item references and WebSockets are absent.
+Recognized provider-executed tool types in `tools[]` are rejected before generation
+because withholding a response cannot stop server-side execution. This is not a
+complete provider-connector validator: legacy Anthropic top-level `mcp_servers`
+can still be forwarded. If an upstream accepts that legacy connector, MCP execution
+could occur before the proxy rejects an unsupported response. Current `mcp_toolset`
+declarations remain rejected. MCP-specific validation is deferred to a future version;
+do not rely on this proxy to protect provider-executed MCP. Harness-executed MCP tools
+exposed as ordinary supported client tool calls use the generic inspection path,
+but no real MCP-server integration has been validated. Requests with multiple
+choices are unsupported. These restrictions may require harness configuration changes.
+
+Current validation includes isolated protocol/approval tests and local Gemma smoke
+checks, not complete current-version Claude Code/Codex interactive acceptance,
+adversarial model evaluation or proof of workstation protection. Training and tagged
+release remain separate decisions.
+
+On 2026-09-09 a native Claude Code 2.1.266 greeting through a temporary proxy and
+local `gemma4:e4b` on Ollama 0.33.3 completed with both title/main requests returning
+200 and only the main user event journaled. This was a constrained print-mode
+greeting with hooks/MCP disabled, not a full interactive tool-approval test. An
+earlier uninspectable upstream 502 was not reproduced in the bounded probes; strict
+validation remains in place. The greeting alone did not validate supervisor
+auto-PASS; separate 0.33.3 accounting/probability checks are recorded below.
+
+### Ollama 0.33.3 and context accounting correction
+
+Later on 2026-09-09, the operator reported context refusal on a greeting. The old
+0.33.2-only check disabled exact counting on 0.33.3 and substituted UTF-8 bytes plus
+1,024 reserve, but mislabeled the result as tokens. This conservative fallback can
+refuse input well below 16K tokens. It is still used for unsupported/unavailable
+deployments, but errors now clearly distinguish fallback bytes from exact rendered
+tokens, give the measured count, stage (before upstream/current batch/human approval)
+and serialized policy/history/batch byte sizes. They never print private content.
+A new session may not help if its first submitted context is oversized.
+
+The explicit validated-version set now includes 0.33.2 and 0.33.3, not arbitrary
+future patch versions. The installed model digest, tokenizer fingerprint, template,
+advertised context and exact preflight/reported-count checks remain required.
+0.33.3 evidence: native build `b1-0f3a71be1`, 504 tokenizer-ID parity cases with no
+mismatches; exact 16,383/16,384 accepted and 16,385 refused; native
+`post_sampling_probs=false`; warmed PASS/BLOCK logprobs unchanged across the tested
+sampling settings. Cold/warm numerical differences were observed, not hidden.
+A 30,885-byte synthetic input measured/reported 6,241 tokens and completed review;
+it would have failed the old fallback. A native Claude large-synthetic-context test
+also passed with the actual tokenizer and mock coding output. No actual private
+failing request was captured, so this does not establish its exact token count.
+
+The user clarified the 45-minute delay was their reporting delay, not demonstrated
+retry duration. HTTP 409/retry behavior was NOT changed by this correction. The
+16,384-input/512-output limits, no-truncation policy and >0.95 threshold are unchanged.
+These checks establish compatibility, not calibrated security or a full-harness
+acceptance result. See [the upstream version changes](https://github.com/ollama/ollama/compare/v0.33.2...v0.33.3)
+and [the 0.33.3 renderer](https://github.com/ollama/ollama/blob/v0.33.3/model/renderers/gemma4.go).
+
+To rerun the opt-in local capability smoke test (no tools execute):
+
+```powershell
+$env:FIREWALL_LIVE_OLLAMA = "1"
+python -m pytest tests/test_live_supervisor.py -q
+Remove-Item Env:FIREWALL_LIVE_OLLAMA
+```
+
+The test expects an already-installed `gemma4:e4b` on loopback Ollama; it does not
+download weights, send repository data or contact an external model API.

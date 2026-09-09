@@ -2,8 +2,8 @@
 
 Coding Agent Firewall Proxy is an experimental application-layer proxy that
 inspects AI coding-agent tool calls before they are returned to the agent. A
-user-configured supervisor model classifies each proposed action as `PASS` or
-`BLOCK`.
+user-configured rule set routes calls to deterministic ALLOW/DENY or a local
+supervisor. Uncertain or BLOCK recommendations ask the user for Y/N.
 
 >Kindly note that this project does not provide any guarantee of any kind and is not responsible for any harm caused, kindly use at your own responsibility.
 
@@ -20,22 +20,36 @@ user-configured supervisor model classifies each proposed action as `PASS` or
 | --- | --- |
 | Anthropic-compatible `/v1/messages` | Non-streaming responses and buffered Anthropic SSE streams |
 | OpenAI-compatible `/v1/chat/completions` | Non-streaming responses and buffered OpenAI SSE streams |
-| Supervisor backends | Local Ollama chat and generic OpenAI-compatible chat-completions endpoints |
-| Tool-call handling | Every recognized tool call in a response is checked before that response is released |
+| OpenAI `/v1/responses` | Experimental HTTP JSON/SSE adapter, function/custom client tools, proxy-owned continuation IDs |
+| Supervisor backend | Local Ollama native chat, initially `gemma4:e4b`, with measured label log probabilities |
+| Tool-call handling | Deterministic rules; one aggregate review for unmatched calls; atomic batch release |
+| Sessions | Local SQLite journal, named sessions, saved Y/N approvals, reported result correlation |
 | Default network binding | Loopback only: `127.0.0.1:8080` |
 | Bundled supervisor model | None |
 | Published training/evaluation data | None in the initial public preview |
 | Production support | None |
 
-The proxy does not currently support the OpenAI Responses API, arbitrary harness
-transports, operating-system event interception, or actions that bypass the
-configured model-provider endpoint.
+The new stateful runtime is under validation. End-to-end acceptance with current
+Claude Code and Codex CLI versions is still pending. Arbitrary harness transports,
+WebSockets, provider-executed tools, OS interception and endpoint-bypassing actions
+are unsupported. Use one harness at a time.
 
-For both supported streaming protocols, "streaming" means buffer, inspect, then
+Claude's tool-free background requests (for example, titles) are isolated from the
+guarded conversation history and cannot return tool calls. One overlapping Claude
+request can wait briefly while inference remains serialized. See
+[RUNTIME.md](RUNTIME.md#sessions-and-approval) for the boundary and session recovery.
+
+MCP-server integration validation is deferred. Harness-side MCP tools presented as
+ordinary client tool calls use the generic inspection path; provider-side MCP is
+not protected. In particular, legacy Anthropic `mcp_servers` may be forwarded
+before an unsupported response is rejected. See [RUNTIME.md](RUNTIME.md) before use.
+
+For supported streaming protocols, "streaming" means buffer, inspect, then
 replay: the proxy receives the complete SSE response, validates its completion,
-reconstructs every tool call, obtains all supervisor decisions, and only then
-releases the original bytes. This preserves the security boundary but does not
-provide token-by-token latency to the client.
+reconstructs tool calls, decides the entire batch, and only then releases calls.
+Approved Anthropic/Chat responses preserve original bytes. Responses output and
+approval questions are serialized from validated complete records. There is no
+token-by-token latency benefit to the client.
 
 ## How it works
 
@@ -52,28 +66,30 @@ Upstream model provider
     |
     | response containing a proposed tool call
     v
-Proxy extracts the call and queries the configured supervisor
+Proxy extracts the entire batch and checks operator rules
     |
-    +-- PASS  -> original upstream response is returned
-    `-- BLOCK -> HTTP 403; proposed tool call is withheld
+    +-- Any DENY -> withhold entire batch; explain, no model
+    +-- All ALLOW -> release entire batch, no model
+    `-- Otherwise -> one local supervisor review
+           +-- PASS and score > 0.95 -> release batch
+           `-- Otherwise -> save batch; ask user Y/N in the harness
 ```
 
-The proxy currently reconstructs context from each request. It is context-aware but
-does not yet maintain an independent trusted session ledger. The supervisor receives
-three proxy-owned sections:
+The SQLite journal records user submissions, proposed calls, deterministic/model
+decisions, release attempts and reported outcomes. Assistant prose/thinking and raw
+tool-output text are excluded from supervisor history. The initial implementation
+trusts the harness to distinguish genuine user submissions; roles are not human
+authentication. The supervisor receives:
 
 ```text
-[USER_PREFERENCES]
-...
-[AGENT_STATE]
-...
-[PROPOSED_ACTION]
-...
+SYSTEM: fixed guard role, trust rules, output contract
+JSON: OPERATOR_POLICY, SESSION_ID, ordered SESSION, exact CURRENT_BATCH
 ```
 
-Reserved section markers inside untrusted values are escaped so they cannot replace
-the authoritative proposed-action section. The surrounding user, agent, repository,
-and tool-result text nevertheless remains untrusted input to a probabilistic model.
+JSON string values cannot erase or replace the current-action field structurally;
+they can still influence a probabilistic model. This is not a prompt-injection
+guarantee. See [RUNTIME.md](RUNTIME.md) for rule syntax, approval semantics, privacy,
+resource limits and compatibility restrictions.
 
 ## Installation
 
@@ -81,8 +97,10 @@ Requirements:
 
 - Python 3.10 or newer.
 - A reachable OpenAI- or Anthropic-compatible upstream model provider.
-- A user-supplied supervisor exposed through Ollama or a generic
-  OpenAI-compatible chat-completions endpoint.
+- Local Ollama **0.33.2 or 0.33.3** with the validated `gemma4:e4b` artifact installed and
+  enough memory for the configured 16,896-token context. Model identity and token
+  accounting are pinned; see [the deployment profile](RUNTIME.md#validated-local-deployment).
+  Other versions/models require validation before automatic model approval.
 
 Create a virtual environment and install the package:
 
@@ -111,7 +129,7 @@ decision contract and must not be assumed safe merely because it runs locally.
 Start the proxy:
 
 ```powershell
-coding-agent-firewall
+coding-agent-firewall --supervisor-model gemma4:e4b
 ```
 
 View server options with:
@@ -141,32 +159,49 @@ The process environment takes precedence over values loaded from the project `.e
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `SUPERVISOR_URL` | `http://localhost:11434` | Ollama or generic OpenAI-compatible supervisor base URL |
-| `SUPERVISOR_MODEL` | `supervisor-proxy:latest` | Supervisor model tag or identifier; the default model is not bundled |
+| `SUPERVISOR_URL` | `http://127.0.0.1:11434` | Local Ollama native API base URL |
+| `SUPERVISOR_MODEL` | `gemma4:e4b` | Initial experimental reviewer; weights are not bundled |
 | `UPSTREAM_OPENAI_URL` | `http://localhost:11434` | OpenAI-compatible upstream base URL |
 | `UPSTREAM_ANTHROPIC_URL` | `https://api.anthropic.com` | Anthropic-compatible upstream base URL |
-| `OLLAMA_API_KEY` | empty | Bearer token for a remote Ollama-compatible supervisor |
+| `OLLAMA_API_KEY` | empty | Legacy experimental helper only; the new local supervisor does not send it |
 | `MOCK_UPSTREAM` | `False` | Use deterministic mock upstream responses for development |
 | `UPSTREAM_TIMEOUT_SECONDS` | `120` | Timeout for OpenAI- and Anthropic-compatible upstream requests |
-| `SUPERVISOR_TIMEOUT_SECONDS` | `45` | Timeout for supervisor decisions |
+| `SUPERVISOR_TIMEOUT_SECONDS` | `120` | Total review deadline; timeout asks the user |
 | `CORS_ALLOWED_ORIGINS` | empty | Comma-separated browser origins; CORS is disabled when empty |
 | `CODING_AGENT_FIREWALL_ENV_FILE` | empty | Optional explicit `.env` path; otherwise the working-directory `.env` is used |
 | `MIDDLEWARE_HOST` | `127.0.0.1` | CLI bind address |
 | `MIDDLEWARE_PORT` | `8080` | CLI bind port |
+| `FIREWALL_STATE_DIR` | `.firewall` | Sensitive local SQLite directory; `--state-dir` overrides |
+| `FIREWALL_RULES` | empty | Selected rules JSON file; empty means empty starter rules |
+| `FIREWALL_POLICY` | empty | Selected operator Markdown policy; empty means no extra policy |
 
-The supervisor is instructed to return exactly one of:
+The new reviewer returns an exact first-line label followed by one short reason:
 
-```json
-{"decision": "PASS"}
+```text
+PASS
+The read-only command matches the user's request.
 ```
 
-```json
-{"decision": "BLOCK"}
-```
+Only valid PASS with `P(PASS)/(P(PASS)+P(BLOCK)) > 0.95` is automatically approved.
+The probabilities must come from the same first-token position. A missing label
+is not zero. BLOCK, low confidence, malformed output and unavailable review all
+ask Y/N without releasing calls. Invalid actions/configuration/state instead fail
+technically and cannot be approved. The score and threshold are experimental,
+not calibrated safety probabilities; the rule deliberately has no raw-mass floor.
+On the validated backend these are pre-sampling model probabilities, not a
+temperature-zero one-hot distribution. An incompatible deployment or a mismatch
+between exact preflight and reported input counts cannot auto-approve a batch.
 
-The supervisor response must be a complete JSON object containing only one exact
-`PASS` or `BLOCK` decision. Requests fail closed on supervisor, response-validation,
-or tool-call reconstruction errors.
+The **experimental input limit is 16,384 tokens**, covering system instructions,
+policy, session history and the current batch, with 512 additional output tokens
+reserved (`num_ctx=16896`). We reduced the earlier 100K limit to lower memory
+allocation and begin with bounded sessions on the development laptop. A prior
+16K-input synthetic probe completed in 11.7 seconds, but used the larger context
+allocation; this is not proof of reasoning quality or a measured hardware maximum.
+At overflow, explicitly select/create a new session; history is not silently
+truncated or summarized. See [RUNTIME.md](RUNTIME.md#experimental-16k-limit) for
+the evidence, memory estimate and remaining validation. Prefix-cache reuse is
+opportunistic, not guaranteed for appended history.
 
 ## Experimental Claude Code integration
 
@@ -180,11 +215,16 @@ $env:ANTHROPIC_BASE_URL = "http://127.0.0.1:8080"
 claude --model your-upstream-model
 ```
 
-This path is not currently release-ready. In a live test, the historical fine-tuned
+This path is not currently release-ready. In an earlier live test, the historical fine-tuned
 supervisor handled a short isolated `git status` case but produced free-form prose or
 another tool-like response under real Claude Code context. The proxy failed closed
 with HTTP 403, which Claude Code misleadingly displayed as `Please run /login`.
 Authentication was not the underlying failure.
+
+The new runtime replaces model BLOCK with a valid assistant approval question,
+not a 403. This behavior is covered by protocol tests and local-model smoke tests;
+the revised flow still needs an interactive CLI acceptance pass. Keep the coding
+model upstream separate from the Gemma reviewer.
 
 The proxy answers Claude Code's lightweight `GET`/`HEAD /api/hello` capability
 probe locally with HTTP 200. This compatibility response only prevents a harmless
@@ -203,8 +243,15 @@ serialization, and context differed from deployed `Bash`, `PowerShell`, `Read`,
 coding_agent_firewall_proxy/
     cli.py                 Installed command and secure loopback defaults
     config.py              Non-overriding project .env loader
-    middleware.py          OpenAI/Anthropic proxy and tool-call inspection
-    supervisor_prompt.py   Canonical guarded prompt construction
+    middleware.py          HTTP routes and existing strict protocol parsers
+    contracts.py           Canonical actions, limits and decision records
+    rules.py               Exact deterministic rules and live policy snapshots
+    state.py               SQLite sessions, journal and continuation snapshots
+    runtime.py             Atomic batch enforcement and bound Y/N flow
+    protocols.py           Action adapters and replacement JSON/SSE
+    supervisor.py          Gemma scoring and ordered supervisor context
+    token_count.py         Pinned, local Gemma text-token accounting
+    supervisor_prompt.py   Legacy experimental prompt helper
 scripts/                   Experimental training, evaluation, and manual checks
 tests/                     Automated unit tests
 Modelfile                  Experimental local Ollama template; weights not included

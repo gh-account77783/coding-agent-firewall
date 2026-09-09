@@ -1,0 +1,62 @@
+"""Text-only token accounting for the locally validated Gemma deployment.
+
+Vocabulary comes from local Ollama metadata, never a bundled model or HF download.
+This is deliberately a pinned adapter, not a generic chat-template interpreter.
+"""
+from __future__ import annotations
+
+from .contracts import digest
+
+MODEL_DIGEST = "c6eb396dbd5992bbe3f5cdb947e8bbc0ee413d7c17e2beaae69f5d569cf982eb"
+# Explicitly validated versions, not a permissive patch-version range.
+OLLAMA_VERSION = "0.33.3"
+VALIDATED_OLLAMA_VERSIONS = frozenset({"0.33.2", OLLAMA_VERSION})
+RUNNER_BUILDS = {"0.33.2": "b1-d222767c7", "0.33.3": "b1-0f3a71be1"}
+TOKENIZER_HASH = "29ad10434e2ea977998a02228a409e289c83e480a4d90009ff94c91fd94c7274"
+PROFILE = "gemma4-e4b-ollama-0.33.2-0.33.3-text-v1"
+
+
+def render_gemma(messages: list[dict]) -> str:
+    # Only the proxy's two-message, text-only, think:false contract is supported.
+    if (len(messages) != 2 or [m.get("role") for m in messages] != ["system", "user"]
+            or any(set(m) != {"role", "content"} or not isinstance(m["content"], str)
+                   or not m["content"].isascii() or not m["content"].strip() for m in messages)):
+        raise ValueError("Unsupported supervisor message shape for the validated tokenizer.")
+    # ASCII strip matches Go strings.TrimSpace here except the four ASCII control
+    # separators Python also strips. Do not normalize any internal whitespace.
+    system, user = (m["content"].strip(" \t\n\r\v\f") for m in messages)
+    return ("<bos><|turn>system\n" + system + "<turn|>\n<|turn>user\n" + user
+            + "<turn|>\n<|turn>model\n")
+
+
+class GemmaCounter:
+    profile = PROFILE
+
+    def __init__(self, model_info: dict):
+        metadata = {k: v for k, v in model_info.items() if k.startswith("tokenizer.")}
+        if digest(metadata) != TOKENIZER_HASH:
+            raise ValueError("Installed tokenizer differs from the validated Gemma profile.")
+        # Imported lazily: deterministic rules retain the conservative guard if
+        # local metadata is unavailable. No model inference is used for counting.
+        from tokenizers import AddedToken, Regex, Tokenizer, models, normalizers, pre_tokenizers
+
+        tokens = metadata["tokenizer.ggml.tokens"]
+        types = metadata["tokenizer.ggml.token_type"]
+        merges = metadata["tokenizer.ggml.merges"]
+        self.tokenizer = Tokenizer(models.BPE(
+            vocab={piece: i for i, piece in enumerate(tokens)},
+            merges=[tuple(pair.split(" ", 1)) for pair in merges],
+            unk_token="<unk>", byte_fallback=True,
+        ))
+        self.tokenizer.normalizer = normalizers.Replace(" ", "\u2581")
+        self.tokenizer.pre_tokenizer = pre_tokenizers.Split(Regex(r"[^\n]+|[\n]+"), "isolated")
+        self.tokenizer.add_special_tokens([
+            AddedToken(piece, normalized=False, special=True)
+            for piece, kind in zip(tokens, types) if kind in (3, 4)
+        ])
+
+    def count(self, messages: list[dict]) -> int:
+        # Exactly one BOS: Ollama removes the renderer BOS and llama.cpp adds it
+        # back. Encoding the complete rendered text without automatic specials
+        # reproduces that path. Never add another BOS or enable truncation.
+        return len(self.tokenizer.encode(render_gemma(messages), add_special_tokens=False).ids)

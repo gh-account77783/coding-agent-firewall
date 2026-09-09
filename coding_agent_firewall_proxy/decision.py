@@ -37,4 +37,4 @@ def parse_supervisor_decision(value: Any) -> str | None:
     if duplicate_key or not isinstance(parsed, dict) or set(parsed) != {"decision"}:
         return None
     decision = parsed["decision"]
-    return decision if decision in VALID_DECISIONS else None
+    return decision if isinstance(decision, str) and decision in VALID_DECISIONS else None

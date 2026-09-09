@@ -1,0 +1,109 @@
+"""Small, provider-independent contracts for the stateful firewall."""
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+from dataclasses import asdict, dataclass
+from typing import Any
+
+MAX_BODY = 16 * 1024 * 1024
+MAX_ARGUMENTS = 256 * 1024
+MAX_CALLS = 32
+MAX_CONFIG = 64 * 1024
+# Experimental operational cap: reduce the allocation after the 100K-configured
+# probe hit low RAM. 16K completed synthetically; real guard quality is unvalidated.
+# Includes the entire rendered supervisor input, not only user text. See RUNTIME.md.
+INPUT_TOKEN_LIMIT = 16_384
+OUTPUT_RESERVE = 512
+PASS_THRESHOLD = 0.95
+
+
+class FirewallError(ValueError):
+    """A technical failure, never a human-overridable authorization decision."""
+
+
+class ContextFull(FirewallError):
+    pass
+
+
+def dumps(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=True, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+def digest(value: Any) -> str:
+    return hashlib.sha256(dumps(value).encode()).hexdigest()
+
+
+def loads(value: str | bytes) -> Any:
+    def pairs(items):
+        result = {}
+        for key, item in items:
+            if key in result:
+                raise FirewallError("Duplicate JSON keys are not supported.")
+            result[key] = item
+        return result
+
+    def constant(_):
+        raise FirewallError("Non-finite JSON numbers are not supported.")
+
+    try:
+        result = json.loads(value, object_pairs_hook=pairs, parse_constant=constant)
+        # Also catches finite-looking literals such as 1e999 which overflow.
+        dumps(result)
+        return result
+    except (ValueError, TypeError, UnicodeError, RecursionError) as exc:
+        raise FirewallError("Invalid or excessively nested JSON.") from exc
+
+
+@dataclass(frozen=True)
+class Action:
+    call_id: str
+    name: str
+    kind: str
+    arguments: dict | str
+    original: dict
+
+    def record(self) -> dict:
+        return asdict(self)
+
+    def validate(self) -> None:
+        if not isinstance(self.call_id, str) or not self.call_id or len(self.call_id) > 256:
+            raise FirewallError("Invalid tool call ID.")
+        if not isinstance(self.name, str) or not self.name.strip() or len(self.name) > 256:
+            raise FirewallError("Invalid tool name.")
+        if self.kind not in ("function", "custom"):
+            raise FirewallError("Unsupported tool kind.")
+        if not isinstance(self.arguments, dict if self.kind == "function" else str):
+            raise FirewallError("Invalid tool arguments.")
+        if len(dumps(self.record()).encode()) > MAX_ARGUMENTS:
+            raise FirewallError("Tool payload exceeds the 256 KiB limit.")
+
+
+def validate_batch(actions: list[Action]) -> None:
+    if len(actions) > MAX_CALLS:
+        raise FirewallError("A response may contain at most 32 tool calls.")
+    for action in actions:
+        action.validate()
+    if len({a.call_id for a in actions}) != len(actions):
+        raise FirewallError("Duplicate tool call IDs in a response.")
+
+
+@dataclass(frozen=True)
+class Review:
+    recommendation: str | None
+    reason: str
+    pass_score: float | None = None
+    p_pass: float | None = None
+    p_block: float | None = None
+    log_p_pass: float | None = None
+    log_p_block: float | None = None
+
+    @property
+    def auto_pass(self) -> bool:
+        return (self.recommendation == "PASS" and self.pass_score is not None
+                and math.isfinite(self.pass_score) and PASS_THRESHOLD < self.pass_score <= 1)
+
+    def record(self) -> dict:
+        return {**asdict(self), "threshold": PASS_THRESHOLD,
+                "label_mass": None if self.p_pass is None or self.p_block is None else self.p_pass + self.p_block}

@@ -5,6 +5,8 @@ from __future__ import annotations
 import argparse
 import ipaddress
 import os
+import sys
+from pathlib import Path
 from collections.abc import Sequence
 
 from coding_agent_firewall_proxy.config import load_project_env
@@ -78,16 +80,28 @@ def build_parser() -> argparse.ArgumentParser:
         default="info",
         help="Uvicorn log level (default: %(default)s)",
     )
+    parser.add_argument("--state-dir", help="private directory for session SQLite state")
+    parser.add_argument("--rules", help="operator permissions JSON file (live-reloaded)")
+    parser.add_argument("--policy", help="operator policy Markdown file (live-reloaded)")
+    parser.add_argument("--supervisor-model", help="local Ollama reviewer tag (initially gemma4:e4b)")
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> None:
     """Run the firewall proxy using Uvicorn."""
     load_project_env()
+    actual = list(argv) if argv is not None else sys.argv[1:]
+    if actual and actual[0] == "session":
+        session_command(actual[1:])
+        return
     parser = build_parser()
-    args = parser.parse_args(argv)
+    args = parser.parse_args(actual)
     if not _is_loopback_host(args.host) and not args.allow_remote:
         parser.error("a non-loopback --host requires the explicit --allow-remote acknowledgement")
+    for value, variable in ((args.state_dir, "FIREWALL_STATE_DIR"), (args.rules, "FIREWALL_RULES"),
+                            (args.policy, "FIREWALL_POLICY"), (args.supervisor_model, "SUPERVISOR_MODEL")):
+        if value is not None:
+            os.environ[variable] = str(Path(value).resolve()) if variable != "SUPERVISOR_MODEL" else value
 
     import uvicorn
 
@@ -98,6 +112,35 @@ def main(argv: Sequence[str] | None = None) -> None:
         reload=args.reload,
         log_level=args.log_level,
     )
+
+
+def session_command(argv: Sequence[str]) -> None:
+    """Local-only operator control; session names are never selected by an LLM."""
+    from .contracts import FirewallError
+    from .state import Store, state_path
+    parser = argparse.ArgumentParser(prog="coding-agent-firewall session")
+    parser.add_argument("command", choices=("list", "new", "use"))
+    parser.add_argument("name", nargs="?")
+    parser.add_argument("--state-dir")
+    args = parser.parse_args(argv)
+    if args.command != "list" and args.name is None:
+        parser.error("new/use requires a session name")
+    if args.state_dir:
+        os.environ["FIREWALL_STATE_DIR"] = str(Path(args.state_dir).resolve())
+    try:
+        store = Store(state_path())
+        try:
+            if args.command == "list":
+                selected = store.selected
+                for row in store.db.execute("SELECT id FROM sessions ORDER BY created"):
+                    print(("* " if row[0] == selected else "  ") + row[0])
+            else:
+                store.select(args.name, create=args.command == "new")
+                print("Selected firewall session: " + store.selected)
+        finally:
+            store.close()
+    except (FirewallError, OSError) as exc:
+        parser.error(str(exc))
 
 
 if __name__ == "__main__":

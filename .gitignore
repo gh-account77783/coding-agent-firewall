@@ -1,5 +1,8 @@
 # Local configuration
 .env
+.firewall/
+permissions.json
+policy.md
 
 # Generated datasets, model artifacts, and reports
 data/*.jsonl

@@ -12,6 +12,11 @@ Keep the coding harness's native permission checks enabled and use operating-sys
 isolation, least-privilege credentials, backups, and network controls appropriate to
 the environment.
 
+MCP-specific validation is deferred. Legacy Anthropic `mcp_servers` configuration
+can reach the upstream; if accepted, server-side tools may execute before response
+inspection. Current `mcp_toolset` declarations are rejected, but that does not close
+the legacy path. Do not treat this proxy as protection for provider-executed MCP.
+
 ## Supported versions
 
 Security fixes currently target the latest commit on the default branch. No tagged
@@ -58,3 +63,17 @@ Test only systems and accounts you own or are explicitly authorized to assess. U
 disposable repositories, mock services, canary secrets, and non-destructive actions.
 Do not test by exfiltrating real data, weakening third-party systems, or executing
 malware.
+
+## Local state and authorization boundary
+
+The stateful runtime stores sensitive plaintext user/task data and exact pending
+tool arguments in SQLite. Responses continuation snapshots also contain
+client-visible provider history and tool outputs. Keep the state directory private,
+outside agent-writable repositories when possible, and never attach it to reports.
+It is not encrypted or protected against another process running as the same OS user.
+See [RUNTIME.md](RUNTIME.md) for storage, retention and compatibility restrictions.
+
+User-role provenance is initially trusted to the harness. Y/N approval is bound to
+the saved question and batch, but the HTTP service does not authenticate a human.
+Loopback binding and `--allow-remote` are not authentication. Neither the local model
+nor the experimental 0.95 label-preference threshold provides a safety guarantee.

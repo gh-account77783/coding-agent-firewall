@@ -1,5 +1,9 @@
 import json
+import os
+import tempfile
 import unittest
+from contextlib import asynccontextmanager
+from pathlib import Path
 from unittest.mock import AsyncMock, Mock, patch
 
 import httpx
@@ -298,11 +302,34 @@ class ToolCallValidationTests(unittest.TestCase):
 
 class MiddlewareEndpointTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
+        from coding_agent_firewall_proxy.contracts import Review
+        from coding_agent_firewall_proxy.runtime import Firewall
+        from coding_agent_firewall_proxy.state import Store
+
+        # Keep the existing transport fixtures/header assertions while exercising
+        # the new production runtime and one aggregate review per batch.
+        class FixtureTransport:
+            @asynccontextmanager
+            async def stream(self, method, url, **kwargs):
+                yield await middleware.get_http_client().post(url, **kwargs)
+
+        class FixtureReviewer:
+            deployment = {"model": "fixture"}
+            async def review(self, messages):
+                label = await middleware.check_action_with_supervisor("", "", json.dumps(messages))
+                return Review(label, "Fixture reason", 0.99 if label == "PASS" else 0.01, 0.99, 0.01)
+
+        self.directory = tempfile.TemporaryDirectory()
+        middleware.app.state.firewall = Firewall(FixtureTransport(), store=Store(Path(self.directory.name) / "state.db"),
+                                                 supervisor=FixtureReviewer())
         transport = httpx.ASGITransport(app=middleware.app, raise_app_exceptions=False)
         self.client = httpx.AsyncClient(transport=transport, base_url="http://testserver")
 
     async def asyncTearDown(self):
         await self.client.aclose()
+        middleware.app.state.firewall.store.close()
+        del middleware.app.state.firewall
+        self.directory.cleanup()
 
     async def test_compatibility_hello_supports_head_and_get(self):
         head_response = await self.client.head("/api/hello")
@@ -593,9 +620,9 @@ class MiddlewareEndpointTests(unittest.IsolatedAsyncioTestCase):
                 "/v1/chat/completions",
                 json={"model": "test", "messages": [], "stream": True},
             )
-        self.assertEqual(response.status_code, 403)
-        self.assertEqual(response.json()["error"]["code"], "action_blocked")
-        self.assertNotIn(b"chat.completion.chunk", response.content)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"Firewall approval", response.content)
+        self.assertEqual(middleware.inspect_openai_stream(response.text).tool_calls, ())
         supervisor.assert_awaited_once()
 
     async def test_supervisor_rejects_ambiguous_output(self):
@@ -656,9 +683,10 @@ class MiddlewareEndpointTests(unittest.IsolatedAsyncioTestCase):
 
 class ApplicationLifecycleTests(unittest.IsolatedAsyncioTestCase):
     async def test_lifespan_opens_and_closes_shared_http_client(self):
-        async with middleware.lifespan(middleware.app):
-            client = middleware.get_http_client()
-            self.assertFalse(client.is_closed)
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"FIREWALL_STATE_DIR": directory}):
+            async with middleware.lifespan(middleware.app):
+                client = middleware.get_http_client()
+                self.assertFalse(client.is_closed)
         self.assertTrue(client.is_closed)
         with self.assertRaises(RuntimeError):
             middleware.get_http_client()

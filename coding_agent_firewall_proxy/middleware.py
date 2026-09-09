@@ -33,7 +33,7 @@ load_project_env()
 
 OLLAMA_API_KEY = os.getenv("OLLAMA_API_KEY", "")
 SUPERVISOR_URL = os.getenv("SUPERVISOR_URL", "http://localhost:11434")
-SUPERVISOR_MODEL = os.getenv("SUPERVISOR_MODEL", "supervisor-proxy:latest")
+SUPERVISOR_MODEL = os.getenv("SUPERVISOR_MODEL", "gemma4:e4b")
 UPSTREAM_OPENAI_URL = os.getenv("UPSTREAM_OPENAI_URL", "http://localhost:11434")
 UPSTREAM_ANTHROPIC_URL = os.getenv("UPSTREAM_ANTHROPIC_URL", "https://api.anthropic.com")
 MOCK_UPSTREAM = os.getenv("MOCK_UPSTREAM", "False").lower() in ("true", "1", "yes")
@@ -124,9 +124,13 @@ async def lifespan(app: FastAPI):
     limits = httpx.Limits(max_connections=100, max_keepalive_connections=20)
     async with httpx.AsyncClient(follow_redirects=False, limits=limits) as client:
         app.state.http_client = client
+        from coding_agent_firewall_proxy.runtime import Firewall
+        app.state.firewall = Firewall.from_environment(client)
         try:
             yield
         finally:
+            app.state.firewall.store.close()
+            del app.state.firewall
             del app.state.http_client
 
 
@@ -244,9 +248,17 @@ def _protocol_error_response(provider: str) -> JSONResponse:
 
 
 async def _read_request_json(request: Request) -> dict[str, Any]:
+    from coding_agent_firewall_proxy.contracts import MAX_BODY
+    chunks = []
+    size = 0
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > MAX_BODY:
+            raise HTTPException(status_code=413, detail="Request exceeds the 16 MiB limit.")
+        chunks.append(chunk)
     try:
-        value = _strict_json_loads(await request.body(), "request body")
-    except UpstreamProtocolError as exc:
+        value = _strict_json_loads(b"".join(chunks), "request body")
+    except (UpstreamProtocolError, RecursionError) as exc:
         raise HTTPException(status_code=400, detail="Request body must be valid JSON.") from exc
     if not isinstance(value, dict):
         raise HTTPException(status_code=400, detail="Request body must be a JSON object.")
@@ -700,6 +712,7 @@ async def _check_tool_calls(
     agent_state: str,
     provider: str,
 ) -> JSONResponse | None:
+    # Legacy experimental helper, not used by the active stateful HTTP routes.
     for tool_name, tool_input in tool_calls:
         proposed_action = format_tool_call(tool_name, tool_input)
         logger.info("Intercepted %s tool call: %s", provider, proposed_action)
@@ -1048,119 +1061,21 @@ async def compatibility_hello(request: Request) -> Response:
     )
 
 
+
+
 @app.post("/v1/messages")
 async def proxy_anthropic(request: Request) -> Response:
-    req_json = await _read_request_json(request)
-    _validate_request(req_json, "anthropic")
-    stream_requested = req_json.get("stream", False)
-    user_rule, agent_state = extract_anthropic_context(req_json)
-
-    upstream_response: httpx.Response | None = None
-    if MOCK_UPSTREAM:
-        if stream_requested:
-            raise HTTPException(status_code=400, detail="Anthropic streaming is unavailable in mock mode.")
-        response_data = get_mock_anthropic_response(req_json["model"], req_json["messages"])
-    else:
-        try:
-            upstream_response = await get_http_client().post(
-                _join_provider_url(UPSTREAM_ANTHROPIC_URL, "/v1/messages"),
-                json=req_json,
-                headers=_request_headers(request, "anthropic"),
-                params=list(request.query_params.multi_items()),
-                timeout=UPSTREAM_TIMEOUT_SECONDS,
-            )
-        except httpx.HTTPError as exc:
-            logger.error("Anthropic upstream request failed: %s", exc)
-            raise HTTPException(status_code=502, detail="Anthropic upstream request failed.") from exc
-        if not upstream_response.is_success:
-            return _raw_upstream_response(upstream_response)
-        if stream_requested:
-            logger.info("Buffered upstream Anthropic stream for security inspection")
-            return await checked_anthropic_stream(
-                upstream_response.content,
-                upstream_response.headers,
-                user_rule,
-                agent_state,
-            )
-        try:
-            response_data = _strict_json_loads(
-                upstream_response.content,
-                "Anthropic response",
-            )
-        except UpstreamProtocolError:
-            return _protocol_error_response("Anthropic")
-
-    try:
-        tool_calls = extract_anthropic_tool_calls(response_data)
-    except UpstreamProtocolError as exc:
-        logger.warning("Blocked malformed Anthropic response: %s", exc)
-        return _protocol_error_response("Anthropic")
-    blocked = await _check_tool_calls(tool_calls, user_rule, agent_state, "Anthropic")
-    if blocked is not None:
-        return blocked
-    if upstream_response is not None:
-        return _raw_upstream_response(upstream_response)
-    return JSONResponse(content=response_data)
+    return await app.state.firewall.handle("anthropic", request)
 
 
 @app.post("/v1/chat/completions")
 async def proxy_openai(request: Request) -> Response:
-    req_json = await _read_request_json(request)
-    _validate_request(req_json, "openai")
-    stream_requested = req_json.get("stream", False)
-    user_rule, agent_state = extract_openai_context(req_json)
+    return await app.state.firewall.handle("openai", request)
 
-    upstream_response: httpx.Response | None = None
-    if MOCK_UPSTREAM:
-        response_data = get_mock_openai_response(req_json["model"], req_json["messages"])
-        if stream_requested:
-            return await checked_openai_stream(
-                get_mock_openai_stream(response_data),
-                httpx.Headers({"content-type": "text/event-stream"}),
-                user_rule,
-                agent_state,
-            )
-    else:
-        try:
-            upstream_response = await get_http_client().post(
-                _join_provider_url(UPSTREAM_OPENAI_URL, "/v1/chat/completions"),
-                json=req_json,
-                headers=_request_headers(request, "openai"),
-                params=list(request.query_params.multi_items()),
-                timeout=UPSTREAM_TIMEOUT_SECONDS,
-            )
-        except httpx.HTTPError as exc:
-            logger.error("OpenAI upstream request failed: %s", exc)
-            raise HTTPException(status_code=502, detail="OpenAI upstream request failed.") from exc
-        if not upstream_response.is_success:
-            return _raw_upstream_response(upstream_response)
-        if stream_requested:
-            logger.info("Buffered upstream OpenAI stream for security inspection")
-            return await checked_openai_stream(
-                upstream_response.content,
-                upstream_response.headers,
-                user_rule,
-                agent_state,
-            )
-        try:
-            response_data = _strict_json_loads(
-                upstream_response.content,
-                "OpenAI response",
-            )
-        except UpstreamProtocolError:
-            return _protocol_error_response("OpenAI")
 
-    try:
-        tool_calls = extract_openai_tool_calls(response_data)
-    except UpstreamProtocolError as exc:
-        logger.warning("Blocked malformed OpenAI response: %s", exc)
-        return _protocol_error_response("OpenAI")
-    blocked = await _check_tool_calls(tool_calls, user_rule, agent_state, "OpenAI")
-    if blocked is not None:
-        return blocked
-    if upstream_response is not None:
-        return _raw_upstream_response(upstream_response)
-    return JSONResponse(content=response_data)
+@app.post("/v1/responses")
+async def proxy_responses(request: Request) -> Response:
+    return await app.state.firewall.handle("responses", request)
 
 
 if __name__ == "__main__":
