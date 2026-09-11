@@ -116,15 +116,16 @@ class Store:
             return False
         data = loads(latest["data"])
         text = data.get("text")
-        from .protocols import claude_suggestion_text
-        if (not isinstance(text, str) or not claude_suggestion_text(text)
+        from .protocols import claude_auxiliary_text, claude_suggestion_text
+        if (not isinstance(text, str) or not claude_auxiliary_text(text)
                 or cursor[-1] != digest({"kind": "user", "text": text})):
             return False
         # It is safe to reclassify only a dangling user event: no action lifecycle
         # may have used it. Audit/policy bookkeeping after it is harmless.
         consequential = self.db.execute(
             "SELECT 1 FROM events WHERE session=? AND seq>? AND kind IN "
-            "('proposed','review','waiting_for_user','human_answer','authorized','denied','release_attempted','result') "
+            "('proposed','review','waiting_for_user','human_answer','authorized','denied','release_attempted','result',"
+            "'unmatched_result','canceled','approval_invalidated') "
             "LIMIT 1", (session, latest["seq"])
         ).fetchone()
         if consequential is not None:
@@ -133,7 +134,8 @@ class Store:
         cursors["anthropic"] = cursor
         self.db.execute("UPDATE sessions SET projection=? WHERE id=?", (dumps(cursors), session))
         self.event(session, "auxiliary_reclassified", {
-            "provider": "anthropic", "event_seq": latest["seq"], "kind": "claude_prompt_suggestion"
+            "provider": "anthropic", "event_seq": latest["seq"],
+            "kind": "claude_prompt_suggestion" if claude_suggestion_text(text) else "claude_recap"
         })
         return True
 
@@ -142,7 +144,117 @@ class Store:
         history = self.history(session)
         excluded = {event["data"]["event_seq"] for event in history
                     if event["kind"] == "auxiliary_reclassified"}
-        return [event for event in history if event["seq"] not in excluded]
+        views = {event["data"]["event_seq"]: event["data"] for event in history
+                 if event["kind"] == "user_context_filtered"}
+        result = []
+        for event in history:
+            if event["seq"] in excluded or event["kind"] == "user_context_filtered":
+                continue
+            if event["kind"] == "user" and event["seq"] in views:
+                view = views[event["seq"]]
+                if digest(event["data"]["text"]) != view["source_hash"]:
+                    raise FirewallError("Filtered user context does not match the authoritative journal.")
+                if not view["text"]:
+                    continue
+                event = {**event, "data": {**event["data"], "text": view["text"]}}
+            result.append(event)
+        return result
+
+    @staticmethod
+    def _supervisor_action(action: dict) -> dict:
+        """Keep the canonical action fields, omitting the wire-only duplicate.
+
+        ``Action.record()`` also contains ``original`` so that the proxy can
+        reconstruct provider-specific responses.  That field is authoritative
+        journal data, but it repeats the identity and arguments already needed
+        by the supervisor.  The compact view deliberately supplies those
+        fields once; the full record remains available through ``history()``.
+        """
+        if not isinstance(action, dict):
+            raise FirewallError("Journal action record is malformed.")
+        required = ("call_id", "name", "kind", "arguments")
+        if any(key not in action for key in required):
+            raise FirewallError("Journal action record is incomplete.")
+        return {key: action[key] for key in required}
+
+    def supervisor_compact_history(self, session: str) -> list[dict]:
+        """Append-only semantic projection: actions once, lifecycle in time order.
+
+        Keep user submissions (including Y/N) and result evidence in their actual
+        order. Later outcomes reference a batch, never rewrite an earlier action;
+        this also preserves the reusable prompt prefix as the journal grows.
+        """
+        compact = []
+        audit_only = {"user_context_filtered", "auxiliary_reclassified",
+                      "result_fingerprint_normalized"}
+        fields = {
+            "policy": ("version",),
+            "user": ("text",),
+            "review": ("batch", "recommendation", "reason"),
+            "waiting_for_user": ("batch",),
+            "human_answer": ("batch", "answer"),
+            "authorized": ("batch", "source", "policy"),
+            "release_attempted": ("batch", "delivery", "execution"),
+            "result": ("call_id", "metadata", "content_hash"),
+            "unmatched_result": ("call_id", "metadata", "content_hash"),
+            "denied": ("batch", "reason"),
+            "canceled": ("batch", "reason"),
+            "approval_invalidated": ("batch", "reason"),
+        }
+        for event in self.supervisor_history(session):
+            kind, data = event["kind"], event["data"]
+            if not isinstance(data, dict):
+                raise FirewallError("Journal event data is malformed.")
+            if kind in audit_only:
+                continue
+            if kind == "proposed":
+                if not isinstance(data.get("id"), str) or not isinstance(data.get("actions"), list):
+                    raise FirewallError("Journal proposal is malformed.")
+                compact.append({
+                    "kind": "action", "batch": data["id"],
+                    "provider": data.get("provider"), "policy": data.get("policy"),
+                    "actions": [self._supervisor_action(a) for a in data["actions"]],
+                    "rule_outcomes": data.get("rule_outcomes", []),
+                })
+            elif kind in fields:
+                compact.append({"kind": kind, **{key: data[key] for key in fields[kind] if key in data}})
+            else:
+                # A new semantic event must not silently disappear from review.
+                raise FirewallError("Unsupported journal event in supervisor history.")
+        return compact
+
+    def filter_claude_context(self, session: str, projection: list[dict], views: dict[str, dict]):
+        """Append derived views only after raw history ingestion validated the prefix.
+
+        Old schema-v1 user rows lack provider identity. Require an Anthropic-only
+        cursor and exact ordered user alignment before annotating existing rows.
+        Mixed-provider sessions retain their original supervisor context.
+        """
+        cursors = loads(self.db.execute("SELECT projection FROM sessions WHERE id=?", (session,)).fetchone()[0])
+        if any(cursor for provider, cursor in cursors.items() if provider != "anthropic"):
+            return
+        if cursors.get("anthropic") != [digest(item) for item in projection]:
+            raise FirewallError("User context filtering requires validated raw history.")
+        history = self.history(session)
+        excluded = {e["data"]["event_seq"] for e in history if e["kind"] == "auxiliary_reclassified"}
+        users = [e for e in history if e["kind"] == "user" and e["seq"] not in excluded]
+        expected = [item["text"] for item in projection if item["kind"] == "user"]
+        if [e["data"]["text"] for e in users] != expected:
+            return
+        existing = {e["data"]["event_seq"]: e["data"] for e in history if e["kind"] == "user_context_filtered"}
+        for event in users:
+            view = views.get(digest(event["data"]["text"]))
+            if view is None:
+                if event["seq"] in existing:
+                    raise FirewallError("Claude user context layout changed; select a new session.")
+                continue
+            record = {"event_seq": event["seq"], **view}
+            previous = existing.get(event["seq"])
+            if previous is not None:
+                if previous != record:
+                    raise FirewallError("Claude user context layout changed; select a new session.")
+                continue
+            self.event(session, "user_context_filtered", record)
 
     def ingest(self, session: str, provider: str, projection: list[dict], *, legacy_result_fingerprints: dict | None = None) -> list[dict]:
         row = self.db.execute("SELECT projection FROM sessions WHERE id=?", (session,)).fetchone()

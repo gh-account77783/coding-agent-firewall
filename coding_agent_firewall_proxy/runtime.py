@@ -21,6 +21,9 @@ from .supervisor import OllamaSupervisor, messages_for
 from .config import positive_float_from_env
 
 logger = logging.getLogger("uvicorn.error.coding_agent_firewall_proxy")
+IMITATION_NOTICE = ("Upstream response withheld: it imitated a firewall approval notice. "
+                    "No tools were released by this response. This text is not an approval request. "
+                    "Submit your actual task again; do not reply Y/N to this notice.")
 
 
 class UpstreamRefusal(Exception):
@@ -112,6 +115,12 @@ class Firewall:
                 with self.store.transaction():
                     response = await self.turn(provider, data, request)
                     self.store.check_storage(self.store.selected)
+                pending = self.store.pending(self.store.selected)
+                if pending:
+                    # Emit only after commit: a rolled-back question is not pending.
+                    # Keep private arguments/reasons out of the operator log.
+                    logger.info("Pending approval in authoritative journal: session=%s batch=%s",
+                                self.store.selected, pending["id"])
                 return response
         except UpstreamRefusal as exc:
             return exc.response
@@ -143,9 +152,13 @@ class Firewall:
         messages = data.get("messages")
         if not isinstance(messages, list) or not messages:
             return False
+        while messages and protocols.claude_system_context(messages[-1]):
+            messages = messages[:-1]
+        if not messages:
+            return False
         last = messages[-1]
         return (isinstance(last, dict) and last.get("role") == "user"
-                and protocols.claude_suggestion_text(protocols.text_content(last.get("content"))))
+                and protocols.claude_auxiliary_text(protocols.text_content(last.get("content"))))
 
     async def text_only(self, provider, data, request):
         """Unjournaled auxiliary inference, not an alternative approval route."""
@@ -153,20 +166,39 @@ class Firewall:
             raise FirewallError("Request session is not the CLI-selected session. Select it explicitly first.")
         if data.get("mcp_servers"):
             raise FirewallError("Provider MCP connectors cannot enter the text-only auxiliary route.")
+        messages = data.get("messages", [])
+        while messages and protocols.claude_system_context(messages[-1]):
+            messages = messages[:-1]
+        if (messages and messages[-1].get("role") == "user"
+                and protocols.text_content(messages[-1].get("content")).strip().upper() in ("Y", "N")):
+            text = ("This text-only request cannot answer a pending firewall approval. "
+                    "Reply in the original tool-enabled conversation. No tools were released."
+                    if self.store.pending(self.store.selected) else
+                    "No firewall approval is pending. Your Y/N was not forwarded to the coding model. "
+                    "Submit the actual task instead.")
+            return Response(protocols.render(provider, protocols.replacement(provider, data["model"], text=text),
+                                             data.get("stream", False)),
+                            media_type="text/event-stream" if data.get("stream", False) else "application/json")
         from . import middleware as old
         logger.info("Claude auxiliary inference: isolated from guarded session history")
+        from .upstream_view import approval_view
+        upstream_data = approval_view(provider, data, self.store.history(self.store.selected))
         try:
-            raw, headers, status = await asyncio.wait_for(self.upstream(provider, data, request), old.UPSTREAM_TIMEOUT_SECONDS)
+            raw, headers, status = await asyncio.wait_for(self.upstream(provider, upstream_data, request), old.UPSTREAM_TIMEOUT_SECONDS)
         except asyncio.TimeoutError as exc:
             raise HTTPException(504, "Upstream exceeded the total response deadline; no tool calls released.") from exc
         if status < 200 or status >= 300:
             return Response(raw, status_code=status, headers=headers)
         try:
-            actions, _ = protocols.extract(provider, raw, data.get("stream", False))
+            actions, document = protocols.extract(provider, raw, data.get("stream", False))
         except FirewallError as exc:
             raise old.UpstreamProtocolError("Invalid auxiliary response") from exc
         if actions:
             raise old.UpstreamProtocolError("Auxiliary response attempted to return tools")
+        if protocols.imitates_approval(provider, document, raw):
+            return Response(protocols.render(provider, protocols.replacement(provider, data["model"], text=IMITATION_NOTICE),
+                                             data.get("stream", False)),
+                            media_type="text/event-stream" if data.get("stream", False) else "application/json")
         return Response(raw, headers=headers)
 
     @staticmethod
@@ -196,15 +228,22 @@ class Firewall:
             data["store"] = False
         if provider == "anthropic" and request.headers.get("x-claude-code-session-id"):
             if store.reclassify_trailing_claude_suggestion(session):
-                logger.info("Reclassified a trailing Claude prompt-suggestion event as auxiliary")
+                logger.info("Reclassified a trailing known Claude auxiliary event")
         history_before = store.history(session)
         if not history_before or next((e["data"].get("version") for e in reversed(history_before) if e["kind"] == "policy"), None) != policy.version:
             store.event(session, "policy", {"version": policy.version})
         legacy_result_fingerprints = {}
         projected = protocols.projection(provider, data, legacy_result_fingerprints=legacy_result_fingerprints)
         fresh = store.ingest(session, provider, projected, legacy_result_fingerprints=legacy_result_fingerprints)
+        if provider == "anthropic" and request.headers.get("x-claude-code-session-id"):
+            from .claude_context import request_views
+            store.filter_claude_context(session, projected, request_views(data))
         users = [item["text"] for item in fresh if item["kind"] == "user"]
         pending = store.pending(session)
+        if not pending and users and users[-1].strip().upper() in ("Y", "N"):
+            return self.reply(provider, data, session,
+                              "No firewall approval is pending. Your Y/N was not forwarded to the coding model "
+                              "and no tools were released. Submit the actual task instead.")
         if pending:
             if pending["provider"] != provider:
                 raise FirewallError("Pending approval belongs to another harness protocol. Cancel it there or select another session.")
@@ -212,7 +251,8 @@ class Firewall:
                 raise FirewallError("Model/tool definitions changed during approval. Send a new instruction with the original configuration or switch sessions.")
             answer = users[0].strip().upper() if len(users) == 1 else None
             if answer in ("Y", "N"):
-                if not protocols.has_question(provider, data, pending["question"]):
+                if not protocols.has_question(provider, data, pending["question"],
+                                              claude=bool(request.headers.get("x-claude-code-session-id"))):
                     raise FirewallError("Y/N is not bound to the recorded firewall question. Include that assistant turn or start a new session.")
                 store.event(session, "human_answer", {"batch": pending["id"], "answer": answer})
                 store.set_pending(session, None)
@@ -231,7 +271,7 @@ class Firewall:
                     return await self.decide(provider, data, session, policy, actions)
                 if any(policy.decide(a) == "DENY" for a in actions):
                     return self.reply(provider, data, session, "Denied by current deterministic rules. Chat approval cannot override DENY.")
-                await self.context_messages(session, policy, store.supervisor_history(session), {}, stage="human approval")
+                await self.context_messages(session, policy, store.supervisor_compact_history(session), {}, stage="human approval")
                 self.release(session, pending["id"], actions, "human", policy)
                 return self.reply(provider, data, session, actions=actions)
             if users:
@@ -251,10 +291,12 @@ class Firewall:
         if request_hash == last or (not fresh and history_before):
             raise FirewallError("No fresh user submission or tool result; replay was not executed.")
         store.db.execute("UPDATE sessions SET last_request=? WHERE id=?", (request_hash, session))
-        await self.context_messages(session, policy, store.supervisor_history(session), {}, stage="before upstream")
+        await self.context_messages(session, policy, store.supervisor_compact_history(session), {}, stage="before upstream")
         from .middleware import UPSTREAM_TIMEOUT_SECONDS
+        from .upstream_view import approval_view
+        upstream_data = approval_view(provider, data, store.history(session))
         try:
-            raw, headers, status = await asyncio.wait_for(self.upstream(provider, data, request), UPSTREAM_TIMEOUT_SECONDS)
+            raw, headers, status = await asyncio.wait_for(self.upstream(provider, upstream_data, request), UPSTREAM_TIMEOUT_SECONDS)
         except asyncio.TimeoutError as exc:
             raise HTTPException(504, "Upstream exceeded the total response deadline; no tool calls released.") from exc
         if status < 200 or status >= 300:
@@ -266,6 +308,9 @@ class Firewall:
         except FirewallError as exc:
             from .middleware import UpstreamProtocolError
             raise UpstreamProtocolError("Invalid upstream response") from exc
+        if protocols.imitates_approval(provider, document, raw):
+            logger.warning("Withheld upstream imitation of a firewall approval notice")
+            return self.reply(provider, data, session, IMITATION_NOTICE)
         if actions:
             return await self.decide(provider, data, session, self.policy(), actions, original=(raw, headers, document))
         if provider == "responses":
@@ -274,8 +319,9 @@ class Firewall:
 
     async def decide(self, provider, data, session, policy, actions, original=None):
         validate_batch(actions)
-        history = self.store.supervisor_history(session)
-        previous_ids = {a["call_id"] for e in history if e["kind"] == "release_attempted" for a in e["data"]["actions"]}
+        journal_history = self.store.supervisor_history(session)
+        history = self.store.supervisor_compact_history(session)
+        previous_ids = {a["call_id"] for e in journal_history if e["kind"] == "release_attempted" for a in e["data"]["actions"]}
         if any(a.call_id in previous_ids for a in actions):
             raise FirewallError("Provider reused an already released tool call ID.")
         batch_id = uuid.uuid4().hex

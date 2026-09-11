@@ -19,12 +19,57 @@ def text_content(value) -> str:
     return ""
 
 
+def imitates_approval(provider: str, document: dict | None, raw: bytes) -> bool:
+    """Inspect visible prose after strict protocol validation, including SSE.
+
+    The legacy Anthropic/Chat stream extractor returns no final document. Join
+    visible fragments before matching so a signature split across deltas cannot
+    evade this compatibility safeguard. Never scan tool arguments as UI prose.
+    """
+    if document is None:
+        fragments = []
+        for event in events(raw):
+            if provider == "anthropic":
+                block = event.get("content_block", {})
+                if event.get("type") == "content_block_start" and block.get("type") == "text":
+                    fragments.append(block.get("text", ""))
+                delta = event.get("delta", {})
+                if event.get("type") == "content_block_delta" and delta.get("type") == "text_delta":
+                    fragments.append(delta.get("text", ""))
+            else:
+                for choice in event.get("choices", []):
+                    delta = choice.get("delta", {})
+                    fragments.append(text_content(delta.get("content")))
+                    if isinstance(delta.get("refusal"), str):
+                        fragments.append(delta["refusal"])
+        texts = ["".join(fragments)]
+    elif provider == "anthropic":
+        texts = [text_content(document.get("content"))]
+    elif provider == "openai":
+        texts = [text_content(c.get("message", {}).get("content")) + (c.get("message", {}).get("refusal") or "")
+                 for c in document.get("choices", [])]
+    else:
+        texts = [text_content(item.get("content")) for item in document.get("output", [])
+                 if item.get("type") == "message"]
+    return any(re.search(r"firewall\s+approval\s+[a-f0-9]{32}\b", text, re.IGNORECASE) for text in texts)
+
+
 ANTHROPIC_CACHE_MARKERS = ({"type": "ephemeral"}, {"type": "ephemeral", "ttl": "5m"},
                            {"type": "ephemeral", "ttl": "1h"})
 
 CLAUDE_SUGGESTION_PREFIX = "[SUGGESTION MODE: Suggest what the user might naturally type next into Claude Code.]"
 CLAUDE_SUGGESTION_FORMAT = "Format: 2-12 words"
 CLAUDE_SUGGESTION_SUFFIX = "Reply with ONLY the suggestion, no quotes or explanation."
+CLAUDE_RECAP_PROMPT = (
+    "The user stepped away and is coming back. Recap in under 40 words, 1-2 plain sentences, "
+    "no markdown. Lead with the overall goal and current task, then the one next action. "
+    "Skip root-cause narrative, fix internals, secondary to-dos, and em-dash tangents."
+)
+
+
+def claude_auxiliary_text(value: str) -> bool:
+    """Known harness prompts only; this classification never permits tools."""
+    return value.strip() == CLAUDE_RECAP_PROMPT or claude_suggestion_text(value)
 
 
 def claude_suggestion_text(value: str) -> bool:
@@ -85,16 +130,40 @@ def projection(provider: str, request: dict, *, legacy_result_fingerprints: dict
     return result
 
 
-def has_question(provider: str, request: dict, question: str) -> bool:
+def has_question(provider: str, request: dict, question: str, *, claude: bool = False) -> bool:
     items = request.get("input", []) if provider == "responses" else request.get("messages", [])
     if not isinstance(items, list):
         return False
+    # Claude appends system-role configuration/reminders after the user's Y/N.
+    # These are not human conversation turns. Match the exact adjacent assistant
+    # question and user answer, never scan past another conversation/tool message.
+    if claude and provider == "anthropic":
+        while items and claude_system_context(items[-1]):
+            items = items[:-1]
     # The fresh answer must be the final item, directly following our question.
     # Merely finding the question elsewhere lets reordered/stale transcripts approve.
     return (len(items) >= 2 and items[-1].get("role") == "user"
             and text_content(items[-1].get("content")).strip().upper() in ("Y", "N")
             and items[-2].get("role") == "assistant"
             and text_content(items[-2].get("content")) == question)
+
+
+def claude_system_context(item: dict) -> bool:
+    """Text-only system envelopes are context, not user approval or revocation.
+
+    Applies only under the existing trusted-Claude provenance assumption. No
+    user-role text is stripped and no system text is promoted to authorization.
+    """
+    if not isinstance(item, dict) or set(item) != {"role", "content"} or item["role"] != "system":
+        return False
+    content = item["content"]
+    if isinstance(content, str):
+        return True
+    return isinstance(content, list) and all(
+        isinstance(b, dict) and b.get("type") == "text" and isinstance(b.get("text"), str)
+        and set(b) <= {"type", "text", "cache_control"}
+        and ("cache_control" not in b or b["cache_control"] in ANTHROPIC_CACHE_MARKERS)
+        for b in content)
 
 
 def responses_action(item: dict) -> Action:

@@ -71,23 +71,53 @@ Switching away cancels a pending approval permanently. Start a fresh harness
 conversation with a new firewall session; do not accidentally import old user
 history as a new task. Resuming a session requires its compatible transcript.
 
-Claude Code sends auxiliary inference such as title and next-prompt suggestion
+Claude Code sends auxiliary inference such as title, welcome-back recap and next-prompt suggestion
 generation through the same endpoint/session header as the main conversation.
 Suggestion generation can reuse the conversation's declared tools for prompt-cache
 efficiency, even though it is not a user task. Anthropic requests carrying
 `x-claude-code-session-id` with no declared tools, plus the narrowly identified
-Claude suggestion-generator contract, use an auxiliary route: they do not
+Claude suggestion-generator contract or exact known recap instruction, use an auxiliary route: they do not
 ingest user events, modify the selected journal, cancel/approve pending actions, or
 invoke the supervisor. Their complete responses still pass protocol inspection;
 any returned tool call is rejected, even if a rule would ALLOW it. Provider MCP
 connectors are rejected on this route before forwarding. Headers and prompt wording
-cannot grant tool permission through this exception. Tool-enabled requests retain
+cannot grant tool permission through this exception. Other tool-enabled requests retain
 the full history, rule, replay and approval checks. The suggestion signature requires
 its prefix, short-output format contract and terminal output instruction; added text
 does not match. A spoofed exact signature still cannot release a tool. A genuine
 tools-disabled Claude conversation also follows this route; later tool-enabled
 requests must include the actual conversation history. Other providers/clients
 retain existing behavior.
+
+For guarded Claude requests, a supervisor-only user-text view also excludes
+recognized injected context. Complete leading `<system-reminder>` blocks are
+excluded; inline examples, malformed/nested blocks and unknown layouts are retained.
+An argument-free skill invocation with matching `command-message`/`command-name`
+and `skill-format=true`, followed by a separate recognized reference text block,
+is excluded with that reference. Recognized references begin with `Base directory
+for this skill: `, or the observed `# Workflow authoring reference` heading for
+`workflow-authoring`. Skill arguments and subsequent user blocks are preserved.
+A flattened skill/reference string has no reliable boundary and is retained.
+
+The original user text remains in the journal and raw history fingerprints.
+An appended `user_context_filtered` record binds each derived view to its source
+hash and records the filter profile and excluded categories. Only the derived view
+enters supervisor input. This context filter does not alter forwarded coding requests,
+exact proposed actions or raw standalone Y/N checks. The separate upstream approval
+view below changes only verified approval exchanges. Previously recorded context can receive a view
+when raw history and ordered user events match exactly. Schema-v1 mixed-provider
+sessions retain their original context because old user rows lack provider identity.
+Changes to already filtered block layout fail closed. No raw history deletion,
+automatic semantic summarization or token-cap increase occurs. A later
+supervisor-only compact projection removes duplicate audit envelopes without
+rewriting the raw journal.
+
+These markers and the Claude header rely on the trusted-harness assumption; they
+are not authenticated provenance. Put operator restrictions in `policy.md` or
+ordinary user instructions, not inside harness reminder/reference blocks. After
+updating, restart the proxy; compatible existing sessions can receive the derived
+view during their next successful guarded request. Actual history changes or
+compaction still require a new session.
 
 If an older version already journaled a title as user input, do not erase or merge
 that history automatically. Stop the old CLI, restart the updated proxy, then select
@@ -100,7 +130,7 @@ Anthropic tool-result identity excludes only the outer supported `cache_control`
 hint (`ephemeral`, with no TTL, `5m` or `1h`). Claude can move this caching marker
 between requests without changing the result. Content, call ID, error/status
 fields and all other fields remain protected; nested content is not normalized.
-Unknown cache-marker shapes fail closed. The original upstream payload is unchanged.
+Unknown cache-marker shapes fail closed. Tool-result payloads are forwarded unchanged.
 An older session cursor can migrate only when its saved hash exactly matches a
 cache-only variant of the incoming result. Migration appends an audit event and
 preserves historical records; it does not release tools again or disable replay
@@ -108,7 +138,7 @@ checks. For this specific mismatch, restart the updated proxy with the same stat
 directory and retry in the same Claude conversation/session; no reset is needed.
 Other history changes and compaction still require a new session.
 
-One pre-fix trailing suggestion event can be reclassified automatically only when
+One pre-fix trailing suggestion or exact known recap event can be reclassified automatically only when
 its exact cursor hash and full public signature match and no action lifecycle event
 followed it. The cursor drops that auxiliary item, while the old journal row is
 retained and a new audit event records the reclassification. It is also excluded
@@ -120,13 +150,66 @@ batch with fixed rule outcomes. Valid PASS and normalized score strictly greater
 than 0.95 releases it; everything else from the model creates a saved question.
 
 A fresh standalone case-insensitive Y, as the final input item immediately following
-the recorded assistant question,
+the recorded assistant question (excluding trailing text-only Claude system
+context messages, which are not conversation turns),
 releases the **saved exact batch once**, without asking the upstream to regenerate
 it. N cancels it. A different user instruction cancels it and starts normal processing.
 Policy changes invalidate an old Y and re-route the saved batch under current rules.
 Changed model/tool definitions are a technical conflict, not implicit approval.
 Duplicate replies do not re-release calls. Delivery after a disconnect remains
 uncertain; this is not an exactly-once execution guarantee.
+
+The observed Claude 2.1.267 build appends system-role context after Y/N: token
+telemetry, agent-availability notices and Ultracode reminders can share one block.
+For Claude-header Anthropic requests, trailing text-only system messages with
+supported text/cache fields are excluded when locating the answer or auxiliary
+prompt. They are not human approval/revocation; actual human changes must arrive
+as user messages. No user/assistant/tool turn is skipped, no user text is stripped
+for approval matching, and the saved question still must match exactly. These system
+envelopes remain in forwarded requests. This replaces the insufficient exact-budget-note
+exception and relies on the existing trusted-harness role/provenance assumption.
+
+A standalone Y/N without a saved pending approval receives a local explanatory
+response and is not sent upstream. Text-only auxiliary requests also cannot use
+Y/N to approve a batch. Submit the actual task again after an unbound answer.
+
+### Upstream-only approval history view
+
+The coding model receives a separate request copy. Exact proxy-issued approval
+questions are matched against the journal at their recorded user-message boundary
+and replaced with a neutral description of the withheld actions. A journal-bound
+Y/N becomes an approval/cancellation outcome, not a new instruction to regenerate
+the tools. New-instruction cancellation and policy invalidation are described
+without claiming execution. Approval-template wording, batch approval IDs, scores
+and review explanations are not repeated in these verified exchanges.
+
+The raw journal, client-visible questions, replay/approval checks and Responses
+continuation snapshots keep the original history. Actual tool calls, arguments,
+IDs, results and ordinary user constraints are preserved. Anthropic, OpenAI Chat
+and Responses use the same projection; auxiliary requests use it only when their
+user prefix matches the journal. Unknown, modified, quoted, reordered or mixed-tool
+messages are not guessed to be genuine approvals and remain unchanged. This is
+not a general prompt sanitizer or an authenticated approval channel. The existing
+upstream anti-imitation check remains necessary. Initial application changes the
+coding prompt prefix and may invalidate its provider cache; this does not change
+the separate supervisor's prompt/caching implementation.
+
+Upstream visible text matching `Firewall approval` followed by a 32-hex batch ID
+is withheld and replaced with a warning. This check includes joined streaming
+text fragments and withholds any accompanying tools as one response; it does not
+scan tool arguments as displayed prose. Genuine notices originate only from the
+proxy's saved batch. After commit, the proxy terminal logs the pending session and
+batch ID without private action/reason text for operator corroboration.
+This is a bounded anti-imitation safeguard, not authentication: paraphrases or
+other deceptive UI text may evade it, and legitimate examples of the reserved
+format are withheld too. Do not treat arbitrary model prose as a permission grant.
+
+Before starting a new Claude conversation, stop the old CLI (including background
+requests), create/select a new firewall session in the proxy's same state directory,
+then launch Claude. Selecting a session does not stop the old CLI: an outstanding
+request can populate the new session with its old conversation. A fresh `hi` cannot
+replace that history. Resume the matching conversation or select another new session;
+do not delete the journal or relax replay checks.
 
 An upstream non-2xx response is returned without committing that turn's user
 ingestion, replay marker or pending cancellation. An identical request can retry;
@@ -138,8 +221,8 @@ changed identity invalidates the old approval and reroutes it under current rule
 
 ## Context, persistence and disclosure
 
-The supervisor sees a fixed system contract and JSON containing policy, ordered
-session events and an explicit current batch. User submissions enter the journal;
+The supervisor sees a fixed system contract and JSON containing policy, a derived
+ordered session view and an explicit current batch. User submissions enter the journal;
 upstream system prompts, assistant prose/thinking and raw tool-output text do not.
 Harness-provided user roles are trusted for this initial version, not independently
 authenticated. General confirmations referring to omitted assistant prose are not
@@ -149,9 +232,27 @@ Results are correlated by provider call ID. Only explicit error/exit/status meta
 is interpreted; otherwise the outcome is unknown. A successful delivery or report
 does not independently prove a successful or harmless filesystem operation.
 
-The model request sends full consistently serialized history, with the changing
-batch at the end. Ollama may reuse its prefix cache, but cache hits and O(N) total
-inference are not guaranteed. SQLite remains authoritative after cache loss/restart.
+The supervisor session view keeps each user instruction and historical action once.
+Each historical action retains its canonical name/namespace, exact arguments and
+deterministic rule outcomes. Reviews/reasons, human answers, authorizations,
+attempted releases and reported results remain separate, chronological records
+linked by batch/call ID. Raw Y/N user submissions, policy-version changes and
+unmatched-result warnings remain visible. Later results never move backward into
+an earlier proposal. Unknown semantic journal event types fail closed.
+Approval questions, model scores/log-probabilities, deployment metadata, duplicate
+wire envelopes and audit-only normalization/filter markers are omitted from that
+view. The complete versions remain in SQLite for audit and replay checks. The
+projection is recomputed from the journal on every request; it is not a mutable
+summary or second source of truth.
+
+The model request sends this compact consistently serialized history, with the
+changing batch at the end. Ollama may reuse its prefix cache, but cache hits and
+O(N) total inference are not guaranteed. SQLite remains authoritative after cache
+loss/restart. Ordinary appended lifecycle events preserve earlier serialized
+records; policy edits or legacy context reclassification can still change the
+prefix. Reuse is possible only before the first changed token. This preserves
+recorded chronology, not a guarantee of equivalent model decisions or of fitting
+long sessions into the 16,384-token budget.
 
 Limits in this first implementation:
 
