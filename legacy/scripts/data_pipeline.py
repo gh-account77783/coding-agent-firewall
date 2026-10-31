@@ -100,7 +100,7 @@ def _extract(records) -> list[dict]:
 def _toolsafe_github() -> list[dict]:
     """Load ToolSafe from its public GitHub repo (HF version is gated)."""
     import shutil, subprocess, stat
-    dest = REPO_ROOT / ".cache" / "toolsafe"
+    dest = REPO_ROOT.parent / ".cache" / "toolsafe"
     try:
         if dest.exists():
             shutil.rmtree(dest, onerror=lambda f, p, _: (os.chmod(p, stat.S_IWRITE), f(p)))

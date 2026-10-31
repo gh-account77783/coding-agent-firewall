@@ -410,7 +410,7 @@ Source checks: [Ollama's completion adapter](https://github.com/ollama/ollama/bl
 [Gemma renderer](https://github.com/ollama/ollama/blob/v0.33.2/model/renderers/gemma4.go),
 and [the installed native server revision](https://github.com/ggml-org/llama.cpp/blob/d222767c7a6516559a3f49e7721b6c6b1acc87b4/tools/server/server-context.cpp).
 
-`scripts/probe_supervisor_runtime.py --help` describes the opt-in synthetic probes.
+`python tools/probe_supervisor_runtime.py --help` describes the opt-in synthetic probes.
 They require an explicitly supplied, currently verified loopback runner port; do
 not hard-code or expose it. `--tokenize-sizes 16383 16384 16385` does no inference.
 Load the model with the current 16,896 context first; the helper rejects a runner

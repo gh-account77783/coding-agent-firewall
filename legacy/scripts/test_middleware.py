@@ -10,7 +10,7 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EVAL_FILE = os.path.join(REPO_ROOT, "data", "supervisor_eval.jsonl")
 
 # Load .env file manually for zero-dependency consistency
-env_path = os.path.join(REPO_ROOT, ".env")
+env_path = os.path.join(os.path.dirname(REPO_ROOT), ".env")
 if os.path.exists(env_path):
     with open(env_path, "r", encoding="utf-8") as f:
         for line in f:
