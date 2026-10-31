@@ -19,6 +19,7 @@ from .rules import Policy
 from .state import Store, state_path
 from .supervisor import OllamaSupervisor, messages_for
 from .config import positive_float_from_env
+from .harnesses.opencode import adapter as opencode
 
 logger = logging.getLogger("uvicorn.error.coding_agent_firewall_proxy")
 IMITATION_NOTICE = ("Upstream response withheld: it imitated a firewall approval notice. "
@@ -218,6 +219,9 @@ class Firewall:
         selected_header = request.headers.get("x-firewall-session")
         if selected_header is not None and selected_header != session:
             raise FirewallError("Request session is not the CLI-selected session. Select it explicitly first.")
+        is_opencode = opencode.applies(provider, request.headers)
+        if is_opencode:
+            opencode.bind(store, session, request.headers)
         data = dict(data)
         if provider == "responses":
             items = data["input"]
@@ -260,6 +264,8 @@ class Firewall:
                     store.event(session, "canceled", {"batch": pending["id"], "reason": "human N"})
                     return self.reply(provider, data, session, "Canceled the saved tool batch. The firewall session remains active.")
                 actions = [Action(**a) for a in pending["actions"]]
+                if is_opencode:
+                    opencode.validate_actions(data, actions)
                 if provider == "responses":
                     canonical = [protocols.responses_action(a.original) for a in actions]
                     if canonical != actions:
@@ -312,6 +318,8 @@ class Firewall:
             logger.warning("Withheld upstream imitation of a firewall approval notice")
             return self.reply(provider, data, session, IMITATION_NOTICE)
         if actions:
+            if is_opencode:
+                opencode.validate_actions(data, actions)
             return await self.decide(provider, data, session, self.policy(), actions, original=(raw, headers, document))
         if provider == "responses":
             return self.respond(provider, data, session, document)

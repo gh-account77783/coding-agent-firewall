@@ -87,6 +87,17 @@ class Store:
                 self.set_pending(old, None)
             self.db.execute("UPDATE settings SET value=? WHERE key='selected'", (session,))
 
+    def bind_harness(self, session: str, harness: str, native_session: str):
+        """Bind an opt-in native profile without changing the journal schema."""
+        if not native_session or len(native_session) > 256:
+            raise FirewallError("Invalid native harness session identity.")
+        binding = {"harness": harness, "native_session": native_session}
+        previous = next((e["data"] for e in self.history(session) if e["kind"] == "harness_binding"), None)
+        if previous is not None and previous != binding:
+            raise FirewallError("Firewall session belongs to a different native conversation. Select a new session.")
+        if previous is None:
+            self.event(session, "harness_binding", binding)
+
     def event(self, session: str, kind: str, data: dict):
         self.db.execute("INSERT INTO events(session,created,kind,data) VALUES (?,?,?,?)",
                         (session, time.time(), kind, dumps(data)))
@@ -185,7 +196,7 @@ class Store:
         this also preserves the reusable prompt prefix as the journal grows.
         """
         compact = []
-        audit_only = {"user_context_filtered", "auxiliary_reclassified",
+        audit_only = {"user_context_filtered", "auxiliary_reclassified", "harness_binding",
                       "result_fingerprint_normalized"}
         fields = {
             "policy": ("version",),

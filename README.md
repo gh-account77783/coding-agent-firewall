@@ -30,7 +30,9 @@ supervisor. Uncertain or BLOCK recommendations ask the user for Y/N.
 | Production support | None |
 
 The new stateful runtime is under validation. End-to-end acceptance with current
-Claude Code and Codex CLI versions is still pending. Arbitrary harness transports,
+Claude Code and Codex CLI versions is still pending. OpenCode 1.19.5 has a bounded
+primary-conversation profile; see [setup and restrictions](documentation/opencode.md).
+Arbitrary harness transports,
 WebSockets, provider-executed tools, OS interception and endpoint-bypassing actions
 are unsupported. Use one harness at a time.
 

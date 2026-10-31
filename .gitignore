@@ -1,6 +1,7 @@
 # Local configuration
 .env
 .firewall/
+.opencode-local/
 permissions.json
 policy.md
 

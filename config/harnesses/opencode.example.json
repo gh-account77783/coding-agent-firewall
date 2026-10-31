@@ -1,0 +1,32 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "autoupdate": false,
+  "enabled_providers": ["firewall"],
+  "model": "firewall/gemma4:31b-cloud",
+  "small_model": "firewall/gemma4:31b-cloud",
+  "provider": {
+    "firewall": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Coding Agent Firewall",
+      "options": {"baseURL": "http://127.0.0.1:8080/v1", "apiKey": "local-placeholder"},
+      "models": {
+        "gemma4:31b-cloud": {
+          "name": "Gemma coding upstream",
+          "toolcall": true,
+          "limit": {"context": 32768, "output": 4096}
+        }
+      }
+    }
+  },
+  "agent": {
+    "title": {"disable": true},
+    "summary": {"disable": true},
+    "general": {"disable": true},
+    "explore": {"disable": true}
+  },
+  "permission": {"task": "deny"},
+  "compaction": {"auto": false, "prune": false},
+  "mcp": {},
+  "plugin": [],
+  "lsp": false
+}
