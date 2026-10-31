@@ -9,11 +9,11 @@ from .contracts import digest
 
 MODEL_DIGEST = "c6eb396dbd5992bbe3f5cdb947e8bbc0ee413d7c17e2beaae69f5d569cf982eb"
 # Explicitly validated versions, not a permissive patch-version range.
-OLLAMA_VERSION = "0.33.3"
-VALIDATED_OLLAMA_VERSIONS = frozenset({"0.33.2", OLLAMA_VERSION})
-RUNNER_BUILDS = {"0.33.2": "b1-d222767c7", "0.33.3": "b1-0f3a71be1"}
+OLLAMA_VERSION = "0.40.13"
+VALIDATED_OLLAMA_VERSIONS = frozenset({"0.33.2", "0.33.3", OLLAMA_VERSION})
+RUNNER_BUILDS = {"0.33.2": "b1-d222767c7", "0.33.3": "b1-0f3a71be1", "0.40.13": "b1-39febd2ad"}
 TOKENIZER_HASH = "29ad10434e2ea977998a02228a409e289c83e480a4d90009ff94c91fd94c7274"
-PROFILE = "gemma4-e4b-ollama-0.33.2-0.33.3-text-v1"
+PROFILE = "gemma4-e4b-ollama-text-v1"
 
 
 def render_gemma(messages: list[dict]) -> str:

@@ -195,7 +195,11 @@ def test_response_count_must_equal_preflight(reported, passes):
     asyncio.run(run())
 
 
-@pytest.mark.parametrize("version,model_digest", [("0.33.4", MODEL_DIGEST), ("0.34.0", MODEL_DIGEST), ("0.33.2", "replaced")])
+@pytest.mark.parametrize("version,model_digest", [
+    ("0.33.4", MODEL_DIGEST), ("0.34.0", MODEL_DIGEST),
+    ("0.40.12", MODEL_DIGEST), ("0.40.14", MODEL_DIGEST),
+    ("0.33.2", "replaced"), ("0.40.13", "replaced"),
+])
 def test_changed_deployment_never_auto_reviews(version, model_digest):
     import asyncio
 
@@ -208,6 +212,26 @@ def test_changed_deployment_never_auto_reviews(version, model_digest):
             assert not (await supervisor.review(prompt())).auto_pass
             assert not supervisor.deployment["verified"]
             assert not any(r.url.path == "/api/chat" for r in fixture.requests)
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("reported,passes", [(321, True), (5, False)])
+def test_current_ollama_cached_count_does_not_replace_total(reported, passes):
+    import asyncio
+
+    async def run():
+        fixture = ModelFixture(reported, version="0.40.13")
+        def handle(request):
+            response = fixture(request)
+            if request.url.path == "/api/chat":
+                # 0.40.13 reports reused tokens separately, while prompt_eval_count
+                # remains the total. Never validate only newly evaluated tokens.
+                return httpx.Response(200, json={**response.json(), "prompt_eval_cached_count": 316})
+            return response
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
+            supervisor = OllamaSupervisor(client, "http://local")
+            supervisor.counter = fixed_counter(321)
+            assert (await supervisor.review(prompt())).auto_pass == passes
     asyncio.run(run())
 
 
@@ -238,7 +262,7 @@ def test_metadata_failure_preserves_conservative_fallback():
     asyncio.run(run())
 
 
-@pytest.mark.parametrize("version", ["0.33.2", "0.33.3"])
+@pytest.mark.parametrize("version", ["0.33.2", "0.33.3", "0.40.13"])
 def test_explicitly_validated_versions_use_exact_accounting(version):
     import asyncio
     async def run():

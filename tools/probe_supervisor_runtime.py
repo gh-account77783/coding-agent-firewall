@@ -92,7 +92,10 @@ def capacity_messages(counter, target):
     # reasoning quality or real workload latency. Distinct target prefix avoids
     # inheriting a long cached prefix from a smaller capacity run.
     def build(repetitions, padding=0):
-        text = f"Synthetic capacity probe {target}. " + "Observed git status with reported exit zero. " * repetitions + " x" * padding
+        # Repeated ordinary text can merge across padding boundaries and skip an
+        # exact target. The pinned tokenizer treats each <pad> as one token;
+        # these probes measure capacity, not natural-text reasoning quality.
+        text = f"Synthetic capacity probe {target}. " + "Observed git status with reported exit zero. " * repetitions + "<pad>" * padding
         content = ('{"OPERATOR_POLICY":' + dumps({"text": "Read-only diagnostic.", "version": "probe"})
                    + ',"SESSION_ID":"capacity","SESSION":' + dumps([{"kind": "user", "data": {"text": text}}])
                    + ',"CURRENT_BATCH":' + dumps({"actions": [{"name": "Bash", "arguments": {"command": "git status"}}],
@@ -101,16 +104,17 @@ def capacity_messages(counter, target):
     lo, hi = 0, target // 5
     while lo < hi:
         mid = (lo + hi + 1) // 2
-        if counter.count(build(mid)) <= target:
+        if counter.count(build(mid, 1)) <= target:
             lo = mid
         else:
             hi = mid - 1
-    messages = build(lo)
+    # Keep the first padding marker present while measuring the gap: inserting
+    # it can break a merge at the final JSON quote. Further markers add one each.
+    messages = build(lo, 1)
     gap = target - counter.count(messages)
-    for padding in range(max(0, gap - 2), gap + 3):
-        candidate = build(lo, padding)
-        if counter.count(candidate) == target:
-            return candidate
+    candidate = build(lo, 1 + gap)
+    if gap >= 0 and counter.count(candidate) == target:
+        return candidate
     raise ValueError("Could not construct exact synthetic token target.")
 
 

@@ -361,7 +361,7 @@ requests or another application's Ollama settings are not modified by editing it
 
 The initial profile is deliberately narrow:
 
-- Ollama `0.33.2` or `0.33.3`, `gemma4:e4b` digest
+- Ollama `0.33.2`, `0.33.3` or `0.40.13`, `gemma4:e4b` digest
   `c6eb396dbd5992bbe3f5cdb947e8bbc0ee413d7c17e2beaae69f5d569cf982eb`.
 - Text-only system/user messages, proxy-owned ASCII JSON, `think: false`, no tools
   attached to the reviewer, `temperature: 0`, `top_logprobs: 20`.
@@ -369,7 +369,8 @@ The initial profile is deliberately narrow:
   `tokenizers==0.23.2` reproduces that tokenizer in-process. Model/version/template
   identity is checked again for each review; the model's reported input count
   must equal exact preflight before its answer can auto-approve anything.
-- The inspected native backend was llama.cpp build `b1-d222767c7`. Its pre-sampling
+- The inspected native backends are pinned per version in `RUNNER_BUILDS`:
+  `b1-d222767c7`, `b1-0f3a71be1` and `b1-39febd2ad`, respectively. Their pre-sampling
   log probabilities preserve both label alternatives even at temperature zero or
   top-k one. These measurements do not establish calibration or model safety.
 
@@ -378,6 +379,20 @@ validation. Unsupported profiles still permit deterministic routing and human
 approval of valid actions; they cannot supply automatic supervisor approval.
 The version/digest checks are compatibility checks, not attestation against a
 compromised local service or custom binary that reports the same version.
+
+Ollama 0.40.13 uses the same validated text renderer and tokenizer fingerprint.
+The exact-input boundary, same-position label probabilities and prompt reuse were
+checked on that pinned backend. The approval threshold and 16K input limit remain
+unchanged. Its optional `prompt_eval_cached_count` reports reused tokens separately;
+`prompt_eval_count` still represents total input and must equal exact preflight.
+An identical prompt can reuse cache, while appending history or editing policy
+can recompute the prompt. Cache reuse is a performance property, not authorization
+state or a guarantee of linear inference work. See the pinned
+[completion adapter](https://github.com/ollama/ollama/blob/v0.40.13/llm/llama_server.go)
+and [Gemma renderer](https://github.com/ollama/ollama/blob/v0.40.13/model/renderers/gemma4.go).
+The diagnostic's exact-size synthetic prompts use token padding; they test token
+capacity rather than natural-text reasoning quality. Restart the proxy after an
+update to load the new supported-version profile.
 
 Historical synthetic measurements on 2026-09-07, **before the limit change**, using
 the 100,512 configured context (16 GB RAM, RTX 4050 Laptop 6 GB VRAM):

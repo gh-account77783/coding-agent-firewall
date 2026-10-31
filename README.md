@@ -99,7 +99,7 @@ Requirements:
 
 - Python 3.10 or newer.
 - A reachable OpenAI- or Anthropic-compatible upstream model provider.
-- Local Ollama **0.33.2 or 0.33.3** with the validated `gemma4:e4b` artifact installed and
+- Local Ollama **0.33.2, 0.33.3 or 0.40.13** with the validated `gemma4:e4b` artifact installed and
   enough memory for the configured 16,896-token context. Model identity and token
   accounting are pinned; see [the deployment profile](RUNTIME.md#validated-local-deployment).
   Other versions/models require validation before automatic model approval.
