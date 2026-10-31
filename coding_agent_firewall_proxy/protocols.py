@@ -10,13 +10,13 @@ import uuid
 from .contracts import Action, FirewallError, digest, dumps, loads, validate_batch
 
 
-def text_content(value) -> str:
-    if isinstance(value, str):
-        return value
-    if isinstance(value, list):
-        return "\n".join(b["text"] for b in value if isinstance(b, dict)
-                         and b.get("type") in ("text", "input_text", "output_text") and isinstance(b.get("text"), str))
-    return ""
+# Compatibility exports; native recognition has one owner under harnesses.
+from .harnesses.components.messages import ANTHROPIC_CACHE_MARKERS, text_content
+from .harnesses.claude_code.adapter import (
+    CLAUDE_SUGGESTION_PREFIX, CLAUDE_SUGGESTION_FORMAT, CLAUDE_SUGGESTION_SUFFIX,
+    CLAUDE_RECAP_PROMPT, claude_auxiliary_text, claude_suggestion_text,
+    claude_system_context, conversation_tail,
+)
 
 
 def imitates_approval(provider: str, document: dict | None, raw: bytes) -> bool:
@@ -52,33 +52,6 @@ def imitates_approval(provider: str, document: dict | None, raw: bytes) -> bool:
         texts = [text_content(item.get("content")) for item in document.get("output", [])
                  if item.get("type") == "message"]
     return any(re.search(r"firewall\s+approval\s+[a-f0-9]{32}\b", text, re.IGNORECASE) for text in texts)
-
-
-ANTHROPIC_CACHE_MARKERS = ({"type": "ephemeral"}, {"type": "ephemeral", "ttl": "5m"},
-                           {"type": "ephemeral", "ttl": "1h"})
-
-CLAUDE_SUGGESTION_PREFIX = "[SUGGESTION MODE: Suggest what the user might naturally type next into Claude Code.]"
-CLAUDE_SUGGESTION_FORMAT = "Format: 2-12 words"
-CLAUDE_SUGGESTION_SUFFIX = "Reply with ONLY the suggestion, no quotes or explanation."
-CLAUDE_RECAP_PROMPT = (
-    "The user stepped away and is coming back. Recap in under 40 words, 1-2 plain sentences, "
-    "no markdown. Lead with the overall goal and current task, then the one next action. "
-    "Skip root-cause narrative, fix internals, secondary to-dos, and em-dash tangents."
-)
-
-
-def claude_auxiliary_text(value: str) -> bool:
-    """Known harness prompts only; this classification never permits tools."""
-    return value.strip() == CLAUDE_RECAP_PROMPT or claude_suggestion_text(value)
-
-
-def claude_suggestion_text(value: str) -> bool:
-    """Recognize Claude Code's bounded ghost-text generator, not general prose."""
-    return (value.startswith(CLAUDE_SUGGESTION_PREFIX)
-            and CLAUDE_SUGGESTION_FORMAT in value
-            and value.rstrip().endswith(CLAUDE_SUGGESTION_SUFFIX))
-
-
 def stable_result(provider: str, output: dict) -> dict:
     """Exclude only the supported outer Anthropic cache hint, never result data."""
     if provider != "anthropic" or "cache_control" not in output:
@@ -138,33 +111,13 @@ def has_question(provider: str, request: dict, question: str, *, claude: bool = 
     # These are not human conversation turns. Match the exact adjacent assistant
     # question and user answer, never scan past another conversation/tool message.
     if claude and provider == "anthropic":
-        while items and claude_system_context(items[-1]):
-            items = items[:-1]
+        items = conversation_tail(items)
     # The fresh answer must be the final item, directly following our question.
     # Merely finding the question elsewhere lets reordered/stale transcripts approve.
     return (len(items) >= 2 and items[-1].get("role") == "user"
             and text_content(items[-1].get("content")).strip().upper() in ("Y", "N")
             and items[-2].get("role") == "assistant"
             and text_content(items[-2].get("content")) == question)
-
-
-def claude_system_context(item: dict) -> bool:
-    """Text-only system envelopes are context, not user approval or revocation.
-
-    Applies only under the existing trusted-Claude provenance assumption. No
-    user-role text is stripped and no system text is promoted to authorization.
-    """
-    if not isinstance(item, dict) or set(item) != {"role", "content"} or item["role"] != "system":
-        return False
-    content = item["content"]
-    if isinstance(content, str):
-        return True
-    return isinstance(content, list) and all(
-        isinstance(b, dict) and b.get("type") == "text" and isinstance(b.get("text"), str)
-        and set(b) <= {"type", "text", "cache_control"}
-        and ("cache_control" not in b or b["cache_control"] in ANTHROPIC_CACHE_MARKERS)
-        for b in content)
-
 
 def responses_action(item: dict) -> Action:
     """Keep namespace identity in policy/history, while preserving the wire item."""

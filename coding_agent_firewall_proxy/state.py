@@ -127,7 +127,7 @@ class Store:
             return False
         data = loads(latest["data"])
         text = data.get("text")
-        from .protocols import claude_auxiliary_text, claude_suggestion_text
+        from .harnesses.claude_code.adapter import claude_auxiliary_text, claude_suggestion_text
         if (not isinstance(text, str) or not claude_auxiliary_text(text)
                 or cursor[-1] != digest({"kind": "user", "text": text})):
             return False

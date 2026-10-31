@@ -1,0 +1,14 @@
+"""Text envelopes shared by API parsing and native client recognition."""
+
+ANTHROPIC_CACHE_MARKERS = ({"type": "ephemeral"}, {"type": "ephemeral", "ttl": "5m"},
+                           {"type": "ephemeral", "ttl": "1h"})
+
+
+def text_content(value) -> str:
+    if isinstance(value, str):
+        return value
+    if isinstance(value, list):
+        return "\n".join(b["text"] for b in value if isinstance(b, dict)
+                         and b.get("type") in ("text", "input_text", "output_text") and isinstance(b.get("text"), str))
+    return ""
+

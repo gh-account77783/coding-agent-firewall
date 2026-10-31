@@ -20,6 +20,7 @@ from .state import Store, state_path
 from .supervisor import OllamaSupervisor, messages_for
 from .config import positive_float_from_env
 from .harnesses.opencode import adapter as opencode
+from .harnesses.claude_code import adapter as claude
 
 logger = logging.getLogger("uvicorn.error.coding_agent_firewall_proxy")
 IMITATION_NOTICE = ("Upstream response withheld: it imitated a firewall approval notice. "
@@ -109,7 +110,7 @@ class Firewall:
                 else:
                     self.validate_responses_request(data)
                 protocols.validate_tools(provider, data)
-                if self.text_only_claude_request(provider, data, request):
+                if claude.is_auxiliary(provider, data, request.headers):
                     # Auxiliary inference shares Claude's session header but not
                     # its history. This lane never releases tools or changes state.
                     return await self.text_only(provider, data, request)
@@ -146,20 +147,8 @@ class Firewall:
 
     @staticmethod
     def text_only_claude_request(provider, data, request):
-        if provider != "anthropic" or not request.headers.get("x-claude-code-session-id"):
-            return False
-        if not data.get("tools"):
-            return True
-        messages = data.get("messages")
-        if not isinstance(messages, list) or not messages:
-            return False
-        while messages and protocols.claude_system_context(messages[-1]):
-            messages = messages[:-1]
-        if not messages:
-            return False
-        last = messages[-1]
-        return (isinstance(last, dict) and last.get("role") == "user"
-                and protocols.claude_auxiliary_text(protocols.text_content(last.get("content"))))
+        """Compatibility delegate; native prompt recognition is Claude-owned."""
+        return claude.is_auxiliary(provider, data, request.headers)
 
     async def text_only(self, provider, data, request):
         """Unjournaled auxiliary inference, not an alternative approval route."""
@@ -167,9 +156,7 @@ class Firewall:
             raise FirewallError("Request session is not the CLI-selected session. Select it explicitly first.")
         if data.get("mcp_servers"):
             raise FirewallError("Provider MCP connectors cannot enter the text-only auxiliary route.")
-        messages = data.get("messages", [])
-        while messages and protocols.claude_system_context(messages[-1]):
-            messages = messages[:-1]
+        messages = claude.conversation_tail(data.get("messages", []))
         if (messages and messages[-1].get("role") == "user"
                 and protocols.text_content(messages[-1].get("content")).strip().upper() in ("Y", "N")):
             text = ("This text-only request cannot answer a pending firewall approval. "
@@ -240,7 +227,7 @@ class Firewall:
         projected = protocols.projection(provider, data, legacy_result_fingerprints=legacy_result_fingerprints)
         fresh = store.ingest(session, provider, projected, legacy_result_fingerprints=legacy_result_fingerprints)
         if provider == "anthropic" and request.headers.get("x-claude-code-session-id"):
-            from .claude_context import request_views
+            from .harnesses.claude_code.context import request_views
             store.filter_claude_context(session, projected, request_views(data))
         users = [item["text"] for item in fresh if item["kind"] == "user"]
         pending = store.pending(session)

@@ -1,0 +1,10 @@
+# Merge deliberately into a separate Codex profile; do not overwrite user config.
+# Native CLI acceptance remains pending. HTTP Responses only, no WebSockets.
+[profiles.coding_agent_firewall]
+model_provider = "coding_agent_firewall"
+model = "gemma4:31b-cloud"
+
+[model_providers.coding_agent_firewall]
+name = "Coding Agent Firewall Proxy"
+base_url = "http://127.0.0.1:8080/v1"
+wire_api = "responses"
