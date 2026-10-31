@@ -11,4 +11,3 @@ def text_content(value) -> str:
         return "\n".join(b["text"] for b in value if isinstance(b, dict)
                          and b.get("type") in ("text", "input_text", "output_text") and isinstance(b.get("text"), str))
     return ""
-

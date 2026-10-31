@@ -46,6 +46,9 @@ argument names to `{"equals": value}` or `{"one_of": [values]}`. With constraint
 unmentioned fields are unrestricted. A rule with neither matches all arguments of
 that tool: broad shell ALLOW rules are dangerous. There are no regexes, shell
 substrings, globs, executable predicates or inferred filesystem effects.
+Path constraints also compare literal strings: `file.txt`, `./file.txt` and an
+absolute path are different rule values. They are not filesystem access controls;
+an unmatched spelling goes to REVIEW, where explicit human Y can authorize it.
 
 ## Sessions and approval
 
@@ -70,6 +73,15 @@ parallel agents. Session changes during an in-flight transaction are also refuse
 Switching away cancels a pending approval permanently. Start a fresh harness
 conversation with a new firewall session; do not accidentally import old user
 history as a new task. Resuming a session requires its compatible transcript.
+
+The bounded [OpenCode profile](documentation/opencode.md) uses its native Chat
+Completions provider and one primary conversation. The first accepted
+`x-opencode-session-id` is journal-bound to the selected firewall session; a
+different native root or a nonempty parent-session header is rejected. Create a
+new firewall/native pair for a new conversation. These headers are not human
+authentication. Exact returned tool names must be declared by OpenCode before
+ALLOW/review/release; the proxy does not adopt OpenCode's tool-name repair.
+Automatic titles/summaries, delegation and compaction are disabled by the profile.
 
 Claude Code sends auxiliary inference such as title, welcome-back recap and next-prompt suggestion
 generation through the same endpoint/session header as the main conversation.

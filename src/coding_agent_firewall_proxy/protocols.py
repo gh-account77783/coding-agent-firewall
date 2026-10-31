@@ -52,6 +52,8 @@ def imitates_approval(provider: str, document: dict | None, raw: bytes) -> bool:
         texts = [text_content(item.get("content")) for item in document.get("output", [])
                  if item.get("type") == "message"]
     return any(re.search(r"firewall\s+approval\s+[a-f0-9]{32}\b", text, re.IGNORECASE) for text in texts)
+
+
 def stable_result(provider: str, output: dict) -> dict:
     """Exclude only the supported outer Anthropic cache hint, never result data."""
     if provider != "anthropic" or "cache_control" not in output:
@@ -118,6 +120,8 @@ def has_question(provider: str, request: dict, question: str, *, claude: bool = 
             and text_content(items[-1].get("content")).strip().upper() in ("Y", "N")
             and items[-2].get("role") == "assistant"
             and text_content(items[-2].get("content")) == question)
+
+
 
 def responses_action(item: dict) -> Action:
     """Keep namespace identity in policy/history, while preserving the wire item."""

@@ -1,6 +1,6 @@
 # Harness ownership
 
-The Python package has one firewall runtime, rule matcher, journal, supervisor,
+The package under `src/coding_agent_firewall_proxy/` has one firewall runtime, rule matcher, journal, supervisor,
 token accountant and approval projection. API protocols remain reusable across
 clients: Anthropic Messages, Chat Completions and Responses are not client names.
 

@@ -62,4 +62,3 @@ def is_auxiliary(provider, data, headers):
     last = messages[-1]
     return (isinstance(last, dict) and last.get("role") == "user"
             and claude_auxiliary_text(text_content(last.get("content"))))
-

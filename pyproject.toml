@@ -54,7 +54,7 @@ coding-agent-firewall = "coding_agent_firewall_proxy.cli:main"
 version = {attr = "coding_agent_firewall_proxy.__version__"}
 
 [tool.setuptools.packages.find]
-where = ["."]
+where = ["src"]
 include = ["coding_agent_firewall_proxy*"]
 
 [tool.setuptools.package-data]

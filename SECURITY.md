@@ -75,6 +75,11 @@ See [RUNTIME.md](RUNTIME.md) for storage, retention and compatibility restrictio
 
 User-role provenance is initially trusted to the harness. Y/N approval is bound to
 the saved question and batch, but the HTTP service does not authenticate a human.
+OpenCode's opt-in root binding and parent-header rejection use client-supplied
+metadata, not authentication; other transports do not gain root binding from it.
+Native session IDs are stored in the private journal. The bounded OpenCode profile
+rejects undeclared/mis-cased tool names before approval, but does not verify file
+effects or protect tools that bypass the configured provider endpoint.
 Claude context filtering recognizes specific reminder/skill text-block layouts
 and excludes them from supervisor authorization text while retaining the original
 journal. Text markers and session headers do not authenticate their origin; a

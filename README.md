@@ -112,6 +112,11 @@ python -m venv .venv
 python -m pip install -e .
 ```
 
+Product code lives under `src/coding_agent_firewall_proxy/`. Native client
+adaptations are separated under `harnesses/`; enforcement and API parsers remain
+shared. See [code ownership](documentation/harnesses.md). Reinstall the editable
+package after updating from a checkout with the former root package layout.
+
 For development and tests:
 
 ```powershell
@@ -242,7 +247,7 @@ serialization, and context differed from deployed `Bash`, `PowerShell`, `Read`,
 ## Repository layout
 
 ```text
-coding_agent_firewall_proxy/
+src/coding_agent_firewall_proxy/
     cli.py                 Installed command and secure loopback defaults
     config.py              Non-overriding project .env loader
     middleware.py          HTTP routes and existing strict protocol parsers
@@ -254,8 +259,15 @@ coding_agent_firewall_proxy/
     supervisor.py          Gemma scoring and ordered supervisor context
     token_count.py         Pinned, local Gemma text-token accounting
     supervisor_prompt.py   Legacy experimental prompt helper
+    harnesses/
+        components/        Shared message helpers
+        claude_code/       Claude context and auxiliary prompt handling
+        codex/             Native provider configuration example
+        opencode/          Exact tool identity and native session checks
+config/harnesses/          Secret-free native client examples
+documentation/             Public integration and code-ownership guides
 scripts/                   Experimental training, evaluation, and manual checks
-tests/                     Automated unit tests
+tests/                     Unit, protocol and focused integration tests
 Modelfile                  Experimental local Ollama template; weights not included
 pyproject.toml             Package metadata, dependencies, and CLI entry point
 ```
