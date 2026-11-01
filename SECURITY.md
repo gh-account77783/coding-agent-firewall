@@ -66,6 +66,17 @@ malware.
 
 ## Local state and authorization boundary
 
+The optional Codex subscription launcher receives native bearer credentials only
+on its dedicated loopback gateway and forwards them to the fixed official
+subscription backend. It never reads native auth files. Each run requires a
+separate ephemeral local gateway key; legacy routes are unavailable in this mode.
+The key is process access control, not human authentication or an OS boundary.
+Native guardian reviews use parent/account-bound metadata on a text-only lane;
+general delegated agents do not inherit that exception. These are trusted-harness
+metadata assumptions. Code Mode custom `exec` is reviewed as one arbitrary program;
+rules for nested tool names are not independently enforced. See
+[the Codex boundary](documentation/codex.md#boundary-and-first-pass-status).
+
 The stateful runtime stores sensitive plaintext user/task data and exact pending
 tool arguments in SQLite. Responses continuation snapshots also contain
 client-visible provider history and tool outputs. Keep the state directory private,

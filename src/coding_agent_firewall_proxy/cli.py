@@ -46,6 +46,7 @@ def build_parser() -> argparse.ArgumentParser:
             "Run the Coding Agent Firewall Proxy in front of an OpenAI- or "
             "Anthropic-compatible model provider."
         ),
+        epilog="Native subscription integration: coding-agent-firewall codex --help. Local sessions: coding-agent-firewall session --help.",
     )
     parser.add_argument(
         "--host",
@@ -90,8 +91,13 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> None:
     """Run the firewall proxy using Uvicorn."""
-    load_project_env()
     actual = list(argv) if argv is not None else sys.argv[1:]
+    if actual and actual[0] == "codex":
+        # Dispatch BEFORE dotenv loading: coding workspaces cannot choose where
+        # native subscription credentials are forwarded.
+        from .harnesses.codex.launcher import main as codex_main
+        raise SystemExit(codex_main(actual[1:]))
+    load_project_env()
     if actual and actual[0] == "session":
         session_command(actual[1:])
         return

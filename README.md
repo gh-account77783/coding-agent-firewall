@@ -21,6 +21,7 @@ supervisor. Uncertain or BLOCK recommendations ask the user for Y/N.
 | Anthropic-compatible `/v1/messages` | Non-streaming responses and buffered Anthropic SSE streams |
 | OpenAI-compatible `/v1/chat/completions` | Non-streaming responses and buffered OpenAI SSE streams |
 | OpenAI `/v1/responses` | Experimental HTTP JSON/SSE adapter, function/custom client tools, proxy-owned continuation IDs |
+| Codex with existing ChatGPT login | Optional ON/OFF launcher and subscription gateway; first-pass native Windows flow, broader validation pending |
 | Supervisor backend | Local Ollama native chat, initially `gemma4:e4b`, with measured label log probabilities |
 | Tool-call handling | Deterministic rules; separate review of each unmatched call; atomic batch release |
 | Sessions | Local SQLite journal, named sessions, saved Y/N approvals, reported result correlation |
@@ -30,7 +31,11 @@ supervisor. Uncertain or BLOCK recommendations ask the user for Y/N.
 | Production support | None |
 
 The new stateful runtime is under validation. End-to-end acceptance with current
-Claude Code and Codex CLI versions is still pending. OpenCode 1.19.5 has a bounded
+Claude Code and Codex CLI versions is still pending. For the Codex subscription
+launcher, run `coding-agent-firewall codex --check`, then
+`coding-agent-firewall codex --firewall on`. It preserves the installed CLI/login;
+see [setup, guarded resume and boundaries](documentation/codex.md).
+OpenCode 1.19.5 has a bounded
 primary-conversation profile; see [setup and restrictions](documentation/opencode.md).
 Arbitrary harness transports,
 WebSockets, provider-executed tools, OS interception and endpoint-bypassing actions
