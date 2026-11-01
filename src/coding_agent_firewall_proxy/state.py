@@ -201,7 +201,7 @@ class Store:
         fields = {
             "policy": ("version",),
             "user": ("text",),
-            "review": ("batch", "recommendation", "reason"),
+            "review": ("batch", "call_id", "recommendation", "reason"),
             "waiting_for_user": ("batch",),
             "human_answer": ("batch", "answer"),
             "authorized": ("batch", "source", "policy"),

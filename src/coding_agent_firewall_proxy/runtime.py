@@ -333,18 +333,20 @@ class Firewall:
                               "Chat Y cannot override it; edit the operator rules to change this permission.\n" + self.action_text(actions))
         source = "rules"
         review = None
+        review_call = None
         if "REVIEW" in outcomes:
             unknown_effects = any(a["effect_contract"]["capability"] == "unknown" for a in review_input["actions"])
             if unknown_effects:
                 review = Review(None, "Human approval required: at least one REVIEW tool has unknown or ambiguous effects. A declaration or model score cannot establish its safety.")
+                self.record_review(session, batch_id, review, source="effect_gate")
             else:
                 try:
-                    review = await asyncio.wait_for(self.supervisor.review(messages), getattr(self.supervisor, "timeout", 120))
+                    review, review_call = await asyncio.wait_for(
+                        self.review_actions(session, policy, history, review_input, messages),
+                        getattr(self.supervisor, "timeout", 120))
                 except asyncio.TimeoutError:
-                    review = Review(None, "Not reviewed: supervisor exceeded the total review deadline.")
-            self.store.event(session, "review", {"batch": batch_id, **review.record(),
-                                                  "source": "effect_gate" if unknown_effects else "supervisor",
-                                                  "deployment": self.supervisor.deployment})
+                    review = Review(None, "Not reviewed: supervisor exceeded the total batch review deadline. The batch was not released.")
+                    self.record_review(session, batch_id, review, source="supervisor")
             source = "supervisor"
         if self.policy().version != policy.version:
             raise FirewallError("Policy changed during review. No tools released; retry with a fresh instruction.")
@@ -359,14 +361,41 @@ class Firewall:
         # Escaped display prevents control characters in model reasons/tool args from
         # becoming terminal escapes. Raw arguments remain intact in saved actions.
         reason = dumps(review.reason)[1:-1]
+        scope = ("Review of call " + dumps(review_call) + "; this question covers the entire batch.\n"
+                 if review_call is not None else "")
         question = (f"Firewall approval {batch_id} (session {session}). No tools in this batch have been released.\n"
                     f"Supervisor recommendation: {review.recommendation or 'NOT REVIEWED'}. {reason}\n"
-                    + self.action_text(actions) + "\nReply with a new standalone Y to release this exact batch once, "
+                    + scope + self.action_text(actions) + "\nReply with a new standalone Y to release this exact batch once, "
                     "or N to cancel. A different instruction cancels it.")
         self.store.set_pending(session, {**batch, "question": question,
                                         "binding": digest({"model": data["model"], "tools": data.get("tools", [])})})
         self.store.event(session, "waiting_for_user", {"batch": batch_id, "question": question})
         return self.reply(provider, data, session, question)
+
+    def record_review(self, session, batch_id, review, *, source, call_id=None):
+        self.store.event(session, "review", {"batch": batch_id, **review.record(), "source": source,
+                                            **({"call_id": call_id} if call_id is not None else {}),
+                                            "deployment": self.supervisor.deployment})
+
+    async def review_actions(self, session, policy, history, batch, prepared_messages):
+        """Judge each REVIEW call independently; never vote across a batch.
+
+        Stop on the first escalation. Passing calls are not released here; the
+        caller releases the original atomic batch only if every call auto-passes.
+        Scores remain per-action label scores, never an invented batch probability.
+        """
+        review = None
+        for action in batch["actions"]:
+            if self.policy().version != policy.version:
+                raise FirewallError("Policy changed during review. No tools released; retry with a fresh instruction.")
+            messages = (prepared_messages if len(batch["actions"]) == 1 else
+                        await self.context_messages(session, policy, history, {**batch, "actions": [action]},
+                                                    stage="current action"))
+            review = await self.supervisor.review(messages)
+            self.record_review(session, batch["id"], review, source="supervisor", call_id=action["call_id"])
+            if not review.auto_pass:
+                return review, action["call_id"]
+        return review, None
 
     @staticmethod
     def action_text(actions):

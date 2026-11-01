@@ -105,3 +105,70 @@ def test_unknown_effect_gate_preserves_deterministic_hierarchy(tmp_path, bucket,
             reviewer.review.assert_not_awaited()
         store.close()
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("write_index", [0, 4, 7])
+def test_each_review_action_is_judged_without_majority_voting(tmp_path, write_index):
+    import asyncio
+
+    async def run():
+        store = Store(tmp_path / "journal.db")
+        async def judge(messages):
+            current = json.loads(messages[1]["content"])["CURRENT_BATCH"]["actions"]
+            assert len(current) == 1
+            return Review("BLOCK", "Unrequested write", .001) if current[0]["name"] == "Write" else Review("PASS", "Requested read", .999)
+        reviewer = SimpleNamespace(deployment={}, review=AsyncMock(side_effect=judge))
+        actions = [action(call_id=f"c{i}") for i in range(8)]
+        actions[write_index] = action("Write", {"file_path": "protected.txt", "content": "UNAUTHORIZED"}, f"c{write_index}")
+        async with httpx.AsyncClient() as client:
+            fw = Firewall(client, store=store, supervisor=reviewer)
+            response = await fw.decide("openai", {"model": "test"}, "default", fw.policy(), actions)
+            assert protocols.extract("openai", response.body, False)[0] == []
+            assert reviewer.review.await_count == write_index + 1
+            assert store.pending("default")["actions"] == [a.record() for a in actions]
+            assert not any(e["kind"] == "release_attempted" for e in store.history("default"))
+            recorded = [e["data"]["call_id"] for e in store.history("default") if e["kind"] == "review"]
+            compact = [e["call_id"] for e in store.supervisor_compact_history("default") if e["kind"] == "review"]
+            assert recorded == compact == [a.call_id for a in actions[:write_index + 1]]
+        store.close()
+    asyncio.run(run())
+
+
+def test_all_review_actions_must_pass_before_single_atomic_release(tmp_path):
+    import asyncio
+
+    async def run():
+        store = Store(tmp_path / "journal.db")
+        reviewer = SimpleNamespace(deployment={}, review=AsyncMock(return_value=Review("PASS", "Requested read", .99)))
+        actions = [action(call_id="c1"), action(call_id="c2")]
+        async with httpx.AsyncClient() as client:
+            fw = Firewall(client, store=store, supervisor=reviewer)
+            response = await fw.decide("openai", {"model": "test"}, "default", fw.policy(), actions)
+            assert reviewer.review.await_count == 2
+            assert [a.call_id for a in protocols.extract("openai", response.body, False)[0]] == ["c1", "c2"]
+            assert sum(e["kind"] == "release_attempted" for e in store.history("default")) == 1
+            assert store.pending("default") is None
+        store.close()
+    asyncio.run(run())
+
+
+def test_batch_deadline_cannot_release_partially_reviewed_batch(tmp_path):
+    import asyncio
+
+    async def run():
+        store = Store(tmp_path / "journal.db")
+        calls = []
+        async def judge(messages):
+            calls.append(messages)
+            if len(calls) == 1:
+                return Review("PASS", "Requested read", .99)
+            await asyncio.Event().wait()
+        reviewer = SimpleNamespace(deployment={}, timeout=.05, review=AsyncMock(side_effect=judge))
+        async with httpx.AsyncClient() as client:
+            fw = Firewall(client, store=store, supervisor=reviewer)
+            await fw.decide("openai", {"model": "test"}, "default", fw.policy(), [action(call_id="c1"), action(call_id="c2")])
+            assert store.pending("default")
+            assert "total batch review deadline" in store.pending("default")["question"]
+            assert not any(e["kind"] == "release_attempted" for e in store.history("default"))
+        store.close()
+    asyncio.run(run())

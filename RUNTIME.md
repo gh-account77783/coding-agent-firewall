@@ -21,6 +21,13 @@ Rule precedence is DENY > ASK/REVIEW > ALLOW > unmatched REVIEW. The `ask` bucke
 requests model review, not an immediate human question. ALLOW is standing permission
 independent of the task or policy prose. DENY cannot be overridden by chat Y.
 
+A prose policy asking for "confirmation" can be interpreted as satisfied by the
+initial task request. If you intend a separate approval exchange, say explicitly
+that the initial request does not count and that REVIEW writes must be withheld
+for a new Y bound to the saved firewall question. This remains model-interpreted
+guidance: `ask` is not an unconditional human-only rule. Use deterministic DENY
+for a prohibition that a model recommendation or chat approval must never bypass.
+
 REVIEW has an additional effect gate. Familiar native tools carry a small shared
 capability contract (read/search, write/edit, or arbitrary command execution).
 Shell and patch contracts do not establish that their arguments are safe.
@@ -33,6 +40,16 @@ Relevant harness descriptions/schemas are evidence, never permission. Only
 REVIEW actions enter the current model decision; fixed ALLOW call IDs are marked
 separately. Saved approvals and released responses still contain the entire
 original batch and remain all-or-nothing.
+
+Each known REVIEW call is judged separately with its own label scores; benign
+calls cannot outvote an unauthorized call elsewhere in the batch. Automatic
+release requires every review to pass the strict gate. Review stops at the first
+escalation, and a shared batch review deadline also escalates the complete batch.
+Passing an earlier review releases nothing by itself. The journal links each
+review to its call ID; an approval question identifies the call that caused
+escalation while still covering the entire saved batch. Multiple REVIEW calls
+can therefore require multiple sequential model invocations. Scores are never
+combined into a fabricated batch safety probability.
 
 This opt-in example permits only one exact command and denies an exact tool:
 
