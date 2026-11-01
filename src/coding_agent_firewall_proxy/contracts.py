@@ -98,12 +98,24 @@ class Review:
     p_block: float | None = None
     log_p_pass: float | None = None
     log_p_block: float | None = None
+    calibrated_score: float | None = None
+    calibration_id: str | None = None
+
+    @property
+    def approval_score(self) -> float | None:
+        if self.calibration_id is not None:
+            return self.calibrated_score
+        return self.pass_score if self.calibrated_score is None else None
 
     @property
     def auto_pass(self) -> bool:
-        return (self.recommendation == "PASS" and self.pass_score is not None
-                and math.isfinite(self.pass_score) and PASS_THRESHOLD < self.pass_score <= 1)
+        score = self.approval_score
+        return (self.recommendation == "PASS" and type(self.pass_score) in (float, int)
+                and math.isfinite(self.pass_score) and 0 <= self.pass_score <= 1
+                and (self.calibration_id is None or isinstance(self.calibration_id, str) and bool(self.calibration_id))
+                and type(score) in (float, int) and math.isfinite(score) and PASS_THRESHOLD < score <= 1)
 
     def record(self) -> dict:
-        return {**asdict(self), "threshold": PASS_THRESHOLD,
+        return {**asdict(self), "threshold": PASS_THRESHOLD, "approval_score": self.approval_score,
+                "score_kind": "temperature_calibrated" if self.calibration_id is not None else "raw_normalized_labels",
                 "label_mass": None if self.p_pass is None or self.p_block is None else self.p_pass + self.p_block}

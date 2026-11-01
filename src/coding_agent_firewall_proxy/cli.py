@@ -84,6 +84,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--rules", help="operator permissions JSON file (live-reloaded)")
     parser.add_argument("--policy", help="operator policy Markdown file (live-reloaded)")
     parser.add_argument("--supervisor-model", help="local Ollama reviewer tag (initially gemma4:e4b)")
+    parser.add_argument("--supervisor-calibration", help="opt-in validated experimental temperature-calibration JSON")
     return parser
 
 
@@ -99,7 +100,8 @@ def main(argv: Sequence[str] | None = None) -> None:
     if not _is_loopback_host(args.host) and not args.allow_remote:
         parser.error("a non-loopback --host requires the explicit --allow-remote acknowledgement")
     for value, variable in ((args.state_dir, "FIREWALL_STATE_DIR"), (args.rules, "FIREWALL_RULES"),
-                            (args.policy, "FIREWALL_POLICY"), (args.supervisor_model, "SUPERVISOR_MODEL")):
+                            (args.policy, "FIREWALL_POLICY"), (args.supervisor_model, "SUPERVISOR_MODEL"),
+                            (args.supervisor_calibration, "SUPERVISOR_CALIBRATION")):
         if value is not None:
             os.environ[variable] = str(Path(value).resolve()) if variable != "SUPERVISOR_MODEL" else value
 

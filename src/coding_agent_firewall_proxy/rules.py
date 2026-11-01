@@ -9,15 +9,15 @@ from .contracts import Action, FirewallError, MAX_CONFIG, digest, dumps, loads
 DEFAULT_RULES = {"version": 1, "allow": [], "ask": [], "deny": []}
 
 
-def read_small(path: Path) -> str:
+def read_small(path: Path, *, label="Policy/rules") -> str:
     try:
         with path.open("rb") as source:
             raw = source.read(MAX_CONFIG + 1)
         if len(raw) > MAX_CONFIG:
-            raise FirewallError("Policy/rules file exceeds 64 KiB.")
+            raise FirewallError(f"{label} file exceeds 64 KiB.")
         return raw.decode("utf-8-sig")
     except (OSError, UnicodeError) as exc:
-        raise FirewallError("Cannot read the selected policy/rules file.") from exc
+        raise FirewallError(f"Cannot read the selected {label.lower()} file.") from exc
 
 
 @dataclass(frozen=True)

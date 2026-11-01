@@ -113,3 +113,7 @@ This transformation neither authenticates the harness nor prevents every imitati
 tool-call inspection and the response-side anti-imitation check remain active.
 Loopback binding and `--allow-remote` are not authentication. Neither the local model
 nor the experimental 0.95 label-preference threshold provides a safety guarantee.
+Optional temperature calibration is also experimental. It rescales label scores,
+can change which calls cross that threshold, and cannot establish a deployment
+error bound from a small authored validation set. Profiles are operator-trusted
+configuration, not signed certificates; keep their provenance and evaluation data.

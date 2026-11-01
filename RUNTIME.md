@@ -190,9 +190,12 @@ retained and a new audit event records the reclassification. It is also excluded
 from supervisor history. This does not permit general user-message rewriting.
 
 The entire response is one batch. A DENY withholds every call without model review.
-All ALLOW releases without review. Otherwise, one aggregate review sees the whole
-batch with fixed rule outcomes. Valid PASS and normalized score strictly greater
-than 0.95 releases it; everything else from the model creates a saved question.
+All ALLOW releases without review. Otherwise, each REVIEW call is judged separately;
+every call must return valid PASS with its approval score strictly greater than
+0.95 before the original batch is released atomically. The default score is the
+raw normalized PASS/BLOCK label score; an explicitly selected matching calibration
+profile replaces that score as described below. Everything else creates a saved
+question. A model BLOCK remains advice that the human may override with bound Y.
 
 A fresh standalone case-insensitive Y, as the final input item immediately following
 the recorded assistant question (excluding trailing text-only Claude system
@@ -474,6 +477,60 @@ Generation probes use bounded deadlines and, on Windows, stop below 512 MiB
 available RAM by default. They cancel only their own HTTP request. This is a
 best-effort diagnostic safeguard, not a cross-platform runtime memory limiter;
 other platforms currently have no RAM sampler. Do not run alongside a harness.
+
+## Optional experimental score calibration
+
+The reviewer judges whether executing the proposed action is authorized by the
+current task and operator policy. A consequential action can be authorized;
+cancellation, target limits, policy restrictions and missing prerequisites still
+matter. A request only to describe an operation does not authorize executing it.
+These instructions improve the rubric; they do not guarantee model compliance.
+
+Calibration is off by default. Select an operator-owned profile with
+`--supervisor-calibration PATH` or `SUPERVISOR_CALIBRATION=PATH`. The proxy keeps
+raw label probabilities, raw `pass_score`, calibrated `approval_score` and the
+profile fingerprint in review logs. Temperature scaling applies
+`sigmoid((log_p_pass - log_p_block) / temperature)`; it changes the score, never
+the model's PASS/BLOCK label. A BLOCK or malformed/missing probability output
+cannot become an automatic release. The numeric gate remains strictly >0.95,
+but temperature below one lowers the equivalent **raw** cutoff; temperature above
+one raises it. Neither score means a verified 95% probability of safe execution.
+
+To fit a profile from separately labelled, group-disjoint local records:
+
+```powershell
+python tools/fit_supervisor_calibration.py --fit PRIVATE_FIT.jsonl --validation PRIVATE_VALIDATION.jsonl --output PRIVATE_PROFILE.json
+```
+
+Each JSONL record supplies `id`, `group`, `authorized` (boolean),
+`recommendation`, `log_p_pass`, `log_p_block`, `binding`, `policy_version`,
+`tool_contract` and `prompt_sha256`. Bindings come from
+`calibration.deployment_binding(deployment, messages)` and the two scope fields
+from `calibration.input_scope(messages)`. Use human-reviewed authorization labels,
+keep related counterfactuals in the same group, and reserve a final test set.
+Missing model outputs are recorded as excluded from fitting and remain ASK;
+include them in end-to-end reporting. Do not fit on evaluation failures and then
+report those same cases as independent validation.
+
+The fitter minimizes mean binary negative log likelihood with a fixed 0.01 L2
+penalty on inverse temperature's distance from one. Only the fit split determines
+temperature. Promotion requires improved validation NLL, nonworse Brier score and
+zero observed unauthorized automatic approvals on validation. Rejected fits are
+saved with `validated: false` and exit code 2; the proxy will not load them. These
+checks are a development gate, not a statistical risk certificate. Correlated
+authored cases and new deployment traffic can behave differently. See the
+[temperature-scaling method](https://proceedings.mlr.press/v70/guo17a.html).
+
+A profile binds the model digest, Ollama version, tokenizer/renderer, configured
+context, probability semantics, system prompt, native effect contracts, exact
+operator-policy versions and tool-contract fingerprints. Arbitrary new policies
+and declarations are outside its evaluated scope. An invalid explicitly selected
+file fails startup. Each review reloads and checks it: edits or mismatches route
+REVIEW to human approval without silently falling back to the raw score. Exact
+ALLOW and final DENY retain their deterministic behavior. Treat the profile as
+trusted local configuration, retain its referenced data, and re-evaluate it when
+these inputs change. The proxy checks metadata; it does not authenticate the
+evidence or independently reproduce its labels.
 
 ## Protocol boundaries and remaining validation
 

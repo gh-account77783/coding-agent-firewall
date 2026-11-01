@@ -58,7 +58,8 @@ class Firewall:
         return cls(client, rules_path=path("FIREWALL_RULES"), policy_path=path("FIREWALL_POLICY"),
                    supervisor=OllamaSupervisor(client, os.getenv("SUPERVISOR_URL", "http://127.0.0.1:11434"),
                                                os.getenv("SUPERVISOR_MODEL", "gemma4:e4b"),
-                                               positive_float_from_env("SUPERVISOR_TIMEOUT_SECONDS", 120)))
+                                               positive_float_from_env("SUPERVISOR_TIMEOUT_SECONDS", 120),
+                                               calibration_path=path("SUPERVISOR_CALIBRATION")))
 
     def policy(self):
         return Policy.load(self.rules_path, self.policy_path)

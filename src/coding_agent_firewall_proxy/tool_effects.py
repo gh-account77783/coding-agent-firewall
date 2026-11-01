@@ -4,7 +4,7 @@ These capabilities assume the trusted harness implements its native tools.
 Declarations are supporting evidence, never permission or proof of an effect.
 Unrecognized identities (including arbitrary MCP namespaces) require a human.
 """
-from .contracts import Action, dumps
+from .contracts import Action, digest, dumps
 
 
 CONTRACTS = {
@@ -36,6 +36,13 @@ _ARGUMENTS = {
     **{name: {"cmd": str} for name in ("exec_command", "functions.exec_command")},
     **{name: {"command": list} for name in ("shell", "functions.shell")},
 }
+
+
+def contract_fingerprint() -> str:
+    """Invalidate fitted scores when native capabilities/invocation shapes change."""
+    return digest({"contracts": CONTRACTS, "arguments": {
+        name: {key: expected.__name__ for key, expected in fields.items()}
+        for name, fields in _ARGUMENTS.items()}})
 
 
 def declarations(provider: str, tools: list) -> dict:
