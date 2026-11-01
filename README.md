@@ -22,7 +22,7 @@ supervisor. Uncertain or BLOCK recommendations ask the user for Y/N.
 | OpenAI-compatible `/v1/chat/completions` | Non-streaming responses and buffered OpenAI SSE streams |
 | OpenAI `/v1/responses` | Experimental HTTP JSON/SSE adapter, function/custom client tools, proxy-owned continuation IDs |
 | Supervisor backend | Local Ollama native chat, initially `gemma4:e4b`, with measured label log probabilities |
-| Tool-call handling | Deterministic rules; one aggregate review for unmatched calls; atomic batch release |
+| Tool-call handling | Deterministic rules; separate review of each unmatched call; atomic batch release |
 | Sessions | Local SQLite journal, named sessions, saved Y/N approvals, reported result correlation |
 | Default network binding | Loopback only: `127.0.0.1:8080` |
 | Bundled supervisor model | None |
@@ -72,8 +72,8 @@ Proxy extracts the entire batch and checks operator rules
     |
     +-- Any DENY -> withhold entire batch; explain, no model
     +-- All ALLOW -> release entire batch, no model
-    `-- Otherwise -> one local supervisor review
-           +-- PASS and score > 0.95 -> release batch
+    `-- Otherwise -> review each unmatched call separately
+           +-- Every call PASS and score > 0.95 -> release batch atomically
            `-- Otherwise -> save batch; ask user Y/N in the harness
 ```
 
@@ -181,6 +181,7 @@ The process environment takes precedence over values loaded from the project `.e
 | `FIREWALL_STATE_DIR` | `.firewall` | Sensitive local SQLite directory; `--state-dir` overrides |
 | `FIREWALL_RULES` | empty | Selected rules JSON file; empty means empty starter rules |
 | `FIREWALL_POLICY` | empty | Selected operator Markdown policy; empty means no extra policy |
+| `SUPERVISOR_CALIBRATION` | empty | Optional operator-selected experimental score profile; default uses raw scores |
 
 The new reviewer returns an exact first-line label followed by one short reason:
 
@@ -189,7 +190,8 @@ PASS
 The read-only command matches the user's request.
 ```
 
-Only valid PASS with `P(PASS)/(P(PASS)+P(BLOCK)) > 0.95` is automatically approved.
+By default, only valid PASS with `P(PASS)/(P(PASS)+P(BLOCK)) > 0.95` is automatically approved.
+Every REVIEW call must pass before the original batch is released atomically.
 The probabilities must come from the same first-token position. A missing label
 is not zero. BLOCK, low confidence, malformed output and unavailable review all
 ask Y/N without releasing calls. Invalid actions/configuration/state instead fail
@@ -198,6 +200,11 @@ not calibrated safety probabilities; the rule deliberately has no raw-mass floor
 On the validated backend these are pre-sampling model probabilities, not a
 temperature-zero one-hot distribution. An incompatible deployment or a mismatch
 between exact preflight and reported input counts cannot auto-approve a batch.
+Optional [temperature calibration](RUNTIME.md#optional-experimental-score-calibration)
+can rescale the approval score using a separately validated operator-owned profile.
+It remains off by default, cannot turn BLOCK into PASS, and changes the equivalent
+raw cutoff even though the numeric gate stays 0.95. A profile mismatch asks the
+human; it does not silently use the raw score. Neither mode certifies safe execution.
 
 The **experimental input limit is 16,384 tokens**, covering system instructions,
 policy, session history and the current batch, with 512 additional output tokens
