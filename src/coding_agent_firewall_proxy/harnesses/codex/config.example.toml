@@ -1,5 +1,6 @@
 # Merge deliberately into a separate Codex profile; do not overwrite user config.
-# Native CLI acceptance remains pending. HTTP Responses only, no WebSockets.
+# HTTP Responses only, no WebSockets. Keep native permissions enabled.
+# Windows sandbox setup/troubleshooting: documentation/codex.md.
 [profiles.coding_agent_firewall]
 model_provider = "coding_agent_firewall"
 model = "gemma4:31b-cloud"

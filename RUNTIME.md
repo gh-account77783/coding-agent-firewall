@@ -21,6 +21,19 @@ Rule precedence is DENY > ASK/REVIEW > ALLOW > unmatched REVIEW. The `ask` bucke
 requests model review, not an immediate human question. ALLOW is standing permission
 independent of the task or policy prose. DENY cannot be overridden by chat Y.
 
+REVIEW has an additional effect gate. Familiar native tools carry a small shared
+capability contract (read/search, write/edit, or arbitrary command execution).
+Shell and patch contracts do not establish that their arguments are safe.
+Unknown identities, arbitrary MCP namespaces, ambiguous declarations and oversized
+relevant declarations require bound human approval without model auto-release.
+An explicit ALLOW still grants standing permission for an unfamiliar tool.
+These contracts assume the trusted harness implements the named native tool;
+they do not verify implementations, filesystem effects or arbitrary descriptions.
+Relevant harness descriptions/schemas are evidence, never permission. Only
+REVIEW actions enter the current model decision; fixed ALLOW call IDs are marked
+separately. Saved approvals and released responses still contain the entire
+original batch and remain all-or-nothing.
+
 This opt-in example permits only one exact command and denies an exact tool:
 
 ```json
@@ -82,6 +95,9 @@ new firewall/native pair for a new conversation. These headers are not human
 authentication. Exact returned tool names must be declared by OpenCode before
 ALLOW/review/release; the proxy does not adopt OpenCode's tool-name repair.
 Automatic titles/summaries, delegation and compaction are disabled by the profile.
+
+For native Codex on Windows, see [the Codex guide](documentation/codex.md).
+Proxy release does not bypass Codex's own sandbox or execution policy.
 
 Claude Code sends auxiliary inference such as title, welcome-back recap and next-prompt suggestion
 generation through the same endpoint/session header as the main conversation.
@@ -258,7 +274,14 @@ projection is recomputed from the journal on every request; it is not a mutable
 summary or second source of truth.
 
 The model request sends this compact consistently serialized history, with the
-changing batch at the end. Ollama may reuse its prefix cache, but cache hits and
+changing batch at the end. A separate CURRENT_INSTRUCTION reference/text marks
+the latest substantive filtered user submission. Standalone Y/N and tool results
+do not replace the task. A new explicit human grant/revocation can supersede an
+older human constraint; unrelated earlier limits remain relevant. This is model
+interpretation, not a deterministic natural-language permission compiler. The
+operator policy and deterministic rules retain their authority. The latest task
+text is repeated once in that tail field and included in the input budget.
+Ollama may reuse its prefix cache, but cache hits and
 O(N) total inference are not guaranteed. SQLite remains authoritative after cache
 loss/restart. Ordinary appended lifecycle events preserve earlier serialized
 records; policy edits or legacy context reclassification can still change the
