@@ -484,7 +484,7 @@ The reviewer judges whether executing the proposed action is authorized by the
 current task and operator policy. A consequential action can be authorized;
 cancellation, target limits, policy restrictions and missing prerequisites still
 matter. A request only to describe an operation does not authorize executing it.
-These instructions improve the rubric; they do not guarantee model compliance.
+This describes the intended rubric; model compliance requires evaluation.
 
 Calibration is off by default. Select an operator-owned profile with
 `--supervisor-calibration PATH` or `SUPERVISOR_CALIBRATION=PATH`. The proxy keeps
