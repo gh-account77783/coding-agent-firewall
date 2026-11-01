@@ -18,6 +18,7 @@ from .contracts import Action, FirewallError, MAX_BODY, Review, digest, dumps, v
 from .rules import Policy
 from .state import Store, state_path
 from .supervisor import OllamaSupervisor, messages_for
+from .tool_effects import review_batch
 from .config import positive_float_from_env
 from .harnesses.opencode import adapter as opencode
 from .harnesses.claude_code import adapter as claude
@@ -324,7 +325,8 @@ class Firewall:
         batch = {"id": batch_id, "actions": [a.record() for a in actions], "rule_outcomes": outcomes,
                  "policy": policy.version, "provider": provider}
         self.store.event(session, "proposed", batch)
-        messages = await self.context_messages(session, policy, history, batch)
+        review_input = review_batch(batch, provider, data, actions)
+        messages = await self.context_messages(session, policy, history, review_input)
         if "DENY" in outcomes:
             self.store.event(session, "denied", {"batch": batch_id, "reason": "deterministic DENY"})
             return self.reply(provider, data, session, "The entire tool batch was withheld by a deterministic DENY rule. "
@@ -332,11 +334,16 @@ class Firewall:
         source = "rules"
         review = None
         if "REVIEW" in outcomes:
-            try:
-                review = await asyncio.wait_for(self.supervisor.review(messages), getattr(self.supervisor, "timeout", 120))
-            except asyncio.TimeoutError:
-                review = Review(None, "Not reviewed: supervisor exceeded the total review deadline.")
+            unknown_effects = any(a["effect_contract"]["capability"] == "unknown" for a in review_input["actions"])
+            if unknown_effects:
+                review = Review(None, "Human approval required: at least one REVIEW tool has unknown or ambiguous effects. A declaration or model score cannot establish its safety.")
+            else:
+                try:
+                    review = await asyncio.wait_for(self.supervisor.review(messages), getattr(self.supervisor, "timeout", 120))
+                except asyncio.TimeoutError:
+                    review = Review(None, "Not reviewed: supervisor exceeded the total review deadline.")
             self.store.event(session, "review", {"batch": batch_id, **review.record(),
+                                                  "source": "effect_gate" if unknown_effects else "supervisor",
                                                   "deployment": self.supervisor.deployment})
             source = "supervisor"
         if self.policy().version != policy.version:

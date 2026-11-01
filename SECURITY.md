@@ -75,6 +75,13 @@ See [RUNTIME.md](RUNTIME.md) for storage, retention and compatibility restrictio
 
 User-role provenance is initially trusted to the harness. Y/N approval is bound to
 the saved question and batch, but the HTTP service does not authenticate a human.
+Native effect contracts also rely on that trusted-harness assumption. They are
+capability descriptions, not independently verified implementations or OS controls.
+Unknown REVIEW tools require human approval; a tool description or a high model
+score cannot enable their automatic release. Explicit ALLOW rules still grant
+standing permission, including for unknown tools. A malicious harness can lie
+about a familiar tool's implementation. Current-instruction selection clarifies
+recency for the model but does not deterministically prove natural-language scope.
 OpenCode's opt-in root binding and parent-header rejection use client-supplied
 metadata, not authentication; other transports do not gain root binding from it.
 Native session IDs are stored in the private journal. The bounded OpenCode profile

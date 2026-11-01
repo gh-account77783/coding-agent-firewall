@@ -699,7 +699,9 @@ class StatefulEndpointTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(response.status_code, 200, response.text)
                     calls, _ = protocols.extract("responses", response.content, stream)
                     self.assertEqual(bool(calls), verdict == "allow")
-                    self.assertEqual(self.review.await_count - before, int(verdict == "ask"))
+                    # Unknown namespaced effects ask directly, never borrow the
+                    # unqualified native contract or a model's invented effects.
+                    self.assertEqual(self.review.await_count - before, 0)
                     event = next(e for e in self.store.history(self.store.selected) if e["kind"] == "proposed")
                     self.assertEqual(event["data"]["actions"][0]["name"], "dangerous.run")
                     if verdict == "ask":
@@ -823,7 +825,8 @@ class StatefulEndpointTests(unittest.IsolatedAsyncioTestCase):
         await self.propose(calls=[action(), action(call_id="c2", command="git diff")])
         self.review.assert_awaited_once()
         payload = loads(self.review.await_args.args[0][1]["content"])
-        self.assertEqual(payload["CURRENT_BATCH"]["rule_outcomes"], ["ALLOW", "REVIEW"])
+        self.assertEqual(payload["CURRENT_BATCH"]["fixed_allow_call_ids"], ["call_1"])
+        self.assertEqual([a["call_id"] for a in payload["CURRENT_BATCH"]["actions"]], ["c2"])
         self.assertEqual(len(self.store.pending("default")["actions"]), 2)
 
     async def test_n_cancels_and_session_remains(self):
@@ -982,6 +985,33 @@ class StatefulEndpointTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn("NOT REVIEWED", response.text)
         self.assertIsNotNone(self.store.pending("default"))
+
+    async def test_unknown_effect_approval_releases_exact_saved_batch_once(self):
+        for provider in ("openai", "anthropic", "responses"):
+            for stream in (False, True):
+                self.store.select(f"unknown-{provider}-{stream}", create=True)
+                args = {"target": "protected.txt"}
+                a = action(provider)
+                wire = copy.deepcopy(a.original)
+                if provider == "openai":
+                    wire["function"] = {"name": "operate", "arguments": dumps(args)}
+                elif provider == "anthropic":
+                    wire.update(name="operate", input=args)
+                else:
+                    wire.update(name="operate", arguments=dumps(args))
+                unknown = Action(a.call_id, "operate", "function", args, wire)
+                response = await self.propose(provider, stream, [unknown])
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(protocols.extract(provider, response.content, stream)[0], [])
+                self.review.assert_not_awaited()
+                question = self.store.pending(self.store.selected)["question"]
+                self.items += [{"role": "assistant", "content": question}, {"role": "user", "content": "Y"}]
+                response = await self.client.post(self.path, json=self.data)
+                calls, _ = protocols.extract(provider, response.content, stream)
+                self.assertEqual(calls, [unknown])
+                replay = await self.client.post(self.path, json=self.data)
+                self.assertEqual(replay.status_code, 409)
+                self.assertEqual(sum(e["kind"] == "release_attempted" for e in self.store.history(self.store.selected)), 1)
 
     async def test_timeout_offers_not_reviewed_approval(self):
         self.review.side_effect = asyncio.TimeoutError()
