@@ -196,7 +196,7 @@ class Store:
         this also preserves the reusable prompt prefix as the journal grows.
         """
         compact = []
-        audit_only = {"user_context_filtered", "auxiliary_reclassified", "harness_binding",
+        audit_only = {"user_context_filtered", "auxiliary_reclassified", "harness_binding", "codex_account_binding",
                       "result_fingerprint_normalized"}
         fields = {
             "policy": ("version",),

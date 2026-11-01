@@ -18,6 +18,10 @@ def load_project_env(path: Path | None = None) -> bool:
     ``site-packages``. An explicit path can be supplied by the caller or through
     ``CODING_AGENT_FIREWALL_ENV_FILE``.
     """
+    # The Codex launcher must never load routing/configuration from an untrusted
+    # coding workspace. Its child receives explicit operator environment only.
+    if os.getenv("CODING_AGENT_FIREWALL_NO_ENV") == "1":
+        return False
     configured_path = os.getenv("CODING_AGENT_FIREWALL_ENV_FILE")
     env_path = path or (
         Path(configured_path)

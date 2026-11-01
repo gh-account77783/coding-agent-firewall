@@ -122,19 +122,38 @@ async def lifespan(app: FastAPI):
     logger.info("Coding Agent Firewall Proxy initialized")
     logger.info("Supervisor model configured at %s", SUPERVISOR_URL)
     limits = httpx.Limits(max_connections=100, max_keepalive_connections=20)
-    async with httpx.AsyncClient(follow_redirects=False, limits=limits) as client:
+    from .harnesses.codex.transport import SubscriptionTransport, tls_context
+    subscription = SubscriptionTransport.from_environment()
+    client_options = {"verify": tls_context()} if subscription is not None else {}
+    async with httpx.AsyncClient(follow_redirects=False, limits=limits, **client_options) as client:
         app.state.http_client = client
         from coding_agent_firewall_proxy.runtime import Firewall
         app.state.firewall = Firewall.from_environment(client)
+        app.state.codex_transport = subscription
+        app.state.firewall.subscription = app.state.codex_transport
         try:
             yield
         finally:
             app.state.firewall.store.close()
             del app.state.firewall
             del app.state.http_client
+            del app.state.codex_transport
 
 
 app = FastAPI(title="Coding Agent Firewall Proxy", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def subscription_boundary(request: Request, call_next):
+    """Dedicated launcher child: require its run key on every route."""
+    transport = getattr(app.state, "codex_transport", None)
+    if transport is not None:
+        from .harnesses.codex.transport import ROUTES
+        if not transport.accepts(request):
+            return JSONResponse(status_code=401, content={"detail": "Local firewall run key required."})
+        if request.url.path not in ROUTES:
+            return JSONResponse(status_code=404, content={"detail": "Unsupported subscription gateway route."})
+    return await call_next(request)
 
 # Browser access is disabled by default. Explicit origins never receive cookies.
 if CORS_ALLOWED_ORIGINS:
@@ -1076,6 +1095,34 @@ async def proxy_openai(request: Request) -> Response:
 @app.post("/v1/responses")
 async def proxy_responses(request: Request) -> Response:
     return await app.state.firewall.handle("responses", request)
+
+
+@app.post("/backend-api/codex/responses")
+async def proxy_codex_subscription(request: Request) -> Response:
+    if getattr(app.state, "codex_transport", None) is None:
+        raise HTTPException(404, "Start the Codex subscription launcher to enable this route.")
+    return await app.state.firewall.handle("responses", request)
+
+
+@app.get("/backend-api/codex/models")
+async def proxy_codex_models(request: Request) -> Response:
+    transport = getattr(app.state, "codex_transport", None)
+    if transport is None:
+        raise HTTPException(404, "Subscription gateway is not enabled.")
+    return await transport.models(get_http_client(), request, UPSTREAM_TIMEOUT_SECONDS)
+
+
+@app.get("/firewall/status", include_in_schema=False)
+async def codex_status(request: Request) -> Response:
+    transport = getattr(app.state, "codex_transport", None)
+    if transport is None:
+        raise HTTPException(404, "Subscription gateway is not enabled.")
+    fw = app.state.firewall
+    binding = next((e["data"] for e in fw.store.history(fw.store.selected) if e["kind"] == "harness_binding"), {})
+    return JSONResponse({"session": fw.store.selected, "native_session": binding.get("native_session"),
+                         "upstream_requests": transport.requests, "upstream_completed": transport.completed,
+                         "pending": fw.store.pending(fw.store.selected) is not None,
+                         "reviewer_verified": bool(getattr(fw.supervisor, "deployment", {}).get("verified"))})
 
 
 if __name__ == "__main__":

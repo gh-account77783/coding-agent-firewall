@@ -9,7 +9,6 @@ import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-import httpx
 from fastapi import HTTPException, Request
 from fastapi.responses import Response
 
@@ -44,6 +43,7 @@ class Firewall:
         self.supervisor = supervisor
         self.lock = asyncio.Lock()
         self.claude_waiting = False
+        self.subscription = None
         # Explicitly configured missing/invalid files fail startup; absent configuration
         # means the packaged empty rules, not permission to ignore a broken file.
         self.policy()
@@ -112,6 +112,10 @@ class Firewall:
                 else:
                     self.validate_responses_request(data)
                 protocols.validate_tools(provider, data)
+                if self.subscription is not None and self.subscription.is_guardian(data, request, self.store):
+                    # Native approval review uses its own child thread. Preserve
+                    # it without merging the review transcript into human history.
+                    return await self.text_only(provider, data, request, label="Codex native approval review")
                 if claude.is_auxiliary(provider, data, request.headers):
                     # Auxiliary inference shares Claude's session header but not
                     # its history. This lane never releases tools or changes state.
@@ -152,7 +156,7 @@ class Firewall:
         """Compatibility delegate; native prompt recognition is Claude-owned."""
         return claude.is_auxiliary(provider, data, request.headers)
 
-    async def text_only(self, provider, data, request):
+    async def text_only(self, provider, data, request, *, label="Claude auxiliary inference"):
         """Unjournaled auxiliary inference, not an alternative approval route."""
         if request.headers.get("x-firewall-session", self.store.selected) != self.store.selected:
             raise FirewallError("Request session is not the CLI-selected session. Select it explicitly first.")
@@ -170,7 +174,7 @@ class Firewall:
                                              data.get("stream", False)),
                             media_type="text/event-stream" if data.get("stream", False) else "application/json")
         from . import middleware as old
-        logger.info("Claude auxiliary inference: isolated from guarded session history")
+        logger.info("%s: isolated from guarded session history", label)
         from .upstream_view import approval_view
         upstream_data = approval_view(provider, data, self.store.history(self.store.selected))
         try:
@@ -205,6 +209,8 @@ class Firewall:
 
     async def turn(self, provider: str, data: dict, request: Request) -> Response:
         store, session, policy = self.store, self.store.selected, self.policy()
+        if self.subscription is not None:
+            self.subscription.bind(store, session, request)
         selected_header = request.headers.get("x-firewall-session")
         if selected_header is not None and selected_header != session:
             raise FirewallError("Request session is not the CLI-selected session. Select it explicitly first.")
@@ -424,6 +430,10 @@ class Firewall:
 
     async def upstream(self, provider, data, request):
         from . import middleware as old
+        if self.subscription is not None:
+            if provider != "responses":
+                raise FirewallError("Subscription gateway supports guarded Responses only.")
+            return await self.subscription.responses(self.client, data, request, old.UPSTREAM_TIMEOUT_SECONDS)
         if old.MOCK_UPSTREAM:
             if provider == "responses":
                 raise FirewallError("MOCK_UPSTREAM does not implement Responses; use an explicit test transport.")
@@ -431,16 +441,7 @@ class Firewall:
             return protocols.render(provider, document, data.get("stream", False)), {"content-type": "text/event-stream" if data.get("stream") else "application/json"}, 200
         path = {"anthropic": "/v1/messages", "openai": "/v1/chat/completions", "responses": "/v1/responses"}[provider]
         base = old.UPSTREAM_ANTHROPIC_URL if provider == "anthropic" else old.UPSTREAM_OPENAI_URL
-        try:
-            async with self.client.stream("POST", old._join_provider_url(base, path), json=data,
-                                          headers=old._request_headers(request, "anthropic" if provider == "anthropic" else "openai"),
-                                          params=list(request.query_params.multi_items()), timeout=old.UPSTREAM_TIMEOUT_SECONDS) as response:
-                chunks, length = [], 0
-                async for chunk in response.aiter_bytes():
-                    length += len(chunk)
-                    if length > MAX_BODY:
-                        raise FirewallError("Upstream response exceeds the 16 MiB buffer limit.")
-                    chunks.append(chunk)
-                return b"".join(chunks), old._response_headers(response.headers), response.status_code
-        except httpx.HTTPError as exc:
-            raise HTTPException(502, "Upstream request failed; no tool calls released.") from exc
+        from .upstream_http import buffered_request
+        return await buffered_request(self.client, "POST", old._join_provider_url(base, path), json=data,
+                                      headers=old._request_headers(request, "anthropic" if provider == "anthropic" else "openai"),
+                                      params=list(request.query_params.multi_items()), timeout=old.UPSTREAM_TIMEOUT_SECONDS, limit=MAX_BODY)
