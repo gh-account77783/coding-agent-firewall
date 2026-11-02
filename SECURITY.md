@@ -77,6 +77,13 @@ metadata assumptions. Code Mode custom `exec` is reviewed as one arbitrary progr
 rules for nested tool names are not independently enforced. See
 [the Codex boundary](documentation/codex.md#boundary-and-first-pass-status).
 
+The opt-in [native Codex hook pilot](documentation/codex-hooks.md) has a different
+failure boundary. Native 0.166.0 executed fixture commands after callback crashes,
+timeouts and malformed responses. Handled adapter failures emit explicit denial,
+but that cannot protect a callback that never returns a supported decision.
+Untrusted hooks may also be skipped. This pilot has not replaced the gateway and
+does not provide atomic multi-call approval or complete tool coverage.
+
 The stateful runtime stores sensitive plaintext user/task data and exact pending
 tool arguments in SQLite. Responses continuation snapshots also contain
 client-visible provider history and tool outputs. Keep the state directory private,

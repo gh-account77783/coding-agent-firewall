@@ -1,0 +1,98 @@
+"""Opt-in native hook pilot. Not promoted while native failures can fail open."""
+from pathlib import Path
+import subprocess
+import sys
+
+from .hooks import hook_overrides
+from ...contracts import FirewallError
+from ...rules import Policy
+from ...state import Store
+
+
+def validate_hook_args(args):
+    from .launcher import validate_args
+    validate_args(args)
+    for index, arg in enumerate(args):
+        if arg == "--":
+            break
+        if arg == "--dangerously-bypass-hook-trust":
+            raise FirewallError("Review pilot hooks in native /hooks; the launcher does not bypass hook trust.")
+        if (arg == "--disable" and index + 1 < len(args) and args[index + 1] == "hooks") or arg == "--disable=hooks":
+            raise FirewallError("The hook pilot cannot run with hooks disabled.")
+        value = (args[index + 1] if arg in {"-c", "--config"} and index + 1 < len(args) else
+                 arg.split("=", 1)[1] if arg.startswith("--config=") else
+                 arg[2:] if arg.startswith("-c") and arg != "-c" else "")
+        key = value.split("=", 1)[0].strip().replace('"', '').replace("'", "")
+        if key == "hooks" or key.startswith("hooks.") or key in {"features", "features.hooks", "allow_managed_hooks_only"}:
+            raise FirewallError("A native hook override conflicts with the pilot configuration.")
+
+
+def launch_hooks(command, args, native_args, env):
+    from .launcher import (run_lock, save_manifest, session_directory, settings_for, stop_owned)
+    validate_hook_args(native_args)
+    name, directory, manifest = session_directory(Path(args.state_dir).expanduser().resolve(), args.firewall_session, native_args)
+    if manifest.get("native_session") and manifest.get("integration") != "hooks":
+        raise FirewallError("A gateway conversation cannot be resumed as a hook conversation.")
+    settings = settings_for(args, manifest, env)
+    Policy.load(Path(settings["FIREWALL_RULES"]) if settings["FIREWALL_RULES"] else None,
+                Path(settings["FIREWALL_POLICY"]) if settings["FIREWALL_POLICY"] else None)
+    manifest.update(integration="hooks", settings=settings)
+    with run_lock(directory):
+        config = {"version": 1, "directory": str(directory), "session": name,
+                  "workspace": manifest["workspace"], "rules": settings["FIREWALL_RULES"],
+                  "policy": settings["FIREWALL_POLICY"],
+                  "supervisor_url": settings["SUPERVISOR_URL"] or "http://127.0.0.1:11434",
+                  "supervisor_model": settings["SUPERVISOR_MODEL"] or "gemma4:e4b",
+                  "review_timeout": 120, "approval_timeout": 90}
+        # Use the same atomic writer/permissions as the launch manifest.
+        import json
+        path = directory / "hook-config.json"
+        temporary = path.with_suffix(".tmp")
+        temporary.write_text(json.dumps(config, indent=2), encoding="utf-8")
+        if sys.platform != "win32":
+            temporary.chmod(0o600)
+        temporary.replace(path)
+        overrides = hook_overrides(path)
+        store = Store(directory / "sessions.sqlite3")
+        try:
+            if store.selected != name:
+                store.select(name, create=True)
+        finally:
+            store.close()
+        save_manifest(directory, manifest)
+        print("EXPERIMENTAL HOOK PILOT: native callback crashes/timeouts can fail open. Gateway remains the default.", file=sys.stderr)
+        print("Review and trust these callbacks in Codex /hooks before requesting work. No hook-trust bypass is used.", file=sys.stderr)
+        print(f"Operator config: {path}\nIn a second terminal: coding-agent-firewall codex hooks pending --config \"{path}\" --watch", file=sys.stderr)
+        native = None
+        try:
+            # No model-provider/base-URL/authentication override. Native login,
+            # network transport and sandbox stay owned by the installed CLI.
+            native = subprocess.Popen(command + ["--no-daemon", "-c", 'web_search="disabled"'] + overrides + native_args, env=env)
+            return native.wait()
+        except KeyboardInterrupt:
+            if native is not None:
+                try:
+                    native.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    pass
+            return 130
+        finally:
+            stop_owned(native)
+            store = Store(directory / "sessions.sqlite3")
+            try:
+                with store.transaction():
+                    bindings = [e["data"] for e in store.history(name) if e["kind"] == "harness_binding"]
+                    if bindings:
+                        manifest["native_session"] = bindings[0]["native_session"]
+                    pending = store.pending(name)
+                    if pending:
+                        store.event(name, "canceled", {"batch": pending["id"], "reason": "hook launcher ended"})
+                        store.set_pending(name, None)
+                observed = any(e["kind"] == "user" for e in store.history(name))
+            finally:
+                store.close()
+            save_manifest(directory, manifest)
+            print(f"Hook state: {directory}; user callback observed={observed}. This is not complete boundary verification.", file=sys.stderr)
+            if manifest.get("native_session"):
+                print(f"Resume with --integration hooks --state-dir \"{directory.parent}\" --firewall-session {name} "
+                      f"-- -C \"{manifest['workspace']}\" resume {manifest['native_session']}", file=sys.stderr)

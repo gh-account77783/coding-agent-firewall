@@ -4,6 +4,13 @@ The runtime is an application-layer checkpoint, not an OS firewall or sandbox.
 Keep native permissions enabled until the CLI acceptance and security review are
 complete. The proxy never executes a tool and cannot verify execution independently.
 
+The opt-in [native Codex hook pilot](documentation/codex-hooks.md) uses the same
+rules, reviewer and journal contracts at individual supported native tool calls.
+Human approvals use a separate local operator command, not proxy chat Y/N.
+Native hook crashes/timeouts/malformed output can fail open, so this experimental
+path has not replaced the default subscription gateway. Its reported post-tool
+outcomes are metadata, not independently verified execution evidence.
+
 ## Rules and policy
 
 Copy `permissions.example.json` and `policy.example.md` to local files, then select

@@ -21,7 +21,7 @@ supervisor. Uncertain or BLOCK recommendations ask the user for Y/N.
 | Anthropic-compatible `/v1/messages` | Non-streaming responses and buffered Anthropic SSE streams |
 | OpenAI-compatible `/v1/chat/completions` | Non-streaming responses and buffered OpenAI SSE streams |
 | OpenAI `/v1/responses` | Experimental HTTP JSON/SSE adapter, function/custom client tools, proxy-owned continuation IDs |
-| Codex with existing ChatGPT login | Optional ON/OFF launcher and subscription gateway; first-pass native Windows flow, broader validation pending |
+| Codex with existing ChatGPT login | Optional ON/OFF subscription gateway; [native hook pilot](documentation/codex-hooks.md) remains experimental because callback failures can fail open |
 | Supervisor backend | Local Ollama native chat, initially `gemma4:e4b`, with measured label log probabilities |
 | Tool-call handling | Deterministic rules; separate review of each unmatched call; atomic batch release |
 | Sessions | Local SQLite journal, named sessions, saved Y/N approvals, reported result correlation |

@@ -230,6 +230,8 @@ def settings_for(args, manifest, env):
 
 def launch_guarded(command, args, native_args, env):
     name, directory, manifest = session_directory(Path(args.state_dir).expanduser().resolve(), args.firewall_session, native_args)
+    if manifest.get("integration") == "hooks":
+        raise FirewallError("A hook conversation cannot be resumed through the subscription gateway.")
     settings = settings_for(args, manifest, env)
     manifest["settings"] = settings
     with run_lock(directory):
@@ -337,9 +339,14 @@ def launch_guarded(command, args, native_args, env):
 
 
 def main(argv):
+    if argv and argv[0] == "hooks":
+        from .hooks import main as hooks_main
+        return hooks_main(argv[1:])
     parser = argparse.ArgumentParser(prog="coding-agent-firewall codex",
                                      description="Launch installed Codex with native ChatGPT login and invocation-only firewall routing.")
     parser.add_argument("--firewall", choices=("on", "off"), default="on")
+    parser.add_argument("--integration", choices=("gateway", "hooks"), default="gateway",
+                        help="gateway (default) or experimental native hooks; native hook failures can fail open")
     parser.add_argument("--codex-path", help="installed Codex executable or official npm shim")
     parser.add_argument("--check", action="store_true", help="read-only native CLI/login and supervisor metadata checks; no inference")
     parser.add_argument("--state-dir", default=str(default_state_dir()), help="operator-owned root for guarded conversations")
@@ -361,7 +368,10 @@ def main(argv):
         info = native_info(command, env)
         print(f"Codex: {command[-1]} ({info['version']}); native login={info['login']}", file=sys.stderr)
         if args.check:
-            print("Gateway: " + UPSTREAM + "; native --no-daemon=" + str(info["no_daemon"]))
+            if args.integration == "hooks":
+                print("Experimental native hooks: callback crashes/timeouts can fail open; gateway remains default.")
+            else:
+                print("Gateway: " + UPSTREAM + "; native --no-daemon=" + str(info["no_daemon"]))
             # Only metadata; this does not load the model or generate a response.
             import asyncio
             from ...supervisor import OllamaSupervisor
@@ -373,12 +383,18 @@ def main(argv):
                     return reviewer.deployment.get("verified", False)
             verified = asyncio.run(check_reviewer())
             print("Reviewer: " + ("validated metadata; raw >0.95, calibration OFF" if verified else "unverified/unavailable; unmatched calls require human approval"))
-            print("Inference route: not verified by --check; confirmed only after actual guarded inference.")
-            return 0 if info["no_daemon"] and info["login"] == "chatgpt" else 1
+            print("Execution coverage is not verified by --check; native callbacks/traffic require a live check.")
+            supported = args.integration != "hooks" or info["version"] == "codex-cli 0.166.0"
+            return 0 if supported and info["no_daemon"] and info["login"] == "chatgpt" else 1
         if not info["no_daemon"]:
             raise FirewallError("This Codex CLI lacks --no-daemon; invocation-only isolation is unsupported.")
         if info["login"] != "chatgpt":
             raise FirewallError("Sign in to this Codex CLI with ChatGPT first (codex login). No API-key fallback is used.")
+        if args.integration == "hooks":
+            if info["version"] != "codex-cli 0.166.0":
+                raise FirewallError("Native hook pilot is currently validated only against Codex 0.166.0.")
+            from .hook_launcher import launch_hooks
+            return launch_hooks(command, args, native_args, env)
         return launch_guarded(command, args, native_args, env)
     except KeyboardInterrupt:
         return 130

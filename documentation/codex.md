@@ -1,5 +1,9 @@
 # Codex through the firewall
 
+An [experimental official-hooks pilot](codex-hooks.md) also exists. It inspects
+supported nested tool calls without subscription HTTP interception, but native
+callback failures can fail open. It has not replaced the default gateway below.
+
 ## Existing ChatGPT subscription: optional launcher
 
 The development-preview launcher uses your installed, unmodified Codex CLI and

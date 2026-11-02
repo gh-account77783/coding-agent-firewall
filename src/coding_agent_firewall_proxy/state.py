@@ -10,7 +10,7 @@ import logging
 import re
 import sqlite3
 import time
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 from .contracts import FirewallError, digest, dumps, loads
@@ -109,6 +109,20 @@ class Store:
     def pending(self, session: str) -> dict | None:
         value = self.db.execute("SELECT pending FROM sessions WHERE id=?", (session,)).fetchone()[0]
         return loads(value) if value else None
+
+    @staticmethod
+    def inspect_pending(path: Path, session: str) -> dict | None:
+        """Operator polling must not create/migrate a journal or contend as a writer."""
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=.1)) as db:
+            if db.execute("PRAGMA user_version").fetchone()[0] != 1:
+                raise FirewallError("Unsupported journal schema version.")
+            selected = db.execute("SELECT value FROM settings WHERE key='selected'").fetchone()
+            if selected is None or selected[0] != session:
+                raise FirewallError("Hook journal selection changed.")
+            row = db.execute("SELECT pending FROM sessions WHERE id=?", (session,)).fetchone()
+            if row is None:
+                raise FirewallError("Unknown hook session.")
+            return loads(row[0]) if row[0] else None
 
     def set_pending(self, session: str, value: dict | None):
         self.db.execute("UPDATE sessions SET pending=? WHERE id=?", (dumps(value) if value else None, session))
