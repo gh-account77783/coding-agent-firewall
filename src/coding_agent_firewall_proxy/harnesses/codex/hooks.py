@@ -122,12 +122,10 @@ def main(argv=None):
     try:
         if args.command == "list":
             from .launcher import default_state_dir
+            from .sessions import list_sessions
             root = Path(args.state_dir).expanduser().resolve() if args.state_dir else default_state_dir()
-            for path in sorted(root.glob("*/launch.json")):
-                manifest = loads(read_small(path, label="Launch manifest"))
-                if manifest.get("integration") == "hooks":
-                    print(dumps({"session": manifest["session"], "native_session": manifest.get("native_session"),
-                                 "config": str(path.parent / "hook-config.json")}))
+            for row in list_sessions(root, resumable_only=False):
+                print(dumps({key: value for key, value in row.items() if key != "last_used"}))
             return 0
         config = load_config(args.config)
         if args.command == "answer":

@@ -280,7 +280,7 @@ def test_operator_can_recover_config_path_without_startup_output(tmp_path, capsy
     from coding_agent_firewall_proxy.harnesses.codex.hooks import main
     folder = tmp_path / "pilot"
     folder.mkdir()
-    (folder / "launch.json").write_text(json.dumps({"integration": "hooks", "session": "pilot", "native_session": "native-fixture"}))
+    (folder / "launch.json").write_text(json.dumps({"integration": "hooks", "session": "pilot", "native_session": "native-fixture", "workspace": str(tmp_path)}))
     assert main(["list", "--state-dir", str(tmp_path)]) == 0
     row = json.loads(capsys.readouterr().out)
     assert row["session"] == "pilot"

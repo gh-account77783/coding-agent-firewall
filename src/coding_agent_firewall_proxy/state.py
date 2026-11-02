@@ -113,6 +113,11 @@ class Store:
     @staticmethod
     def inspect_pending(path: Path, session: str) -> dict | None:
         """Operator polling must not create/migrate a journal or contend as a writer."""
+        return Store.inspect_session(path, session)["pending"]
+
+    @staticmethod
+    def inspect_session(path: Path, session: str) -> dict:
+        """Read native identity and pending state without opening a writer."""
         with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=.1)) as db:
             if db.execute("PRAGMA user_version").fetchone()[0] != 1:
                 raise FirewallError("Unsupported journal schema version.")
@@ -122,7 +127,13 @@ class Store:
             row = db.execute("SELECT pending FROM sessions WHERE id=?", (session,)).fetchone()
             if row is None:
                 raise FirewallError("Unknown hook session.")
-            return loads(row[0]) if row[0] else None
+            bindings = db.execute("SELECT data FROM events WHERE session=? AND kind='harness_binding'", (session,)).fetchall()
+            if len(bindings) > 1:
+                raise FirewallError("Journal has ambiguous native session bindings.")
+            binding = loads(bindings[0][0]) if bindings else None
+            if binding is not None and not isinstance(binding, dict):
+                raise FirewallError("Journal native session binding is malformed.")
+            return {"binding": binding, "pending": loads(row[0]) if row[0] else None}
 
     def set_pending(self, session: str, value: dict | None):
         self.db.execute("UPDATE sessions SET pending=? WHERE id=?", (dumps(value) if value else None, session))

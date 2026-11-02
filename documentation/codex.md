@@ -92,14 +92,39 @@ security boundary.
 
 ## Resume, OFF and existing gateway sessions
 
-After exit, use the printed native ID and the same firewall session, state root,
-workspace:
+Open a picker of saved firewall hook sessions:
+
+```powershell
+coding-agent-firewall codex resume
+```
+
+Or select one directly by its native Codex ID:
+
+```powershell
+coding-agent-firewall codex resume NATIVE_SESSION_ID
+```
+
+The wrapper finds the firewall journal, restores its workspace and keeps the
+saved policy/reviewer settings. The picker shows recent registered hook sessions
+and supports `q` to cancel. It excludes retired gateway, incomplete and inconsistent
+sessions. Duplicate native IDs require an explicit `--firewall-session` to
+disambiguate. Noninteractive terminals must supply an ID.
+
+For a customized state root, add `--state-dir STATE_ROOT`; wrapper options can
+appear before or after `resume`. Arguments after `--` still go to native Codex:
+
+```powershell
+coding-agent-firewall codex resume NATIVE_SESSION_ID --state-dir STATE_ROOT -- --no-alt-screen
+```
+
+The earlier explicit pairing syntax also remains supported:
 
 ```text
 coding-agent-firewall codex --state-dir STATE_ROOT --firewall-session FIREWALL_ID -- -C WORKSPACE resume NATIVE_ID
 ```
 
-Include `--codex-path` again if needed. Hook and gateway conversations cannot use
+Include `--codex-path` again if discovery needs it. Bare `codex resume` bypasses
+this launcher and does not reattach its invocation-only firewall hooks. Hook and gateway conversations cannot use
 each other's resume path. To switch off, exit and start a new conversation with
 `--firewall off`. Bare `codex` and pre-existing owner/managed hooks are unchanged.
 

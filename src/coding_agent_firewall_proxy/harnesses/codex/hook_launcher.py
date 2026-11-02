@@ -2,6 +2,7 @@
 from pathlib import Path
 import subprocess
 import sys
+import shlex
 
 from .hooks import hook_overrides
 from ...contracts import FirewallError
@@ -94,5 +95,9 @@ def launch_hooks(command, args, native_args, env):
             save_manifest(directory, manifest)
             print(f"Hook state: {directory}; user callback observed={observed}. This is not complete boundary verification.", file=sys.stderr)
             if manifest.get("native_session"):
-                print(f"Resume with --integration hooks --state-dir \"{directory.parent}\" --firewall-session {name} "
-                      f"-- -C \"{manifest['workspace']}\" resume {manifest['native_session']}", file=sys.stderr)
+                quote = (lambda value: "'" + value.replace("'", "''") + "'") if sys.platform == "win32" else shlex.quote
+                from .launcher import default_state_dir
+                extra = " --codex-path " + quote(args.codex_path) if getattr(args, "codex_path", None) else ""
+                if directory.parent != default_state_dir().resolve():
+                    extra += " --state-dir " + quote(str(directory.parent))
+                print(f"Guarded resume: coding-agent-firewall codex{extra} resume {quote(manifest['native_session'])}", file=sys.stderr)

@@ -156,6 +156,10 @@ def session_directory(root, name, native_args):
         if previous.get("workspace") != workspace:
             raise FirewallError("Guarded resume workspace differs from the original launch.")
         native = previous.get("native_session")
+        if native is None and previous.get("integration") == "hooks":
+            from .sessions import native_binding
+            native = native_binding(directory, name)
+            previous = {**previous, "native_session": native}
         if not native or "resume" not in native_args or native not in native_args or "--last" in native_args:
             raise FirewallError("Resume requires this launch's exact native conversation ID; --last and new conversations are unsupported.")
         return name, directory, previous
@@ -223,15 +227,33 @@ def main(argv):
     parser.add_argument("--policy", help="operator policy Markdown; live reloaded")
     parser.add_argument("--supervisor-url", help="Ollama URL (or inherited SUPERVISOR_URL)")
     parser.add_argument("--supervisor-model", help="local reviewer tag; coding model remains Codex's choice")
+    parser.add_argument("command", nargs="?", choices=("resume",), help="resume a saved firewall session; omit its ID for a picker")
+    parser.add_argument("native_session", nargs="?", help="native Codex conversation ID; firewall state is found automatically")
     actual = list(argv)
     split = actual.index("--") if "--" in actual else len(actual)
-    args = parser.parse_args(actual[:split])
+    args = parser.parse_intermixed_args(actual[:split])
     native_args = actual[split + 1:]
+    if args.native_session and args.command != "resume":
+        parser.error("A native session ID requires the resume command.")
+    if args.command and args.check:
+        parser.error("Use --check without a resume command.")
     try:
-        command, env = command_for(args.codex_path), dict(os.environ)
+        env = dict(os.environ)
         if args.firewall == "off" and not args.check:
+            command = command_for(args.codex_path)
+            if args.command == "resume":
+                native_args = ["resume"] + ([args.native_session] if args.native_session else []) + native_args
             print("Firewall OFF: launching existing Codex with original arguments and environment.", file=sys.stderr)
             return subprocess.call(command + native_args, env=env)
+        if args.command == "resume":
+            from .sessions import list_sessions, select_session
+            row = select_session(list_sessions(Path(args.state_dir).expanduser().resolve()),
+                                 args.native_session, args.firewall_session)
+            if row is None:
+                return 0
+            args.firewall_session = row["session"]
+            native_args = ["-C", row["workspace"], "resume", row["native_session"]] + native_args
+        command = command_for(args.codex_path)
         validate_args(native_args)
         info = native_info(command, env)
         print(f"Codex: {command[-1]} ({info['version']}); native login={info['login']}", file=sys.stderr)
