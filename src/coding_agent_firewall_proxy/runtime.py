@@ -16,7 +16,8 @@ from . import protocols
 from .contracts import Action, FirewallError, MAX_BODY, Review, digest, dumps, validate_batch
 from .rules import Policy
 from .state import Store, state_path
-from .supervisor import OllamaSupervisor, messages_for
+from .supervisor import OllamaSupervisor
+from .reviewing import ReviewService
 from .tool_effects import review_batch
 from .config import positive_float_from_env
 from .harnesses.opencode import adapter as opencode
@@ -65,9 +66,10 @@ class Firewall:
         return Policy.load(self.rules_path, self.policy_path)
 
     async def context_messages(self, session, policy, history, batch, *, stage="current batch"):
-        prepare = getattr(self.supervisor, "context_counter", None)
-        counter = await prepare() if prepare is not None else None
-        return messages_for(session, policy, history, batch, counter=counter, stage=stage)
+        return await self.reviewer().context_messages(session, policy, history, batch, stage=stage)
+
+    def reviewer(self):
+        return ReviewService(self.supervisor, self.store, self.policy)
 
     @asynccontextmanager
     async def request_slot(self, request):
@@ -380,9 +382,7 @@ class Firewall:
         return self.reply(provider, data, session, question)
 
     def record_review(self, session, batch_id, review, *, source, call_id=None):
-        self.store.event(session, "review", {"batch": batch_id, **review.record(), "source": source,
-                                            **({"call_id": call_id} if call_id is not None else {}),
-                                            "deployment": self.supervisor.deployment})
+        self.reviewer().record_review(session, batch_id, review, source=source, call_id=call_id)
 
     async def review_actions(self, session, policy, history, batch, prepared_messages):
         """Judge each REVIEW call independently; never vote across a batch.
@@ -391,18 +391,7 @@ class Firewall:
         caller releases the original atomic batch only if every call auto-passes.
         Scores remain per-action label scores, never an invented batch probability.
         """
-        review = None
-        for action in batch["actions"]:
-            if self.policy().version != policy.version:
-                raise FirewallError("Policy changed during review. No tools released; retry with a fresh instruction.")
-            messages = (prepared_messages if len(batch["actions"]) == 1 else
-                        await self.context_messages(session, policy, history, {**batch, "actions": [action]},
-                                                    stage="current action"))
-            review = await self.supervisor.review(messages)
-            self.record_review(session, batch["id"], review, source="supervisor", call_id=action["call_id"])
-            if not review.auto_pass:
-                return review, action["call_id"]
-        return review, None
+        return await self.reviewer().review_actions(session, policy, history, batch, prepared_messages)
 
     @staticmethod
     def action_text(actions):
