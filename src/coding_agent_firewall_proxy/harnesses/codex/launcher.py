@@ -277,6 +277,7 @@ def launch_guarded(command, args, native_args, env):
                 save_manifest(directory, manifest)
                 print(f"Firewall ON: ready, awaiting route verification; session={name}", file=sys.stderr)
                 print(f"State: {directory}\nUpstream: {UPSTREAM}; HTTP only; native web search disabled for this launch.", file=sys.stderr)
+                print(f"Backend log: {directory / 'backend.log'}", file=sys.stderr)
                 native = subprocess.Popen(command + ["--no-daemon"] + overrides(base + PREFIX) + native_args,
                                           env=native_env)
                 verified = False

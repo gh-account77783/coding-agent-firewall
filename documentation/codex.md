@@ -43,6 +43,23 @@ a model response. Only actual model traffic can verify the route. For the TUI,
 route confirmation is printed after exit so status output does not corrupt the
 composer. In noninteractive mode, confirmation can appear during the run.
 
+### Watch backend HTTP logs
+
+The launcher enables gateway access logs and prints a **Backend log:** path at
+startup. Watch that file from a second PowerShell terminal:
+
+```powershell
+Get-Content -LiteralPath 'PASTE_THE_PRINTED_BACKEND_LOG_PATH' -Tail 30 -Wait
+```
+
+The per-session `backend.log` contains HTTP request/status lines (including 200)
+and backend notices such as pending approval IDs. It rotates at 5 MiB with two
+backups. Internal status polling is omitted, and access lines omit query values
+and never include authentication headers. Approval reasons and exact action
+details remain in Codex and the private SQLite journal. HTTP 200 means a protocol
+response was handled; it can carry a question or denial, not only released tools.
+Restart an already running launcher to enable the new logging behavior.
+
 To switch off, exit the guarded CLI and start a new conversation:
 
 ```powershell
