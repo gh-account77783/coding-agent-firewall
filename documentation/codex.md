@@ -39,9 +39,40 @@ local tool hooks. No owner configuration file is edited. Review and trust the
 generated callbacks in **`/hooks`** before requesting work. The launcher does not
 bypass hook trust; untrusted hooks are skipped, so startup does not prove coverage.
 
-Open a second terminal and activate the project virtual environment there too,
-if that is how you installed the command. Start the backend activity view before
-requesting work:
+## Approve inside the Codex terminal
+
+When the reviewer needs your decision, Codex displays a native **Firewall
+approval** form in the same terminal. Review the exact action and recommendation,
+then choose **Deny** or **Approve once** and submit. Deny is listed first. Cancel
+or Escape withholds the action; there is no session-wide approval option.
+Model BLOCK is a recommendation you can override for this exact action.
+Deterministic DENY remains final and never opens an approval form.
+
+`PreToolUse` calls our local stdio MCP reviewer using the official MCP hook
+handler. The reviewer requests a standard MCP elicitation form only when human
+input is needed. It reuses the existing rules, local model and SQLite journal;
+the installed native CLI executes the original action. No shell-input rewrite,
+browser, subscription gateway or Codex CLI patch is involved.
+
+The adapter uses the official MCP Python SDK **1.30.0** (MIT, copyright Anthropic,
+PBC), pinned in both dependency manifests. It is installed with this package;
+no upstream repository or native Codex source is copied into the active product.
+
+For this invocation, the launcher sets `approvals_reviewer="user"` so native
+automatic review cannot answer the human confirmation on your behalf. This also
+routes other native permission requests to you. Saved configuration, sandbox and
+permission restrictions are unchanged. A native policy that disallows MCP
+elicitation (including noninteractive `never` mode) can reject the form; no
+affirmative response means no firewall approval. Managed restrictions still apply.
+
+**Typing Y/N into Codex chat does not approve a firewall request.** Use the form.
+The former operator-terminal `hooks answer` command is retired to
+[`legacy/codex_operator_approvals/`](../legacy/codex_operator_approvals/README.md).
+
+## Optional backend activity
+
+To watch logs, optionally open another terminal and activate the virtual environment
+there too if necessary. Approvals do not require this terminal:
 
 ```powershell
 coding-agent-firewall codex hooks status --watch
@@ -57,28 +88,20 @@ authentication. It reads the local SQLite journal; there is no gateway listener.
 Add `--state-dir STATE_ROOT` if customized, or `--firewall-session FIREWALL_ID`
 to filter a session. You can also target one exact `--config PATH` instead.
 
-The activity view shows the **Operator config** path and pending approval ID.
-Inspect the exact saved action, then approve or reject it from that terminal:
+The activity view shows the read-only config path and pending approval ID.
+You can inspect the saved action without answering it from another terminal:
 
 ```powershell
 coding-agent-firewall codex hooks pending --config 'PRINTED_HOOK_CONFIG_PATH' --watch
-coding-agent-firewall codex hooks answer --config 'PRINTED_HOOK_CONFIG_PATH' EXACT_APPROVAL_ID Y
-coding-agent-firewall codex hooks answer --config 'PRINTED_HOOK_CONFIG_PATH' EXACT_APPROVAL_ID N
 ```
 
 If the native TUI cleared the startup path, recover it at any time using
 `coding-agent-firewall codex hooks list`. Add `--state-dir STATE_ROOT` if customized.
-Select your exact session from this list; the operator command never guesses which
-conversation to approve.
+Select your exact session from this list when inspecting activity.
 
 Stop the watch with Ctrl+C when you need to enter another command; stopping the
-activity view does not approve/cancel a tool. **Typing Y/N into Codex chat does
-not approve a firewall request.** It returns an explanatory notice and releases
-nothing; use the exact operator answer command above.
-
-Choose one answer after reviewing the saved action and reason. These are operator
-commands; do not ask the coding agent to approve itself. Pending output contains
-private arguments. Keep state outside the coding workspace, as the default does.
+activity view does not approve/cancel a tool. Pending output contains private
+arguments. Keep state outside the coding workspace, as the default does.
 
 Answers bind the native session, turn, tool ID, exact input, workspace and policy
 version. Approval expires after 90 seconds, cannot be reused, is invalidated by a
@@ -98,8 +121,8 @@ experimental threshold is unchanged; explanations and model scores can be wrong.
 - Shared deterministic DENY withholds the action; ALLOW skips inference.
   Otherwise the existing reviewer uses the retained prompt, raw score strictly
   greater than 0.95 and disabled calibration.
-- Model BLOCK, low confidence, unavailable review and unknown effects wait for
-  the local operator. No unsupported `permissionDecision: "ask"` is emitted.
+- Model BLOCK, low confidence, unavailable review and unknown effects open a
+  native MCP confirmation form. No unsupported `permissionDecision: "ask"` is emitted.
 - Approved pre-hooks return empty success without rewriting the tool. Native
   0.166 rejects a bare `permissionDecision: "allow"`; the adapter avoids that shape.
 - Handled parsing, policy and journal errors return explicit technical refusal.

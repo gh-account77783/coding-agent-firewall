@@ -80,8 +80,11 @@ decision cannot enforce it. Keep native permission checks and sandboxing enabled
 
 Hooks inspect supported individual native tools, including nested Code Mode
 calls; they do not provide atomic multi-call approval or complete coverage.
-Human approval uses a separate local operator command, bound to the saved tool
-and policy version. Hosted/specialized paths and later process input may be
+Human approval uses native MCP elicitation in the Codex terminal, bound to the
+saved tool and policy version. Ordinary model calls to the internal reviewer are
+rejected. The launch routes native approvals to the user; managed restrictions
+and native sandbox checks remain in effect. MCP connection/handler failures have
+the same accepted native hook limitations. Hosted/specialized paths and later process input may be
 outside hook coverage. See the Codex guide for exact scope and restrictions.
 
 The stateful runtime stores sensitive plaintext user/task data and exact pending

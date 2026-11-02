@@ -28,7 +28,7 @@ supervisor. Uncertain or BLOCK recommendations ask the user for approval.
 | Codex with existing ChatGPT login | Default [official native hooks](documentation/codex.md), existing CLI/login, ON/OFF; known hook failure behavior documented above |
 | Supervisor backend | Local Ollama native chat, initially `gemma4:e4b`, with measured label log probabilities |
 | Tool-call handling | Shared rules/reviewer; proxy batches release atomically, Codex hooks approve individual native calls |
-| Sessions | Local SQLite journal; proxy chat Y/N or Codex operator approvals; reported result correlation |
+| Sessions | Local SQLite journal; proxy chat Y/N or native Codex confirmation forms; reported result correlation |
 | Default proxy network binding | Loopback only: `127.0.0.1:8080`; Codex hooks need no gateway listener |
 | Bundled supervisor model | None |
 | Published training/evaluation data | None in the initial public preview |
@@ -42,7 +42,9 @@ see [setup, guarded resume and boundaries](documentation/codex.md).
 Use `coding-agent-firewall codex resume` for the saved-session picker. In a second
 terminal, `coding-agent-firewall codex hooks status --watch` shows decisions,
 pending approvals, native model-request outcomes and local reviewer HTTP status.
-Codex firewall approvals use the separate operator command, not Y/N in Codex chat.
+Codex firewall approvals appear as native forms in the same terminal; select
+**Deny** or **Approve once**. Chat Y/N is not an approval. The launch routes native
+approvals to the user rather than native automatic review; saved settings remain unchanged.
 OpenCode 1.19.5 has a bounded
 primary-conversation profile; see [setup and restrictions](documentation/opencode.md).
 Arbitrary harness transports,
