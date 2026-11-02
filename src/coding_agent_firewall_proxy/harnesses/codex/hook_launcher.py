@@ -1,5 +1,6 @@
 """Native Codex hook integration with documented native failure limitations."""
 from pathlib import Path
+import re
 import subprocess
 import sys
 import shlex
@@ -24,7 +25,9 @@ def validate_hook_args(args):
                  arg.split("=", 1)[1] if arg.startswith("--config=") else
                  arg[2:] if arg.startswith("-c") and arg != "-c" else "")
         key = value.split("=", 1)[0].strip().replace('"', '').replace("'", "")
-        if key == "hooks" or key.startswith("hooks.") or key in {"features", "features.hooks", "allow_managed_hooks_only"}:
+        key = re.sub(r"\s*\.\s*", ".", key)
+        if (key == "hooks" or key.startswith("hooks.") or key in {"features", "features.hooks", "allow_managed_hooks_only", "approvals_reviewer", "mcp_servers"}
+                or key == "mcp_servers.coding_agent_firewall" or key.startswith("mcp_servers.coding_agent_firewall.")):
             raise FirewallError("A native hook override conflicts with the firewall configuration.")
 
 
@@ -37,7 +40,7 @@ def launch_hooks(command, args, native_args, env):
     settings = settings_for(args, manifest, env)
     Policy.load(Path(settings["FIREWALL_RULES"]) if settings["FIREWALL_RULES"] else None,
                 Path(settings["FIREWALL_POLICY"]) if settings["FIREWALL_POLICY"] else None)
-    manifest.update(integration="hooks", settings=settings)
+    manifest.update(integration="hooks", approval_transport="mcp_elicitation", settings=settings)
     with run_lock(directory):
         config = {"version": 1, "directory": str(directory), "session": name,
                   "workspace": manifest["workspace"], "rules": settings["FIREWALL_RULES"],
@@ -63,7 +66,9 @@ def launch_hooks(command, args, native_args, env):
         save_manifest(directory, manifest)
         print("Firewall ON: native Codex hooks. Known limitation: callback crashes/timeouts/malformed output can let tools run without review.", file=sys.stderr)
         print("Review and trust these callbacks in Codex /hooks before requesting work. No hook-trust bypass is used.", file=sys.stderr)
-        print(f"Operator config: {path}\nIn a second terminal: coding-agent-firewall codex hooks pending --config \"{path}\" --watch", file=sys.stderr)
+        print("Firewall approvals appear as native forms in this Codex terminal; select Deny or Approve once. Chat Y/N is not an approval.", file=sys.stderr)
+        print("This launch routes native approvals to you (approvals_reviewer=user); saved settings and sandbox permissions are unchanged.", file=sys.stderr)
+        print(f"Read-only activity config: {path}", file=sys.stderr)
         print("Backend activity: coding-agent-firewall codex hooks status --watch (add the same --state-dir if customized).", file=sys.stderr)
         native = None
         try:

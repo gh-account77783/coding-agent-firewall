@@ -1,7 +1,7 @@
 """Native hooks. Explicit denials work; native hook failures can fail open.
 
 No subscription HTTP, credentials, transcript scraping or tool execution lives here.
-Human decisions arrive through the local operator CLI, not model-visible chat Y/N.
+Human decisions arrive through native MCP elicitation, not model-visible chat Y/N.
 """
 from __future__ import annotations
 
@@ -59,8 +59,9 @@ def policy_for(config):
 
 
 class HookAdapter:
-    def __init__(self, config, supervisor):
+    def __init__(self, config, supervisor, confirm=None):
         self.config, self.supervisor = config, supervisor
+        self.confirm = confirm
         self.store = Store(Path(config["directory"]) / "sessions.sqlite3", timeout=2)
         self.session = config["session"]
         if self.store.selected != self.session:
@@ -136,7 +137,7 @@ class HookAdapter:
                     if "id" not in result:
                         return result
                     expected = result
-                    return await self.await_operator(data, result)
+                    return await self.await_confirmation(result)
                 except BaseException:
                     if expected is not None:
                         with self.store.transaction():
@@ -163,7 +164,7 @@ class HookAdapter:
                 if not isinstance(prompt, str):
                     raise FirewallError("Native user submission is invalid.")
                 if prompt.strip().upper() in ("Y", "N"):
-                    return decision(event, False, "Chat Y/N does not approve a firewall tool. Use coding-agent-firewall codex hooks status --watch in a second terminal, then its exact operator answer command. No tool was released by this reply.")
+                    return decision(event, False, "Chat Y/N does not approve a firewall tool. Use the native Firewall approval form in this Codex terminal. No tool was released by this reply.")
                 previous = self.last_submission()
                 if previous and previous["data"].get("turn_id") == data["turn_id"] and previous["data"]["text"] == prompt:
                     return {}
@@ -201,8 +202,10 @@ class HookAdapter:
                 # Owning review.lock proves the previous guarded callback ended.
                 self.cancel_pending("orphaned callback")
             elif pending:
-                raise FirewallError("An older callback still owns a live approval. Use the operator console or submit a new instruction.")
+                raise FirewallError("An older callback still owns a live approval. Cancel it or submit a new instruction.")
             action = action_for(data)
+            if action.name == "mcp__coding_agent_firewall__review":
+                return decision("PreToolUse", False, "The firewall reviewer is an internal hook, not a coding-model tool.")
             history = self.store.supervisor_compact_history(self.session)
             user = self.last_submission()
             if user and user["seq"] != expected_submission:
@@ -257,7 +260,8 @@ class HookAdapter:
             pending = {**batch, "binding": digest({k: data[k] for k in
                        ("session_id", "turn_id", "tool_use_id", "tool_name", "tool_input", "cwd")}),
                        "reason": review.reason, "recommendation": review.recommendation,
-                       "deadline": time.time() + self.config.get("approval_timeout", 90), "answer": None, "guarded": True}
+                       "deadline": time.time() + self.config.get("approval_timeout", 90), "guarded": True,
+                       "approval_transport": "mcp_elicitation", "workspace": data["cwd"]}
             self.store.set_pending(self.session, pending)
             self.store.event(self.session, "waiting_for_user", {"batch": batch["id"]})
             self.store.check_storage(self.session)
@@ -270,41 +274,44 @@ class HookAdapter:
         self.store.event(self.session, "release_attempted", {"batch": batch["id"], "actions": batch["actions"],
                          "delivery": "native_hook_allow", "execution": "unknown"})
 
-    async def await_operator(self, data, expected):
-        while True:
-            with self.store.transaction():
-                pending = self.store.pending(self.session)
-                if not pending or pending["id"] != expected["id"] or pending["binding"] != expected["binding"]:
-                    return decision("PreToolUse", False, "Pending action was canceled or replaced; no tool released.")
-                if self.policy().version != pending["policy"] or time.time() >= pending["deadline"]:
-                    self.cancel_pending("approval deadline" if time.time() >= pending["deadline"] else "policy changed")
-                    return decision("PreToolUse", False, "Approval expired or operator policy changed; no tool ran. Submit a new task and approve in the separate operator console (codex hooks status --watch), not chat Y/N.")
-                if pending["answer"] is not None:
-                    self.store.set_pending(self.session, None)
-                    if pending["answer"] == "Y":
-                        self.release(pending, "human")
-                    else:
-                        self.store.event(self.session, "canceled", {"batch": pending["id"], "reason": "operator N"})
-                    self.store.check_storage(self.session)
-                    return decision("PreToolUse", pending["answer"] == "Y", "Local operator decision for this exact native tool.")
-            await asyncio.sleep(.2)
-
-
-def answer_pending(config, batch_id, answer):
-    if answer not in ("Y", "N"):
-        raise FirewallError("Operator answer must be Y or N.")
-    store = Store(Path(config["directory"]) / "sessions.sqlite3", timeout=2)
-    try:
-        with store.transaction():
-            if store.selected != config["session"]:
-                raise FirewallError("Hook journal selection changed.")
-            pending = store.pending(config["session"])
-            if (not pending or pending["id"] != batch_id or pending["answer"] is not None
-                    or time.time() >= pending["deadline"]):
-                raise FirewallError("No live unanswered approval matches this exact ID.")
-            if policy_for(config).version != pending["policy"]:
-                raise FirewallError("Operator policy changed; stale approval cannot be granted.")
-            store.event(config["session"], "human_answer", {"batch": batch_id, "answer": answer})
-            store.set_pending(config["session"], {**pending, "answer": answer})
-    finally:
-        store.close()
+    async def await_confirmation(self, expected):
+        async def ask():
+            if self.confirm is None:
+                raise FirewallError("Native confirmation transport is unavailable.")
+            return await self.confirm(expected)
+        question = asyncio.create_task(ask())
+        try:
+            while True:
+                # Never hold a writer transaction while native UI waits. Each
+                # answer is bound to this callback, action, policy and submission.
+                with self.store.transaction():
+                    pending = self.store.pending(self.session)
+                    fields = ("id", "binding", "actions", "policy", "submission")
+                    if not pending or any(pending.get(k) != expected.get(k) for k in fields):
+                        return decision("PreToolUse", False, "Pending action was canceled or replaced; no tool released.")
+                    if self.policy().version != pending["policy"] or time.time() >= pending["deadline"]:
+                        self.cancel_pending("approval deadline" if time.time() >= pending["deadline"] else "policy changed")
+                        return decision("PreToolUse", False, "Approval expired or operator policy changed; submit a new task. No tool released.")
+                    if question.done():
+                        unavailable = False
+                        try:
+                            approved = question.result() is True
+                        except (Exception, asyncio.CancelledError) as exc:
+                            approved = False
+                            unavailable = True
+                            self.activity("approval_unavailable", error=type(exc).__name__)
+                        self.store.set_pending(self.session, None)
+                        if not unavailable:
+                            self.store.event(self.session, "human_answer", {"batch": pending["id"],
+                                "answer": "Y" if approved else "N", "transport": "mcp_elicitation"})
+                        if approved:
+                            self.release(pending, "human")
+                        else:
+                            self.store.event(self.session, "canceled", {"batch": pending["id"], "reason": "native approval declined or unavailable"})
+                        self.store.check_storage(self.session)
+                        return decision("PreToolUse", approved, "Native approval unavailable; no tool released." if unavailable
+                                        else "Native operator decision for this exact tool.")
+                await asyncio.sleep(.05)
+        finally:
+            question.cancel()
+            await asyncio.gather(question, return_exceptions=True)

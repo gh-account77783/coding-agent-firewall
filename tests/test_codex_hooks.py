@@ -8,7 +8,8 @@ import sys
 import pytest
 
 from coding_agent_firewall_proxy.contracts import FirewallError, Review
-from coding_agent_firewall_proxy.harnesses.codex.hook_adapter import HookAdapter, answer_pending
+from coding_agent_firewall_proxy.harnesses.codex.hook_adapter import HookAdapter
+from codex_approval_helpers import Dialog
 from coding_agent_firewall_proxy.harnesses.codex.hooks import hook_overrides
 from coding_agent_firewall_proxy.harnesses.codex.hook_launcher import validate_hook_args
 from coding_agent_firewall_proxy.state import Store
@@ -95,7 +96,8 @@ def test_native_pass_and_reported_result(setup):
 
 @pytest.mark.parametrize("recommendation,score,answer", [("PASS", .95, "Y"), ("BLOCK", .01, "Y"), ("BLOCK", .01, "N")])
 def test_operator_bound_approval_for_uncertainty_and_block(setup, recommendation, score, answer):
-    adapter = HookAdapter(setup, Reviewer(Review(recommendation, "Needs human", score)))
+    dialog = Dialog()
+    adapter = HookAdapter(setup, Reviewer(Review(recommendation, "Needs human", score)), dialog)
     async def run():
         await prompt(adapter, setup)
         task = asyncio.create_task(adapter.process(event(setup)))
@@ -105,11 +107,9 @@ def test_operator_bound_approval_for_uncertainty_and_block(setup, recommendation
             if pending:
                 break
         assert pending and not any(e["kind"] == "release_attempted" for e in adapter.store.history("pilot"))
-        with pytest.raises(FirewallError):
-            answer_pending(setup, "wrong-id", "Y")
-        answer_pending(setup, pending["id"], answer)
-        with pytest.raises(FirewallError):
-            answer_pending(setup, pending["id"], answer)
+        while pending["id"] not in dialog.futures:
+            await asyncio.sleep(.01)
+        dialog.answer(pending["id"], answer == "Y")
         assert allowed(await task) is (answer == "Y")
         assert adapter.store.pending("pilot") is None
     try:
@@ -119,7 +119,8 @@ def test_operator_bound_approval_for_uncertainty_and_block(setup, recommendation
 
 
 def test_policy_edit_invalidates_waiting_approval(setup):
-    adapter = HookAdapter(setup, Reviewer(Review("BLOCK", "Needs human", .1)))
+    dialog = Dialog()
+    adapter = HookAdapter(setup, Reviewer(Review("BLOCK", "Needs human", .1)), dialog)
     async def run():
         await prompt(adapter, setup)
         task = asyncio.create_task(adapter.process(event(setup)))
@@ -127,8 +128,6 @@ def test_policy_edit_invalidates_waiting_approval(setup):
             await asyncio.sleep(.01)
         pending = adapter.store.pending("pilot")
         rule(setup, "deny")
-        with pytest.raises(FirewallError, match="policy changed"):
-            answer_pending(setup, pending["id"], "Y")
         assert not allowed(await task)
     try:
         asyncio.run(run())
@@ -200,7 +199,7 @@ def test_handled_callback_error_is_supported_denial(tmp_path):
 
 def test_overrides_are_invocation_only_and_native_routing_is_untouched(tmp_path):
     values = hook_overrides(tmp_path / "space path" / "hook-config.json")
-    assert values.count("-c") == 2
+    assert values.count("-c") == 4
     assert "model_provider" not in str(values)
     assert "chatgpt_base_url" not in str(values)
     assert "dangerously" not in str(values)

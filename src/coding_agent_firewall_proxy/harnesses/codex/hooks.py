@@ -1,4 +1,4 @@
-"""Native hook callback and local operator commands; native failures can fail open."""
+"""Native lifecycle callbacks and read-only activity; hook failures can fail open."""
 from __future__ import annotations
 
 import argparse
@@ -14,7 +14,7 @@ import time
 
 import httpx
 
-from .hook_adapter import EVENTS, HookAdapter, answer_pending, decision
+from .hook_adapter import EVENTS, HookAdapter, decision
 from ...contracts import FirewallError, MAX_BODY, dumps, loads
 from ...rules import read_small
 from ...state import Store
@@ -46,6 +46,12 @@ def toml(value):
 def hook_overrides(config_path):
     hooks = {}
     for event in EVENTS:
+        if event == "PreToolUse":
+            hooks[event] = [{"hooks": [{"type": "mcp_tool", "server": "coding_agent_firewall", "tool": "review",
+                "input": {"event": {"hook_event_name": event, **{key: "${" + key + "}" for key in
+                    ("session_id", "turn_id", "cwd", "tool_name", "tool_use_id", "tool_input")}}},
+                "timeout": 240, "statusMessage": "Firewall: reviewing; answer the native approval form if asked"}]}]
+            continue
         parts = [sys.executable, "-m", "coding_agent_firewall_proxy.harnesses.codex.hooks",
                  "callback", "--config", str(Path(config_path).resolve()), "--event", event]
         if os.name == "nt":
@@ -59,20 +65,26 @@ def hook_overrides(config_path):
         else:
             command = shlex.join(parts)
         groups = [{"hooks": [{"type": "command", "command": command, "timeout": 3 if event == "Interrupt" else 240,
-                              "statusMessage": "Firewall: review; approve in the separate operator terminal"}]}]
+                              "statusMessage": "Firewall: recording native lifecycle"}]}]
         hooks[event] = groups
     # Use the complete source shape exercised by the native pilot.
-    values = ["features.hooks=true", "hooks=" + toml(hooks)]
+    server = {"command": sys.executable, "args": ["-m", "coding_agent_firewall_proxy.harnesses.codex.mcp_approval",
+        "--config", str(Path(config_path).resolve())], "required": True, "startup_timeout_sec": 20,
+        "tool_timeout_sec": 240}
+    # Only invocation overrides: native settings files/login/sandbox are not
+    # edited. Human routing is required: auto_review must not answer our form.
+    values = ["features.hooks=true", "hooks=" + toml(hooks),
+              "mcp_servers.coding_agent_firewall=" + toml(server), 'approvals_reviewer="user"']
     return [part for value in values for part in ("-c", value)]
 
 
-async def callback(config, expected_event, data):
+async def callback(config, expected_event, data, *, confirm=None):
     if not isinstance(data, dict) or data.get("hook_event_name") != expected_event:
         raise FirewallError("Native hook event differs from the configured callback.")
     async with httpx.AsyncClient() as client:
         reviewer = OllamaSupervisor(client, config["supervisor_url"], config["supervisor_model"],
                                     config.get("review_timeout", 120))
-        adapter = HookAdapter(config, reviewer)
+        adapter = HookAdapter(config, reviewer, confirm)
         async def response_seen(response):
             route = next((path for path in ("/api/version", "/api/tags", "/api/show", "/api/chat")
                           if response.request.url.path.endswith(path)), "other")
@@ -121,7 +133,7 @@ def status_snapshot(config, *, event_limit=100):
     state = Store.inspect_session(Path(config["directory"]) / "sessions.sqlite3", config["session"], event_limit=event_limit)
     saved = state["pending"]
     approval = None if not saved else {"id": saved["id"], "recommendation": saved.get("recommendation"),
-        "status": "expired" if time.time() >= saved["deadline"] else "answered" if saved.get("answer") else "awaiting_operator",
+        "status": "expired" if time.time() >= saved["deadline"] else "awaiting_native_confirmation",
         "tools": [action["name"] for action in saved.get("actions", [])]}
     snapshot = {"session": config["session"], "native_session": (state["binding"] or {}).get("native_session"),
                 "approval": approval, "config": str(Path(config["directory"]) / "hook-config.json")}
@@ -176,7 +188,7 @@ def status_command(args):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="coding-agent-firewall codex hooks",
-        description="Native hook operator console; hook infrastructure failures can fail open.")
+        description="Native hook activity; approvals appear in the Codex terminal. Hook infrastructure failures can fail open.")
     commands = parser.add_subparsers(dest="command", required=True)
     listing = commands.add_parser("list", help="find hook session/config paths after the native TUI clears startup output")
     listing.add_argument("--state-dir", help="same operator state root used by the launcher")
@@ -188,13 +200,9 @@ def main(argv=None):
     cb = commands.add_parser("callback", help="internal synchronous native hook handler")
     cb.add_argument("--config", required=True)
     cb.add_argument("--event", required=True, choices=EVENTS)
-    view = commands.add_parser("pending", help="display the exact live tool awaiting a local operator decision")
+    view = commands.add_parser("pending", help="read-only view of the exact tool awaiting native confirmation")
     view.add_argument("--config", required=True)
     view.add_argument("--watch", action="store_true", help="watch until interrupted; private tool arguments are displayed")
-    answer = commands.add_parser("answer", help="approve/reject one exact pending native tool")
-    answer.add_argument("--config", required=True)
-    answer.add_argument("batch_id")
-    answer.add_argument("answer", choices=("Y", "N"))
     args = parser.parse_args(argv)
     if args.command == "callback":
         return run_callback(args)
@@ -211,10 +219,6 @@ def main(argv=None):
                 print(dumps({key: value for key, value in row.items() if key != "last_used"}))
             return 0
         config = load_config(args.config)
-        if args.command == "answer":
-            answer_pending(config, args.batch_id, args.answer)
-            print("Operator decision recorded for the exact waiting tool; native permissions still apply.")
-            return 0
         last = None
         while True:
             try:

@@ -9,7 +9,8 @@ import pytest
 
 from coding_agent_firewall_proxy.contracts import Review
 from coding_agent_firewall_proxy.harnesses.codex import hooks
-from coding_agent_firewall_proxy.harnesses.codex.hook_adapter import HookAdapter, answer_pending
+from coding_agent_firewall_proxy.harnesses.codex.hook_adapter import HookAdapter
+from codex_approval_helpers import Dialog
 from coding_agent_firewall_proxy.state import Store
 
 
@@ -109,7 +110,7 @@ def test_user_steering_during_review_withholds_old_action_without_database_lock(
 def test_expired_wait_does_not_spawn_another_approval_on_automatic_retry(config):
     config["approval_timeout"] = .03
     reviewer = Reviewer(.6)
-    adapter = HookAdapter(config, reviewer)
+    adapter = HookAdapter(config, reviewer, Dialog())
     async def run():
         await prompt(adapter, config)
         assert (await adapter.process(event(config)))["hookSpecificOutput"]["permissionDecision"] == "deny"
@@ -127,16 +128,19 @@ def test_expired_wait_does_not_spawn_another_approval_on_automatic_retry(config)
 
 
 def test_chat_y_is_explained_without_approving_or_replacing_pending_tool(config):
-    adapter = HookAdapter(config, Reviewer(.6))
+    dialog = Dialog()
+    adapter = HookAdapter(config, Reviewer(.6), dialog)
     async def run():
         await prompt(adapter, config)
         task = asyncio.create_task(adapter.process(event(config)))
         saved = await wait_pending(adapter)
         reply = await prompt(adapter, config, "Y", turn_id="new-turn")
-        assert reply["decision"] == "block" and "second terminal" in reply["reason"]
+        assert reply["decision"] == "block" and "native Firewall approval form" in reply["reason"]
         assert adapter.store.pending(adapter.session)["id"] == saved["id"]
         assert not task.done()
-        answer_pending(config, saved["id"], "Y")
+        while saved["id"] not in dialog.futures:
+            await asyncio.sleep(.01)
+        dialog.answer(saved["id"], True)
         assert await task == {}
     try:
         asyncio.run(run())
@@ -146,7 +150,7 @@ def test_chat_y_is_explained_without_approving_or_replacing_pending_tool(config)
 
 @pytest.mark.parametrize("interrupt", [False, True])
 def test_new_instruction_or_interrupt_cancels_live_wait_and_old_action(config, interrupt):
-    adapter = HookAdapter(config, Reviewer(.6))
+    adapter = HookAdapter(config, Reviewer(.6), Dialog())
     async def run():
         await prompt(adapter, config)
         task = asyncio.create_task(adapter.process(event(config)))
@@ -165,7 +169,7 @@ def test_new_instruction_or_interrupt_cancels_live_wait_and_old_action(config, i
 
 
 def test_cancelled_callback_clears_its_exact_waiting_approval(config):
-    adapter = HookAdapter(config, Reviewer(.6))
+    adapter = HookAdapter(config, Reviewer(.6), Dialog())
     async def run():
         await prompt(adapter, config)
         task = asyncio.create_task(adapter.process(event(config)))
@@ -238,7 +242,8 @@ def test_orphaned_guarded_approval_is_cleared_and_requires_new_instruction(confi
 
 
 def test_second_proposal_waits_behind_first_operator_approval(config):
-    first, second = HookAdapter(config, Reviewer(.6)), HookAdapter(config, Reviewer())
+    dialog = Dialog()
+    first, second = HookAdapter(config, Reviewer(.6), dialog), HookAdapter(config, Reviewer())
     async def run():
         await prompt(first, config)
         pending_task = asyncio.create_task(first.process(event(config)))
@@ -247,7 +252,7 @@ def test_second_proposal_waits_behind_first_operator_approval(config):
         await asyncio.sleep(.04)
         assert not queued.done() and first.store.pending(first.session)["id"] == saved["id"]
         assert second.supervisor.calls == 0
-        answer_pending(config, saved["id"], "Y")
+        dialog.answer(saved["id"], True)
         assert await pending_task == {}
         assert await queued == {}
     try:
@@ -269,7 +274,7 @@ def test_native_model_completion_is_metadata_only(config):
 
 
 def test_steering_invalidates_an_old_queued_tool_even_with_same_turn_id(config):
-    first, second = HookAdapter(config, Reviewer(.6)), HookAdapter(config, Reviewer())
+    first, second = HookAdapter(config, Reviewer(.6), Dialog()), HookAdapter(config, Reviewer())
     async def run():
         await prompt(first, config)
         pending_task = asyncio.create_task(first.process(event(config)))

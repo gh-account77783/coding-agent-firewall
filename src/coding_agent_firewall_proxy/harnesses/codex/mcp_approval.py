@@ -1,0 +1,85 @@
+"""Stdio MCP adapter for native Codex hook review and in-terminal confirmation.
+
+Uses the MIT-licensed MCP Python SDK (pinned in project dependencies). The MCP
+server never executes tools; the native harness executes the original action.
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+
+from mcp.server.fastmcp import Context, FastMCP
+
+from .hook_adapter import decision
+from .hooks import callback, load_config
+from ...contracts import FirewallError, MAX_BODY, dumps
+
+# Codex 0.166 rejects additional top-level fields (notably the Pydantic helper's
+# `title`) in the standard MCP form schema. Use the supported subset directly.
+CONFIRMATION_SCHEMA = {"type": "object", "properties": {"decision": {
+    "type": "string", "title": "Release this exact action once?",
+    "enum": ["Deny", "Approve once"]}}, "required": ["decision"]}
+MAX_APPROVAL_TEXT = 64_000
+
+
+async def confirm_action(ctx, saved):
+    # Original wire envelopes stay in the journal; display each canonical action
+    # once, including its entire arguments, rather than duplicating file bodies.
+    actions = [{key: value for key, value in action.items() if key != "original"} for action in saved["actions"]]
+    message = (f"Firewall approval {saved['id']}\n"
+        "Workspace: " + dumps(saved.get("workspace")) + "\n"
+        f"Supervisor recommendation: {saved.get('recommendation') or 'UNAVAILABLE'}\n"
+        "Reason: " + dumps(saved.get("reason", "")) + "\n"
+        "Exact pending action (JSON):\n" + dumps(actions) + "\n"
+        "Approve once releases only this action; native sandbox permissions still apply. "
+        "Deny or cancel withholds it. Chat Y/N does not answer this form.")
+    if len(message) > MAX_APPROVAL_TEXT:
+        raise FirewallError("Exact action exceeds the native approval display limit; no action approved.")
+    result = await ctx.session.elicit_form(message, CONFIRMATION_SCHEMA, related_request_id=ctx.request_id)
+    return result.action == "accept" and result.content == {"decision": "Approve once"}
+
+
+async def review_event(config, event, ctx):
+    """Only native hook-origin calls may affect the journal.
+
+    Native 0.166 supplies threadId metadata to hooks. Ordinary model tool calls
+    additionally carry callId/itemId; arguments cannot impersonate this metadata.
+    This relies on the supported native harness, not arbitrary MCP clients.
+    """
+    try:
+        meta = ctx.request_context.meta
+        metadata = meta.model_dump() if meta else {}
+        if (not isinstance(event, dict) or event.get("hook_event_name") != "PreToolUse"
+                or metadata.get("threadId") != event.get("session_id")
+                or any(metadata.get(k) is not None for k in ("callId", "itemId"))):
+            raise FirewallError("The firewall MCP reviewer is reserved for native hook events.")
+        if len(dumps(event).encode()) > MAX_BODY:
+            raise FirewallError("Native hook input exceeded the body limit.")
+        return await callback(config, "PreToolUse", event, confirm=lambda saved: confirm_action(ctx, saved))
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        reason = str(exc) if isinstance(exc, FirewallError) else type(exc).__name__
+        return decision("PreToolUse", False, "Firewall technical refusal: " + reason)
+
+
+def create_server(config):
+    server = FastMCP("Coding Agent Firewall", log_level="WARNING")
+
+    @server.tool(description="Internal native hook reviewer. Do not call this tool from the coding model.")
+    async def review(event: dict, ctx: Context) -> str:
+        return dumps(await review_event(config, event, ctx))
+
+    return server
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Internal stdio MCP hook reviewer")
+    parser.add_argument("--config", required=True)
+    args = parser.parse_args(argv)
+    create_server(load_config(args.config)).run(transport="stdio")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

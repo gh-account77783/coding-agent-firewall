@@ -1,0 +1,206 @@
+"""Native approval transport, exact-action binding and real stdio SDK checks."""
+import asyncio
+import json
+from pathlib import Path
+import sys
+from types import SimpleNamespace
+
+import pytest
+from mcp import ClientSession, StdioServerParameters, types
+from mcp.client.stdio import stdio_client
+
+from coding_agent_firewall_proxy.contracts import FirewallError, Review
+from coding_agent_firewall_proxy.harnesses.codex.hook_adapter import HookAdapter
+from coding_agent_firewall_proxy.harnesses.codex.hook_launcher import validate_hook_args
+from coding_agent_firewall_proxy.harnesses.codex.hooks import callback, hook_overrides, main
+from coding_agent_firewall_proxy.harnesses.codex import mcp_approval
+from coding_agent_firewall_proxy.state import Store
+from codex_approval_helpers import Dialog
+from test_codex_hooks import Reviewer, event, prompt, rule, setup
+
+
+@pytest.mark.parametrize("action,content,approved", [
+    ("accept", {"decision": "Approve once"}, True),
+    ("accept", {"decision": "Deny"}, False),
+    ("decline", None, False), ("cancel", None, False),
+    ("accept", None, False), ("accept", {"decision": True}, False),
+    ("accept", {"decision": "Approve once", "other": "extra"}, False),
+])
+def test_native_form_accepts_only_exact_affirmative_response(action, content, approved):
+    captured = {}
+    async def elicit(message, schema, **kwargs):
+        captured.update(message=message, schema=schema, **kwargs)
+        return types.ElicitResult(action=action, content=content)
+    ctx = SimpleNamespace(session=SimpleNamespace(elicit_form=elicit), request_id=42)
+    saved = {"id": "exact-batch", "actions": [{"command": "echo exact\u001b[31m"}],
+             "recommendation": "BLOCK", "reason": "Needs explicit permission"}
+    assert asyncio.run(mcp_approval.confirm_action(ctx, saved)) is approved
+    assert captured["related_request_id"] == 42
+    assert "BLOCK" in captured["message"] and "exact-batch" in captured["message"]
+    assert "\u001b" not in captured["message"] and "\\u001b" in captured["message"]
+    schema = captured["schema"]
+    assert set(schema) == {"type", "properties", "required"}  # Native 0.166 strict schema.
+    assert schema["properties"]["decision"]["enum"] == ["Deny", "Approve once"]
+
+
+def test_no_silent_action_truncation():
+    with pytest.raises(FirewallError, match="display limit"):
+        asyncio.run(mcp_approval.confirm_action(None, {"id": "large", "actions": [{"arguments": "x" * 64_000}]}))
+
+
+def test_exact_arguments_are_displayed_once_with_workspace():
+    captured = []
+    async def elicit(message, schema, **kwargs):
+        captured.append(message)
+        return types.ElicitResult(action="cancel")
+    ctx = SimpleNamespace(session=SimpleNamespace(elicit_form=elicit), request_id=1)
+    saved = {"id": "batch", "workspace": "fixture-workspace", "actions": [{"name": "Write",
+        "arguments": {"content": "EXACT_CONTENT_CANARY"}, "original": {"content": "EXACT_CONTENT_CANARY"}}]}
+    assert not asyncio.run(mcp_approval.confirm_action(ctx, saved))
+    assert captured[0].count("EXACT_CONTENT_CANARY") == 1
+    assert "fixture-workspace" in captured[0]
+
+
+@pytest.mark.parametrize("meta", [{}, {"threadId": "wrong"},
+    {"threadId": "native-one", "callId": "model-call"},
+    {"threadId": "native-one", "itemId": "model-item"}])
+def test_ordinary_model_call_cannot_impersonate_hook_or_mutate_journal(setup, meta):
+    ctx = SimpleNamespace(request_context=SimpleNamespace(meta=types.RequestParams.Meta(**meta)))
+    output = asyncio.run(mcp_approval.review_event(setup, event(setup), ctx))
+    assert output["hookSpecificOutput"]["permissionDecision"] == "deny"
+    store = Store(Path(setup["directory"]) / "sessions.sqlite3")
+    try:
+        assert not store.history(setup["session"])
+    finally:
+        store.close()
+
+
+@pytest.mark.parametrize("result", [True, False])
+def test_native_form_is_one_shot_and_never_releases_same_call_twice(setup, result):
+    dialog = Dialog()
+    adapter = HookAdapter(setup, Reviewer(Review("BLOCK", "Needs human", .01)), dialog)
+    async def run():
+        await prompt(adapter, setup)
+        task = asyncio.create_task(adapter.process(event(setup)))
+        while not dialog.futures:
+            await asyncio.sleep(.005)
+        batch = next(iter(dialog.futures))
+        dialog.answer(batch, result)
+        assert (await task == {}) is result
+        assert adapter.store.pending(adapter.session) is None
+        if result:
+            with pytest.raises(FirewallError, match="replay"):
+                await adapter.process(event(setup))
+        releases = [row for row in adapter.store.history(adapter.session) if row["kind"] == "release_attempted"]
+        assert len(releases) == int(result)
+    try:
+        asyncio.run(run())
+    finally:
+        adapter.close()
+
+
+@pytest.mark.parametrize("change", ["policy", "submission", "replace", "expire"])
+def test_stale_accept_cannot_release_action(setup, change):
+    dialog = Dialog()
+    adapter = HookAdapter(setup, Reviewer(Review("BLOCK", "Needs human", .01)), dialog)
+    async def run():
+        await prompt(adapter, setup)
+        task = asyncio.create_task(adapter.process(event(setup)))
+        while not dialog.futures:
+            await asyncio.sleep(.005)
+        batch = next(iter(dialog.futures))
+        if change == "policy":
+            rule(setup, "deny")
+        elif change == "submission":
+            await adapter.process(event(setup, "UserPromptSubmit", prompt="Cancel that task"))
+        else:
+            with adapter.store.transaction():
+                saved = adapter.store.pending(adapter.session)
+                if change == "replace":
+                    saved["actions"][0]["arguments"] = {"command": "a different command"}
+                else:
+                    saved["deadline"] = 0
+                adapter.store.set_pending(adapter.session, saved)
+        dialog.answer(batch, True)
+        assert (await task)["hookSpecificOutput"]["permissionDecision"] == "deny"
+        assert not any(row["kind"] == "release_attempted" for row in adapter.store.history(adapter.session))
+    try:
+        asyncio.run(run())
+    finally:
+        adapter.close()
+
+
+def test_unavailable_or_failed_ui_is_explicit_deny(setup):
+    async def failed(saved):
+        raise RuntimeError("disconnected")
+    adapter = HookAdapter(setup, Reviewer(Review("BLOCK", "Needs human", .01)), failed)
+    async def run():
+        await prompt(adapter, setup)
+        assert (await adapter.process(event(setup)))["hookSpecificOutput"]["permissionDecision"] == "deny"
+        assert adapter.store.pending(adapter.session) is None
+        assert not any(e["kind"] == "human_answer" for e in adapter.store.history(adapter.session))
+    try:
+        asyncio.run(run())
+    finally:
+        adapter.close()
+
+
+def test_internal_reviewer_tool_cannot_be_used_by_model_even_under_allow(setup):
+    Path(setup["rules"]).write_text(json.dumps({"version": 1,
+        "allow": [{"tool": "mcp__coding_agent_firewall__review", "kind": "function"}], "deny": [], "ask": []}))
+    adapter = HookAdapter(setup, Reviewer())
+    async def run():
+        await prompt(adapter, setup)
+        reply = await adapter.process(event(setup, tool_name="mcp__coding_agent_firewall__review"))
+        assert reply["hookSpecificOutput"]["permissionDecision"] == "deny"
+        assert adapter.supervisor.calls == 0
+    try:
+        asyncio.run(run())
+    finally:
+        adapter.close()
+
+
+def test_mcp_hook_preserves_argument_types_and_forces_human_routing(tmp_path):
+    overrides = hook_overrides(tmp_path / "config.json")
+    assert 'approvals_reviewer="user"' in overrides
+    assert '"type"="mcp_tool"' in str(overrides)
+    assert '"tool_input"="${tool_input}"' in str(overrides)
+    assert '"required"=true' in str(overrides)
+    for values in (["-c", 'approvals_reviewer="auto_review"'],
+                   ["-c", "mcp_servers.coding_agent_firewall.enabled=false"],
+                   ["-c", "mcp_servers . coding_agent_firewall . enabled=false"],
+                   ["-c", "mcp_servers={}"]):
+        with pytest.raises(FirewallError):
+            validate_hook_args(values)
+    with pytest.raises(SystemExit):
+        main(["answer", "--config", "unused", "old-batch", "Y"])
+
+
+@pytest.mark.parametrize("response,release", [("Approve once", True), ("Deny", False), ("cancel", False)])
+def test_real_stdio_mcp_roundtrip_uses_shared_journal_and_elicitation(setup, tmp_path, response, release):
+    # Unknown effects exercise real transport without a model/network dependency.
+    config_path = tmp_path / "hook-config.json"
+    config_path.write_text(json.dumps(setup))
+    asyncio.run(callback(setup, "UserPromptSubmit", event(setup, "UserPromptSubmit", prompt="Run the fixture tool")))
+    observed = []
+    async def answer(context, params):
+        observed.append(params)
+        return types.ElicitResult(action="cancel" if response == "cancel" else "accept",
+                                  content=None if response == "cancel" else {"decision": response})
+    async def run():
+        async with stdio_client(StdioServerParameters(command=sys.executable, args=[
+            "-m", "coding_agent_firewall_proxy.harnesses.codex.mcp_approval", "--config", str(config_path)])) as streams:
+            async with ClientSession(*streams, elicitation_callback=answer) as client:
+                await client.initialize()
+                result = await client.call_tool("review", {"event": event(setup, tool_name="mcp__fixture__unknown")},
+                    meta={"threadId": "native-one"})
+                output = json.loads(result.content[0].text)
+                assert (output == {}) is release
+                assert len(observed) == 1 and "Exact pending action" in observed[0].message
+    asyncio.run(run())
+    store = Store(tmp_path / "sessions.sqlite3")
+    try:
+        assert store.pending(setup["session"]) is None
+        assert sum(e["kind"] == "release_attempted" for e in store.history(setup["session"])) == int(release)
+    finally:
+        store.close()
