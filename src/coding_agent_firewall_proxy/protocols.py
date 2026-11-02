@@ -196,17 +196,56 @@ def events(raw: bytes) -> list[dict]:
     return result
 
 
+def responses_stream_document(chunks: list[dict]) -> dict:
+    """Recover completed items when native Codex's lite terminal omits output.
+
+    Only finalized item records are replayed, never untrusted argument deltas.
+    Reject conflicting full/lite records rather than guessing the protected call.
+    """
+    terminal = [e for e in chunks if e.get("type") in ("response.completed", "response.failed", "response.incomplete")]
+    if len(terminal) != 1 or chunks[-1] is not terminal[0] or terminal[0]["type"] != "response.completed":
+        raise FirewallError("Responses stream did not finish successfully.")
+    document = terminal[0].get("response")
+    if not isinstance(document, dict) or not isinstance(document.get("output"), list):
+        raise FirewallError("Invalid completed Responses record.")
+    added, completed = {}, {}
+    for event in chunks:
+        kind = event.get("type")
+        if kind not in ("response.output_item.added", "response.output_item.done"):
+            continue
+        index, item = event.get("output_index"), event.get("item")
+        if type(index) is not int or index < 0 or not isinstance(item, dict):
+            raise FirewallError("Invalid Responses output-item record.")
+        target = added if kind.endswith(".added") else completed
+        if index in target:
+            raise FirewallError("Duplicate Responses output-item record.")
+        target[index] = item
+    if any(index not in completed for index in added):
+        raise FirewallError("Responses stream left an output item unfinished.")
+    if completed:
+        if set(completed) != set(range(len(completed))):
+            raise FirewallError("Responses output-item indices are not contiguous.")
+        for index, item in added.items():
+            final = completed[index]
+            if item.get("id") != final.get("id") or item.get("type") != final.get("type"):
+                raise FirewallError("Responses output-item identity changed.")
+        output = [completed[index] for index in range(len(completed))]
+        ids = [item.get("id") for item in output]
+        if any(not isinstance(identity, str) or not identity for identity in ids) or len(set(ids)) != len(ids):
+            raise FirewallError("Responses output items require unique IDs.")
+        if document["output"] and document["output"] != output:
+            raise FirewallError("Completed Responses output disagrees with finalized stream items.")
+        document = {**document, "output": output}
+    return document
+
+
 def extract(provider: str, raw: bytes, stream: bool) -> tuple[list[Action], dict | None]:
     from . import middleware as old
     actions = []
     document = None
     if provider == "responses":
         if stream:
-            chunks = events(raw)
-            terminal = [e for e in chunks if e.get("type") in ("response.completed", "response.failed", "response.incomplete")]
-            if len(terminal) != 1 or chunks[-1] is not terminal[0] or terminal[0]["type"] != "response.completed":
-                raise FirewallError("Responses stream did not finish successfully.")
-            document = terminal[0].get("response")
+            document = responses_stream_document(events(raw))
         else:
             document = loads(raw)
         if (not isinstance(document, dict) or document.get("status") != "completed"
