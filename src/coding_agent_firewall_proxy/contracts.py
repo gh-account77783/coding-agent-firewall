@@ -27,6 +27,10 @@ class ContextFull(FirewallError):
     pass
 
 
+class LockBusy(FirewallError):
+    """An owned process/session lock is held; no authorization was granted."""
+
+
 def dumps(value: Any) -> str:
     return json.dumps(value, ensure_ascii=True, sort_keys=True, separators=(",", ":"), allow_nan=False)
 

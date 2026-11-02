@@ -39,8 +39,26 @@ local tool hooks. No owner configuration file is edited. Review and trust the
 generated callbacks in **`/hooks`** before requesting work. The launcher does not
 bypass hook trust; untrusted hooks are skipped, so startup does not prove coverage.
 
-The launcher prints an **Operator config** path. Human approval happens in a
-second terminal, rather than through model-visible chat Y/N:
+Open a second terminal and activate the project virtual environment there too,
+if that is how you installed the command. Start the backend activity view before
+requesting work:
+
+```powershell
+coding-agent-firewall codex hooks status --watch
+```
+
+It shows hook activity, rule/reviewer decisions, pending IDs, native coding-model
+request outcomes (`completed`, `failed`, `cancelled`) and local supervisor HTTP
+status codes, including `200`. **These HTTP codes belong to the local reviewer;
+Codex's upstream HTTPS traffic is not intercepted.** A `200` does not mean the
+action was approved. The view omits prompts, tool contents, response bodies and
+authentication. It reads the local SQLite journal; there is no gateway listener.
+
+Add `--state-dir STATE_ROOT` if customized, or `--firewall-session FIREWALL_ID`
+to filter a session. You can also target one exact `--config PATH` instead.
+
+The activity view shows the **Operator config** path and pending approval ID.
+Inspect the exact saved action, then approve or reject it from that terminal:
 
 ```powershell
 coding-agent-firewall codex hooks pending --config 'PRINTED_HOOK_CONFIG_PATH' --watch
@@ -53,13 +71,24 @@ If the native TUI cleared the startup path, recover it at any time using
 Select your exact session from this list; the operator command never guesses which
 conversation to approve.
 
+Stop the watch with Ctrl+C when you need to enter another command; stopping the
+activity view does not approve/cancel a tool. **Typing Y/N into Codex chat does
+not approve a firewall request.** It returns an explanatory notice and releases
+nothing; use the exact operator answer command above.
+
 Choose one answer after reviewing the saved action and reason. These are operator
 commands; do not ask the coding agent to approve itself. Pending output contains
 private arguments. Keep state outside the coding workspace, as the default does.
 
 Answers bind the native session, turn, tool ID, exact input, workspace and policy
 version. Approval expires after 90 seconds, cannot be reused, is invalidated by a
-policy edit and is canceled on launcher exit. Native permissions still apply.
+policy edit and is canceled on a new instruction, native interrupt or launcher
+exit. An expired/canceled callback cannot leave a live approval blocking the next
+task. After expiry, automatic REVIEW retries are withheld until a new instruction;
+they do not repeatedly create fresh questions. Native permissions still apply.
+
+A PASS recommendation at or below 0.95 still needs operator approval. The
+experimental threshold is unchanged; explanations and model scores can be wrong.
 
 ## Decisions and lifecycle
 
@@ -81,10 +110,15 @@ policy edit and is canceled on launcher exit. Native permissions still apply.
   sandbox or network escalation.
 - `PostToolUse` records an output hash and basic reported-result metadata. It
   cannot undo effects; hook approval is attempted release, not verified success.
+- `Interrupt` cancels a pending wait, and `PostModelRequest` records native
+  coding-model completion metadata. Neither introduces HTTP interception.
 
 Approval covers **one native tool**, not an atomic response batch. Earlier effects
-can finish before a later call is denied. Parallel calls and delegated agents are
-outside the initial supported scope; observed delegation tools are explicitly withheld.
+can finish before a later call is denied. Overlapping tool proposals queue for
+serialized review/approval with a bounded wait; they do not share approvals.
+New user submissions within the same native turn are recorded in order and
+invalidate an older in-flight review. Delegation remains outside the initial
+supported scope; observed delegation tools are explicitly withheld.
 `write_stdin` does not receive a fresh pre-hook for later process input. Hosted
 tools and specialized paths can bypass coverage. Other trusted hooks may rewrite
 inputs or deny a tool after our review. This is a scoped guardrail, not a complete

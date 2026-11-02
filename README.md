@@ -39,6 +39,10 @@ Claude Code and broader Codex CLI/platform versions is still pending. For Codex'
 launcher, run `coding-agent-firewall codex --check`, then
 `coding-agent-firewall codex --firewall on`. It preserves the installed CLI/login;
 see [setup, guarded resume and boundaries](documentation/codex.md).
+Use `coding-agent-firewall codex resume` for the saved-session picker. In a second
+terminal, `coding-agent-firewall codex hooks status --watch` shows decisions,
+pending approvals, native model-request outcomes and local reviewer HTTP status.
+Codex firewall approvals use the separate operator command, not Y/N in Codex chat.
 OpenCode 1.19.5 has a bounded
 primary-conversation profile; see [setup and restrictions](documentation/opencode.md).
 Arbitrary harness transports,

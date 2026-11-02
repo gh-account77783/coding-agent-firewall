@@ -58,8 +58,8 @@ def hook_overrides(config_path):
             command = "& " + " ".join("'" + part.replace("'", "''") + "'" for part in parts)
         else:
             command = shlex.join(parts)
-        groups = [{"hooks": [{"type": "command", "command": command, "timeout": 240,
-                              "statusMessage": "Firewall: review / local operator approval"}]}]
+        groups = [{"hooks": [{"type": "command", "command": command, "timeout": 3 if event == "Interrupt" else 240,
+                              "statusMessage": "Firewall: review; approve in the separate operator terminal"}]}]
         hooks[event] = groups
     # Use the complete source shape exercised by the native pilot.
     values = ["features.hooks=true", "hooks=" + toml(hooks)]
@@ -73,8 +73,24 @@ async def callback(config, expected_event, data):
         reviewer = OllamaSupervisor(client, config["supervisor_url"], config["supervisor_model"],
                                     config.get("review_timeout", 120))
         adapter = HookAdapter(config, reviewer)
+        async def response_seen(response):
+            route = next((path for path in ("/api/version", "/api/tags", "/api/show", "/api/chat")
+                          if response.request.url.path.endswith(path)), "other")
+            adapter.activity("supervisor_http", method=response.request.method, path=route,
+                             status_code=response.status_code)
+        client.event_hooks["response"] = [response_seen]
         try:
-            return await adapter.process(data)
+            metadata = {key: data[key] for key in ("turn_id", "tool_name", "tool_use_id") if key in data}
+            adapter.activity("started", event=expected_event, **metadata)
+            result = await asyncio.wait_for(adapter.process(data), 2 if expected_event in ("Interrupt", "PostModelRequest") else 220)
+            denied = (result.get("decision") == "block" or
+                      result.get("hookSpecificOutput", {}).get("permissionDecision") == "deny" or
+                      result.get("hookSpecificOutput", {}).get("decision", {}).get("behavior") == "deny")
+            adapter.activity("denied" if denied else "completed", event=expected_event, **metadata)
+            return result
+        except Exception as exc:
+            adapter.activity("technical_refusal", event=expected_event, error=type(exc).__name__)
+            raise
         finally:
             adapter.close()
 
@@ -97,7 +113,65 @@ def run_callback(args):
 
 
 def pending(config):
-    return Store.inspect_pending(Path(config["directory"]) / "sessions.sqlite3", config["session"])
+    saved = Store.inspect_pending(Path(config["directory"]) / "sessions.sqlite3", config["session"])
+    return saved if saved and time.time() < saved["deadline"] else None
+
+
+def status_snapshot(config, *, event_limit=100):
+    state = Store.inspect_session(Path(config["directory"]) / "sessions.sqlite3", config["session"], event_limit=event_limit)
+    saved = state["pending"]
+    approval = None if not saved else {"id": saved["id"], "recommendation": saved.get("recommendation"),
+        "status": "expired" if time.time() >= saved["deadline"] else "answered" if saved.get("answer") else "awaiting_operator",
+        "tools": [action["name"] for action in saved.get("actions", [])]}
+    snapshot = {"session": config["session"], "native_session": (state["binding"] or {}).get("native_session"),
+                "approval": approval, "config": str(Path(config["directory"]) / "hook-config.json")}
+    activity = []
+    for event in state["events"]:
+        data = event["data"]
+        row = {"seq": event["seq"], "created": event["created"], "kind": event["kind"], "session": config["session"]}
+        # Keep prompts, arguments, model output/reasons and authentication out of
+        # the backend view. Inspect exact private proposals with `pending`.
+        fields = ("phase", "event", "tool_name", "tool_use_id", "turn_id", "method", "path", "status", "status_code", "error") if event["kind"] == "hook_activity" else (
+            "batch", "call_id", "recommendation", "pass_score", "source", "answer")
+        row.update({key: data[key] for key in fields if key in data})
+        if event["kind"] == "proposed":
+            row.update(batch=data["id"], tools=[a["name"] for a in data["actions"]])
+        activity.append(row)
+    return snapshot, activity
+
+
+def status_command(args):
+    from .launcher import default_state_dir
+    from .sessions import list_sessions
+    seen, summaries = {}, {}
+    print("Hook activity, native model-request outcomes and local supervisor HTTP status. Coding-model HTTPS is not intercepted.")
+    while True:
+        if args.config:
+            targets = [load_config(args.config)]
+        else:
+            root = Path(args.state_dir).expanduser().resolve() if args.state_dir else default_state_dir()
+            targets = [{"directory": str(Path(row["config"]).parent), "session": row["session"]}
+                       for row in list_sessions(root, resumable_only=False)
+                       if not args.firewall_session or row["session"] == args.firewall_session]
+        if not targets and not args.watch:
+            raise FirewallError("No native hook sessions found; use the same --state-dir as the launcher.")
+        for config in targets:
+            try:
+                summary, rows = status_snapshot(config)
+            except (FirewallError, OSError, sqlite3.Error):
+                continue  # An initializing/writing session can be polled again.
+            key = config["session"]
+            for row in rows:
+                if row["seq"] > seen.get(key, 0):
+                    print(dumps(row), flush=True)
+            if rows:
+                seen[key] = rows[-1]["seq"]
+            if summaries.get(key) != summary:
+                print(dumps(summary), flush=True)
+                summaries[key] = summary
+        if not args.watch:
+            return 0
+        time.sleep(.5)
 
 
 def main(argv=None):
@@ -106,6 +180,11 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="command", required=True)
     listing = commands.add_parser("list", help="find hook session/config paths after the native TUI clears startup output")
     listing.add_argument("--state-dir", help="same operator state root used by the launcher")
+    status = commands.add_parser("status", help="watch hook decisions, approvals and local supervisor HTTP status")
+    status.add_argument("--config", help="one exact operator config, instead of discovering the state root")
+    status.add_argument("--state-dir", help="same state root used by the launcher")
+    status.add_argument("--firewall-session", help="optional exact session filter")
+    status.add_argument("--watch", action="store_true")
     cb = commands.add_parser("callback", help="internal synchronous native hook handler")
     cb.add_argument("--config", required=True)
     cb.add_argument("--event", required=True, choices=EVENTS)
@@ -120,6 +199,10 @@ def main(argv=None):
     if args.command == "callback":
         return run_callback(args)
     try:
+        if args.command == "status":
+            if args.config and (args.state_dir or args.firewall_session):
+                raise FirewallError("Use --config or state-directory/session selection, not both.")
+            return status_command(args)
         if args.command == "list":
             from .launcher import default_state_dir
             from .sessions import list_sessions

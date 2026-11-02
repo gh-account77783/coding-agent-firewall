@@ -64,6 +64,7 @@ def launch_hooks(command, args, native_args, env):
         print("Firewall ON: native Codex hooks. Known limitation: callback crashes/timeouts/malformed output can let tools run without review.", file=sys.stderr)
         print("Review and trust these callbacks in Codex /hooks before requesting work. No hook-trust bypass is used.", file=sys.stderr)
         print(f"Operator config: {path}\nIn a second terminal: coding-agent-firewall codex hooks pending --config \"{path}\" --watch", file=sys.stderr)
+        print("Backend activity: coding-agent-firewall codex hooks status --watch (add the same --state-dir if customized).", file=sys.stderr)
         native = None
         try:
             # No model-provider/base-URL/authentication override. Native login,

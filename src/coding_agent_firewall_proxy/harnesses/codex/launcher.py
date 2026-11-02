@@ -14,7 +14,7 @@ import uuid
 
 import httpx
 
-from ...contracts import FirewallError
+from ...contracts import FirewallError, LockBusy
 
 
 def default_state_dir():
@@ -116,10 +116,10 @@ def workspace_for(args):
 
 
 @contextlib.contextmanager
-def run_lock(directory):
+def run_lock(directory, *, name="launcher.lock"):
     """OS lock releases on crashes; never remove/rebuild the session journal."""
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-    handle = (directory / "launcher.lock").open("a+b")
+    handle = (directory / name).open("a+b")
     handle.seek(0)
     try:
         if os.name == "nt":
@@ -134,7 +134,7 @@ def run_lock(directory):
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError as exc:
         handle.close()
-        raise FirewallError("This firewall conversation is already open in another launcher.") from exc
+        raise LockBusy("This firewall conversation is already open in another launcher.") from exc
     try:
         yield
     finally:

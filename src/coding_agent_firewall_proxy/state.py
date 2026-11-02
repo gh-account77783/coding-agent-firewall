@@ -23,9 +23,9 @@ def state_path() -> Path:
 
 
 class Store:
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, *, timeout: float = 0):
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        self.db = sqlite3.connect(path, timeout=0, isolation_level=None)
+        self.db = sqlite3.connect(path, timeout=timeout, isolation_level=None)
         self.db.row_factory = sqlite3.Row
         if self.db.execute("PRAGMA user_version").fetchone()[0] not in (0, 1):
             self.db.close()
@@ -116,7 +116,7 @@ class Store:
         return Store.inspect_session(path, session)["pending"]
 
     @staticmethod
-    def inspect_session(path: Path, session: str) -> dict:
+    def inspect_session(path: Path, session: str, *, event_limit: int = 0) -> dict:
         """Read native identity and pending state without opening a writer."""
         with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=.1)) as db:
             if db.execute("PRAGMA user_version").fetchone()[0] != 1:
@@ -133,7 +133,13 @@ class Store:
             binding = loads(bindings[0][0]) if bindings else None
             if binding is not None and not isinstance(binding, dict):
                 raise FirewallError("Journal native session binding is malformed.")
-            return {"binding": binding, "pending": loads(row[0]) if row[0] else None}
+            if type(event_limit) is not int or not 0 <= event_limit <= 1000:
+                raise FirewallError("Invalid activity read limit.")
+            events = [{"seq": seq, "created": created, "kind": kind, "data": loads(data)}
+                      for seq, created, kind, data in db.execute(
+                          "SELECT seq,created,kind,data FROM events WHERE session=? ORDER BY seq DESC LIMIT ?",
+                          (session, event_limit))]
+            return {"binding": binding, "pending": loads(row[0]) if row[0] else None, "events": list(reversed(events))}
 
     def set_pending(self, session: str, value: dict | None):
         self.db.execute("UPDATE sessions SET pending=? WHERE id=?", (dumps(value) if value else None, session))
@@ -222,7 +228,7 @@ class Store:
         """
         compact = []
         audit_only = {"user_context_filtered", "auxiliary_reclassified", "harness_binding", "codex_account_binding",
-                      "result_fingerprint_normalized"}
+                      "result_fingerprint_normalized", "hook_activity"}
         fields = {
             "policy": ("version",),
             "user": ("text",),
