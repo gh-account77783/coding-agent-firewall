@@ -26,11 +26,12 @@ def test_native_args_and_no_workspace_dotenv(monkeypatch):
 
 
 def test_off_passes_original_arguments_without_preflight(tmp_path, monkeypatch):
+    from coding_agent_firewall_proxy.harnesses.codex import hook_launcher
     exe = tmp_path / "codex.exe"
     exe.touch()
     monkeypatch.setenv("FIREWALL_TEST_ORIGINAL", "kept")
     with patch.object(launcher.subprocess, "call", return_value=7) as call, \
-         patch.object(launcher, "native_info") as info, patch.object(launcher, "launch_guarded") as guarded:
+         patch.object(launcher, "native_info") as info, patch.object(hook_launcher, "launch_hooks") as guarded:
         result = launcher.main(["--codex-path", str(exe), "--firewall", "off", "--", "-m", "my-model", "hello world"])
         assert result == 7
         assert call.call_args.args[0] == [str(exe), "-m", "my-model", "hello world"]

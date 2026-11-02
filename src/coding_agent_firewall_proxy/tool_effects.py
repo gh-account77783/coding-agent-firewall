@@ -72,14 +72,6 @@ def declarations(provider: str, tools: list) -> dict:
 
 def contract_for(action: Action, declared: dict) -> dict:
     """No leaf-name aliasing, model-generated contracts, or declaration overrides."""
-    from .harnesses.codex.effects import custom_contract
-    native_custom = custom_contract(action)
-    if native_custom is not None:
-        return native_custom
-    from .harnesses.codex.effects import custom_contract
-    native_custom = custom_contract(action)
-    if native_custom is not None:
-        return native_custom
     known = _BY_NAME.get(action.name)
     expected_kind = "custom" if action.kind == "custom" and action.name in ("apply_patch", "functions.apply_patch") else "function"
     if known is None or action.kind != expected_kind:

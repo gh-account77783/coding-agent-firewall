@@ -1,5 +1,5 @@
-"""Codex-specific launcher, subscription transport and native contracts.
+"""Codex-specific native hooks and invocation-only launcher.
 
-Responses parsing and enforcement are shared APIs, not Codex-specific adapters.
-The packaged TOML is a separate API-provider example, never written to user settings.
+Rules, review, effect contracts and SQLite state are shared in the parent package.
+The retired subscription gateway is archived under legacy/, outside this package.
 """

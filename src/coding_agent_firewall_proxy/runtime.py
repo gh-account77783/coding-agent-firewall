@@ -44,7 +44,6 @@ class Firewall:
         self.supervisor = supervisor
         self.lock = asyncio.Lock()
         self.claude_waiting = False
-        self.subscription = None
         # Explicitly configured missing/invalid files fail startup; absent configuration
         # means the packaged empty rules, not permission to ignore a broken file.
         self.policy()
@@ -114,10 +113,6 @@ class Firewall:
                 else:
                     self.validate_responses_request(data)
                 protocols.validate_tools(provider, data)
-                if self.subscription is not None and self.subscription.is_guardian(data, request, self.store):
-                    # Native approval review uses its own child thread. Preserve
-                    # it without merging the review transcript into human history.
-                    return await self.text_only(provider, data, request, label="Codex native approval review")
                 if claude.is_auxiliary(provider, data, request.headers):
                     # Auxiliary inference shares Claude's session header but not
                     # its history. This lane never releases tools or changes state.
@@ -211,8 +206,6 @@ class Firewall:
 
     async def turn(self, provider: str, data: dict, request: Request) -> Response:
         store, session, policy = self.store, self.store.selected, self.policy()
-        if self.subscription is not None:
-            self.subscription.bind(store, session, request)
         selected_header = request.headers.get("x-firewall-session")
         if selected_header is not None and selected_header != session:
             raise FirewallError("Request session is not the CLI-selected session. Select it explicitly first.")
@@ -419,10 +412,6 @@ class Firewall:
 
     async def upstream(self, provider, data, request):
         from . import middleware as old
-        if self.subscription is not None:
-            if provider != "responses":
-                raise FirewallError("Subscription gateway supports guarded Responses only.")
-            return await self.subscription.responses(self.client, data, request, old.UPSTREAM_TIMEOUT_SECONDS)
         if old.MOCK_UPSTREAM:
             if provider == "responses":
                 raise FirewallError("MOCK_UPSTREAM does not implement Responses; use an explicit test transport.")

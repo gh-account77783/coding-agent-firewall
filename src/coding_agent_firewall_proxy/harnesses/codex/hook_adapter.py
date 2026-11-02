@@ -1,4 +1,4 @@
-"""Experimental native hooks. Explicit denials work; native hook failures can fail open.
+"""Native hooks. Explicit denials work; native hook failures can fail open.
 
 No subscription HTTP, credentials, transcript scraping or tool execution lives here.
 Human decisions arrive through the local operator CLI, not model-visible chat Y/N.
@@ -153,7 +153,7 @@ class HookAdapter:
         # inside Code Mode. Child hooks reuse parent IDs, so no invented isolation.
         if action.name in {"spawn_agent", "Agent", "collaboration.spawn_agent"}:
             self.store.event(self.session, "denied", {"batch": batch["id"], "reason": "delegation unsupported"})
-            return decision("PreToolUse", False, "Delegation is outside the native hook pilot scope.")
+            return decision("PreToolUse", False, "Delegation is outside the supported native hook scope.")
         review = None
         if outcome == "REVIEW":
             reviewed = review_batch(batch, "responses", {}, [action])

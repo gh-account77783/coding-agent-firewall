@@ -1,4 +1,4 @@
-"""Invocation-only integration with the installed native Codex CLI."""
+"""Native Codex hook launcher; the subscription gateway is retired."""
 from __future__ import annotations
 
 import argparse
@@ -6,22 +6,15 @@ import contextlib
 import json
 import os
 from pathlib import Path
-import queue
 import re
-import secrets
-import shlex
 import shutil
 import subprocess
 import sys
-import threading
-import time
 import uuid
 
 import httpx
 
-from .transport import KEY_ENV, KEY_HEADER, PREFIX, PROVIDER, UPSTREAM
 from ...contracts import FirewallError
-from ...state import Store
 
 
 def default_state_dir():
@@ -122,21 +115,6 @@ def workspace_for(args):
     return root.resolve()
 
 
-def overrides(base_url):
-    definition = {"name": "Coding Agent Firewall", "base_url": base_url,
-                  "wire_api": "responses", "requires_openai_auth": True,
-                  "supports_websockets": False}
-    values = [f'model_provider="{PROVIDER}"', 'web_search="disabled"']
-    for key, value in definition.items():
-        values.append(f"model_providers.{PROVIDER}.{key}=" + json.dumps(value))
-    values.append(f'model_providers.{PROVIDER}.env_http_headers={{"X-Firewall-Key"="{KEY_ENV}"}}')
-    # Native retry keeps identical requests bound to the same journal; unchanged
-    # firewall client errors should not trigger repeated native model generations.
-    values += [f"model_providers.{PROVIDER}.request_max_retries=0",
-               f"model_providers.{PROVIDER}.stream_max_retries=0"]
-    return [part for value in values for part in ("-c", value)]
-
-
 @contextlib.contextmanager
 def run_lock(directory):
     """OS lock releases on crashes; never remove/rebuild the session journal."""
@@ -183,7 +161,7 @@ def session_directory(root, name, native_args):
         return name, directory, previous
     elif directory.exists() or "resume" in native_args:
         raise FirewallError("Unknown/incomplete firewall conversation. Start a new guarded conversation.")
-    return name, directory, {"workspace": workspace, "native_session": None, "session": name, "provider": PROVIDER}
+    return name, directory, {"workspace": workspace, "native_session": None, "session": name, "integration": "hooks"}
 
 
 def save_manifest(directory, value):
@@ -228,125 +206,15 @@ def settings_for(args, manifest, env):
     return settings
 
 
-def launch_guarded(command, args, native_args, env):
-    name, directory, manifest = session_directory(Path(args.state_dir).expanduser().resolve(), args.firewall_session, native_args)
-    if manifest.get("integration") == "hooks":
-        raise FirewallError("A hook conversation cannot be resumed through the subscription gateway.")
-    settings = settings_for(args, manifest, env)
-    manifest["settings"] = settings
-    with run_lock(directory):
-        # Use one selected session in one dedicated journal per native conversation.
-        store = Store(directory / "sessions.sqlite3")
-        try:
-            if store.selected != name:
-                store.select(name, create=True)
-        finally:
-            store.close()
-        child_env = dict(env)
-        key = secrets.token_urlsafe(48)
-        child_env.update({KEY_ENV: key, "FIREWALL_CODEX_SUBSCRIPTION": "1", "CODING_AGENT_FIREWALL_NO_ENV": "1",
-                          "FIREWALL_STATE_DIR": str(directory), "MOCK_UPSTREAM": "False",
-                          "CORS_ALLOWED_ORIGINS": "", "SUPERVISOR_CALIBRATION": ""})
-        child_env.update(settings)
-        # Empty reviewer settings mean documented defaults, not invalid URLs/tags.
-        for variable in ("SUPERVISOR_URL", "SUPERVISOR_MODEL"):
-            if not child_env.get(variable):
-                child_env.pop(variable, None)
-        # Loopback must stay local even when native/inherited external proxies exist.
-        native_env = dict(env, **{KEY_ENV: key})
-        for variable in ("NO_PROXY", "no_proxy"):
-            native_env[variable] = ",".join(filter(None, [env.get(variable, ""), "127.0.0.1", "localhost", "::1"]))
-            child_env[variable] = native_env[variable]
-        proxy = native = None
-        try:
-            flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
-            proxy = subprocess.Popen([sys.executable, "-m", "coding_agent_firewall_proxy.harnesses.codex.server"],
-                                     env=child_env, stdout=subprocess.PIPE, text=True, creationflags=flags)
-            ready = queue.Queue(maxsize=1)
-            threading.Thread(target=lambda: ready.put(proxy.stdout.readline(4096)), daemon=True).start()
-            try:
-                port = json.loads(ready.get(timeout=30))["port"]
-                if type(port) is not int or not 1 <= port <= 65535:
-                    raise ValueError("port")
-            except (queue.Empty, ValueError, KeyError, TypeError) as exc:
-                raise FirewallError("Owned firewall child did not become ready; Codex was not launched.") from exc
-            base = f"http://127.0.0.1:{port}"
-            with httpx.Client(trust_env=False, timeout=2, headers={KEY_HEADER: key}) as local:
-                status = local.get(base + "/firewall/status")
-                status.raise_for_status()
-                if status.json().get("session") != name:
-                    raise FirewallError("Owned gateway readiness identity did not match.")
-                save_manifest(directory, manifest)
-                print(f"Firewall ON: ready, awaiting route verification; session={name}", file=sys.stderr)
-                print(f"State: {directory}\nUpstream: {UPSTREAM}; HTTP only; native web search disabled for this launch.", file=sys.stderr)
-                print(f"Backend log: {directory / 'backend.log'}", file=sys.stderr)
-                native = subprocess.Popen(command + ["--no-daemon"] + overrides(base + PREFIX) + native_args,
-                                          env=native_env)
-                verified = False
-                interactive = not any(arg in {"exec", "e"} for arg in native_args)
-                last_poll = 0.0
-                while native.poll() is None:
-                    if proxy.poll() is not None:
-                        raise FirewallError("Firewall child stopped. Stopping its Codex client; no direct fallback.")
-                    if time.monotonic() - last_poll > 1:
-                        last_poll = time.monotonic()
-                        status = local.get(base + "/firewall/status")
-                        status.raise_for_status()
-                        info = status.json()
-                        if info.get("native_session"):
-                            manifest["native_session"] = info["native_session"]
-                            save_manifest(directory, manifest)
-                        if info.get("upstream_completed") and not verified:
-                            verified = True
-                            # Writing into a live TUI can corrupt its composer.
-                            # Record status now; print its summary after TUI exit.
-                            if not interactive:
-                                print("Firewall ON: subscription response traversed gateway; tool decisions remain guarded.", file=sys.stderr)
-                    time.sleep(.1)
-                info = local.get(base + "/firewall/status").json()
-                if info.get("native_session"):
-                    manifest["native_session"] = info["native_session"]
-                save_manifest(directory, manifest)
-                if info.get("upstream_completed") and interactive:
-                    print("Firewall ON: subscription response traversed gateway; tool decisions remained guarded.", file=sys.stderr)
-                elif not info.get("upstream_requests"):
-                    print("Firewall: no upstream inference needed in this launch; saved Y/N replies can be handled locally.", file=sys.stderr)
-                elif not info.get("upstream_completed"):
-                    print("Firewall: no successful subscription inference verified in this launch.", file=sys.stderr)
-                if info.get("pending"):
-                    print("Firewall: approval is still pending. Resume the same guarded conversation to answer it.", file=sys.stderr)
-                return native.returncode
-        except KeyboardInterrupt:
-            # The native console receives Ctrl+C too; allow it to persist its own state.
-            if native is not None:
-                try:
-                    native.wait(timeout=3)
-                except subprocess.TimeoutExpired:
-                    pass
-            return 130
-        finally:
-            stop_owned(native)
-            stop_owned(proxy)
-            if proxy is not None and proxy.stdout is not None:
-                proxy.stdout.close()
-            # Native output suggests bare `codex resume`; give the guarded path
-            # after the TUI has restored its console. Settings remain in manifest.
-            if native is not None and manifest.get("native_session"):
-                quote = (lambda value: "'" + value.replace("'", "''") + "'") if os.name == "nt" else shlex.quote
-                cli_path = " --codex-path " + quote(args.codex_path) if args.codex_path else ""
-                print(f"Guarded resume: coding-agent-firewall codex{cli_path} --state-dir {quote(str(directory.parent))} "
-                      f"--firewall-session {name} -- -C {quote(manifest['workspace'])} resume {manifest['native_session']}", file=sys.stderr)
-
-
 def main(argv):
     if argv and argv[0] == "hooks":
         from .hooks import main as hooks_main
         return hooks_main(argv[1:])
     parser = argparse.ArgumentParser(prog="coding-agent-firewall codex",
-                                     description="Launch installed Codex with native ChatGPT login and invocation-only firewall routing.")
+                                     description="Launch installed Codex with native ChatGPT login and official tool hooks.")
     parser.add_argument("--firewall", choices=("on", "off"), default="on")
-    parser.add_argument("--integration", choices=("gateway", "hooks"), default="gateway",
-                        help="gateway (default) or experimental native hooks; native hook failures can fail open")
+    parser.add_argument("--integration", choices=("hooks",), default="hooks",
+                        help="native hooks (default); callback failures can let execution continue")
     parser.add_argument("--codex-path", help="installed Codex executable or official npm shim")
     parser.add_argument("--check", action="store_true", help="read-only native CLI/login and supervisor metadata checks; no inference")
     parser.add_argument("--state-dir", default=str(default_state_dir()), help="operator-owned root for guarded conversations")
@@ -368,10 +236,7 @@ def main(argv):
         info = native_info(command, env)
         print(f"Codex: {command[-1]} ({info['version']}); native login={info['login']}", file=sys.stderr)
         if args.check:
-            if args.integration == "hooks":
-                print("Experimental native hooks: callback crashes/timeouts can fail open; gateway remains default.")
-            else:
-                print("Gateway: " + UPSTREAM + "; native --no-daemon=" + str(info["no_daemon"]))
+            print("Native Codex hooks: callbacks can fail open on crash/timeout/malformed output.")
             # Only metadata; this does not load the model or generate a response.
             import asyncio
             from ...supervisor import OllamaSupervisor
@@ -384,18 +249,16 @@ def main(argv):
             verified = asyncio.run(check_reviewer())
             print("Reviewer: " + ("validated metadata; raw >0.95, calibration OFF" if verified else "unverified/unavailable; unmatched calls require human approval"))
             print("Execution coverage is not verified by --check; native callbacks/traffic require a live check.")
-            supported = args.integration != "hooks" or info["version"] == "codex-cli 0.166.0"
+            supported = info["version"] == "codex-cli 0.166.0"
             return 0 if supported and info["no_daemon"] and info["login"] == "chatgpt" else 1
         if not info["no_daemon"]:
             raise FirewallError("This Codex CLI lacks --no-daemon; invocation-only isolation is unsupported.")
         if info["login"] != "chatgpt":
             raise FirewallError("Sign in to this Codex CLI with ChatGPT first (codex login). No API-key fallback is used.")
-        if args.integration == "hooks":
-            if info["version"] != "codex-cli 0.166.0":
-                raise FirewallError("Native hook pilot is currently validated only against Codex 0.166.0.")
-            from .hook_launcher import launch_hooks
-            return launch_hooks(command, args, native_args, env)
-        return launch_guarded(command, args, native_args, env)
+        if info["version"] != "codex-cli 0.166.0":
+            raise FirewallError("Native hooks are currently validated only against Codex 0.166.0.")
+        from .hook_launcher import launch_hooks
+        return launch_hooks(command, args, native_args, env)
     except KeyboardInterrupt:
         return 130
     except (FirewallError, OSError, ValueError, httpx.HTTPError) as exc:

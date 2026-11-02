@@ -1,4 +1,4 @@
-"""Opt-in native hook pilot. Not promoted while native failures can fail open."""
+"""Native Codex hook integration with documented native failure limitations."""
 from pathlib import Path
 import subprocess
 import sys
@@ -16,15 +16,15 @@ def validate_hook_args(args):
         if arg == "--":
             break
         if arg == "--dangerously-bypass-hook-trust":
-            raise FirewallError("Review pilot hooks in native /hooks; the launcher does not bypass hook trust.")
+            raise FirewallError("Review firewall hooks in native /hooks; the launcher does not bypass hook trust.")
         if (arg == "--disable" and index + 1 < len(args) and args[index + 1] == "hooks") or arg == "--disable=hooks":
-            raise FirewallError("The hook pilot cannot run with hooks disabled.")
+            raise FirewallError("The firewall cannot run with hooks disabled.")
         value = (args[index + 1] if arg in {"-c", "--config"} and index + 1 < len(args) else
                  arg.split("=", 1)[1] if arg.startswith("--config=") else
                  arg[2:] if arg.startswith("-c") and arg != "-c" else "")
         key = value.split("=", 1)[0].strip().replace('"', '').replace("'", "")
         if key == "hooks" or key.startswith("hooks.") or key in {"features", "features.hooks", "allow_managed_hooks_only"}:
-            raise FirewallError("A native hook override conflicts with the pilot configuration.")
+            raise FirewallError("A native hook override conflicts with the firewall configuration.")
 
 
 def launch_hooks(command, args, native_args, env):
@@ -32,7 +32,7 @@ def launch_hooks(command, args, native_args, env):
     validate_hook_args(native_args)
     name, directory, manifest = session_directory(Path(args.state_dir).expanduser().resolve(), args.firewall_session, native_args)
     if manifest.get("native_session") and manifest.get("integration") != "hooks":
-        raise FirewallError("A gateway conversation cannot be resumed as a hook conversation.")
+        raise FirewallError("This conversation belongs to the retired gateway. Start a new native-hook conversation; the old journal is preserved.")
     settings = settings_for(args, manifest, env)
     Policy.load(Path(settings["FIREWALL_RULES"]) if settings["FIREWALL_RULES"] else None,
                 Path(settings["FIREWALL_POLICY"]) if settings["FIREWALL_POLICY"] else None)
@@ -60,7 +60,7 @@ def launch_hooks(command, args, native_args, env):
         finally:
             store.close()
         save_manifest(directory, manifest)
-        print("EXPERIMENTAL HOOK PILOT: native callback crashes/timeouts can fail open. Gateway remains the default.", file=sys.stderr)
+        print("Firewall ON: native Codex hooks. Known limitation: callback crashes/timeouts/malformed output can let tools run without review.", file=sys.stderr)
         print("Review and trust these callbacks in Codex /hooks before requesting work. No hook-trust bypass is used.", file=sys.stderr)
         print(f"Operator config: {path}\nIn a second terminal: coding-agent-firewall codex hooks pending --config \"{path}\" --watch", file=sys.stderr)
         native = None

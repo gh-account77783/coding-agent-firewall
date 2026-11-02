@@ -1,4 +1,4 @@
-"""Explicitly experimental native hook callback and local operator commands."""
+"""Native hook callback and local operator commands; native failures can fail open."""
 from __future__ import annotations
 
 import argparse
@@ -102,7 +102,7 @@ def pending(config):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="coding-agent-firewall codex hooks",
-        description="Experimental native hook operator console; hook infrastructure failures can fail open.")
+        description="Native hook operator console; hook infrastructure failures can fail open.")
     commands = parser.add_subparsers(dest="command", required=True)
     listing = commands.add_parser("list", help="find hook session/config paths after the native TUI clears startup output")
     listing.add_argument("--state-dir", help="same operator state root used by the launcher")

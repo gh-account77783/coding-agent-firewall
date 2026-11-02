@@ -57,8 +57,5 @@ version = {attr = "coding_agent_firewall_proxy.__version__"}
 where = ["src"]
 include = ["coding_agent_firewall_proxy*"]
 
-[tool.setuptools.package-data]
-"coding_agent_firewall_proxy.harnesses.codex" = ["*.toml"]
-
 [tool.pytest.ini_options]
 testpaths = ["tests"]
