@@ -66,23 +66,23 @@ malware.
 
 ## Local state and authorization boundary
 
-The optional Codex subscription launcher receives native bearer credentials only
-on its dedicated loopback gateway and forwards them to the fixed official
-subscription backend. It never reads native auth files. Each run requires a
-separate ephemeral local gateway key; legacy routes are unavailable in this mode.
-The key is process access control, not human authentication or an OS boundary.
-Native guardian reviews use parent/account-bound metadata on a text-only lane;
-general delegated agents do not inherit that exception. These are trusted-harness
-metadata assumptions. Code Mode custom `exec` is reviewed as one arbitrary program;
-rules for nested tool names are not independently enforced. See
-[the Codex boundary](documentation/codex.md#boundary-and-first-pass-status).
+The default [Codex integration](documentation/codex.md) uses official native
+hooks and the installed CLI's existing login, provider and sandbox. It does not
+receive or forward subscription bearer credentials. The earlier HTTP gateway is
+retired outside the installed package.
 
-The opt-in [native Codex hook pilot](documentation/codex-hooks.md) has a different
-failure boundary. Native 0.166.0 executed fixture commands after callback crashes,
-timeouts and malformed responses. Handled adapter failures emit explicit denial,
-but that cannot protect a callback that never returns a supported decision.
-Untrusted hooks may also be skipped. This pilot has not replaced the gateway and
-does not provide atomic multi-call approval or complete tool coverage.
+**Known limitation: hook failures can allow execution without firewall review.**
+Native 0.166.0 executed fixture commands after callback crashes, timeouts and
+malformed responses. Untrusted hooks can also be skipped. This behavior is an
+accepted limitation, not a claim of fail-closed enforcement. Handled adapter
+errors produce explicit refusal, but a callback that cannot return a supported
+decision cannot enforce it. Keep native permission checks and sandboxing enabled.
+
+Hooks inspect supported individual native tools, including nested Code Mode
+calls; they do not provide atomic multi-call approval or complete coverage.
+Human approval uses a separate local operator command, bound to the saved tool
+and policy version. Hosted/specialized paths and later process input may be
+outside hook coverage. See the Codex guide for exact scope and restrictions.
 
 The stateful runtime stores sensitive plaintext user/task data and exact pending
 tool arguments in SQLite. Responses continuation snapshots also contain

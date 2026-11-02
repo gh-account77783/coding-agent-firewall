@@ -1,191 +1,111 @@
-# Codex through the firewall
+# Codex with native hooks
 
-An [experimental official-hooks pilot](codex-hooks.md) also exists. It inspects
-supported nested tool calls without subscription HTTP interception, but native
-callback failures can fail open. It has not replaced the default gateway below.
+The default `coding-agent-firewall codex` integration uses official native
+hooks with your installed, unmodified CLI and existing ChatGPT login. Coding-model
+traffic uses Codex's native provider; our local reviewer receives lifecycle events
+without intercepting subscription HTTP or reading credentials. First-pass native
+validation used **Codex 0.166.0 on Windows**. Other versions/platforms need validation.
 
-## Existing ChatGPT subscription: optional launcher
+## Known limitation
 
-The development-preview launcher uses your installed, unmodified Codex CLI and
-its existing ChatGPT login. It starts a dedicated loopback gateway and supplies
-provider settings for that invocation. It does not edit Codex configuration,
-login files, models or native sandbox settings. The local Ollama model remains
-the separate firewall reviewer, not the coding model.
+> **Tools may execute without firewall review if a hook crashes, times out,
+> returns malformed output, or is skipped because it is untrusted.** This was
+> reproduced in native tests and is an accepted limitation of this integration.
+> Keep native permissions and sandboxing enabled. Hooks are a guardrail, not a
+> complete security boundary. See the [official hook contracts](https://learn.chatgpt.com/docs/hooks).
 
-After installing this project, run these commands from your coding workspace:
+The former subscription HTTP gateway is retired to
+[`legacy/codex_subscription_gateway/`](../legacy/codex_subscription_gateway/README.md).
+There is no automatic fallback and no active gateway selection in the CLI.
+
+## Start Codex with the firewall
+
+From your coding workspace, run:
 
 ```powershell
 coding-agent-firewall codex --check
 coding-agent-firewall codex --firewall on
+coding-agent-firewall codex --rules .\permissions.json --policy .\policy.md
 ```
 
-If discovery fails, supply your existing executable or official npm shim:
+If discovery fails, add `--codex-path (Get-Command codex).Source`. Supply your
+actual rules/policy paths; absent configuration uses empty rules and no operator
+policy. Workspace `.env` files are not loaded. The local reviewer remains Gemma,
+while the coding model remains your normal Codex model.
+
+Only arguments after `--` go to Codex. Login, coding model and sandbox remain
+native. Hosted web search is disabled for this invocation because it bypasses
+local tool hooks. No owner configuration file is edited. Review and trust the
+generated callbacks in **`/hooks`** before requesting work. The launcher does not
+bypass hook trust; untrusted hooks are skipped, so startup does not prove coverage.
+
+The launcher prints an **Operator config** path. Human approval happens in a
+second terminal, rather than through model-visible chat Y/N:
 
 ```powershell
-coding-agent-firewall codex --codex-path (Get-Command codex).Source --check
-coding-agent-firewall codex --codex-path (Get-Command codex).Source --firewall on
+coding-agent-firewall codex hooks pending --config 'PRINTED_HOOK_CONFIG_PATH' --watch
+coding-agent-firewall codex hooks answer --config 'PRINTED_HOOK_CONFIG_PATH' EXACT_APPROVAL_ID Y
+coding-agent-firewall codex hooks answer --config 'PRINTED_HOOK_CONFIG_PATH' EXACT_APPROVAL_ID N
 ```
 
-Only arguments AFTER `--` are passed to Codex. For example:
+If the native TUI cleared the startup path, recover it at any time using
+`coding-agent-firewall codex hooks list`. Add `--state-dir STATE_ROOT` if customized.
+Select your exact session from this list; the operator command never guesses which
+conversation to approve.
 
-```powershell
-coding-agent-firewall codex --rules .\permissions.example.json --policy .\policy.example.md -- --model YOUR_CODEX_MODEL
-coding-agent-firewall codex -- --no-alt-screen
-coding-agent-firewall codex -- exec "Explain this project without modifying files."
-```
+Choose one answer after reviewing the saved action and reason. These are operator
+commands; do not ask the coding agent to approve itself. Pending output contains
+private arguments. Keep state outside the coding workspace, as the default does.
 
-Use your actual existing rules/policy paths; these files are not automatically
-created by the launcher. Without configured rules, unmatched actions use review
-and may ask for approval. Supervisor URL/model may be supplied with
-`--supervisor-url` and `--supervisor-model`, or the corresponding environment
-variables. Workspace `.env` files are deliberately not loaded by this launcher.
-The baseline prompt, raw score strictly greater than 0.95, disabled calibration
-and experimental 16,384-input-token limit are retained.
+Answers bind the native session, turn, tool ID, exact input, workspace and policy
+version. Approval expires after 90 seconds, cannot be reused, is invalidated by a
+policy edit and is canceled on launcher exit. Native permissions still apply.
 
-`--check` inspects native version/login and supervisor metadata without generating
-a model response. Only actual model traffic can verify the route. For the TUI,
-route confirmation is printed after exit so status output does not corrupt the
-composer. In noninteractive mode, confirmation can appear during the run.
+## Decisions and lifecycle
 
-### Watch backend HTTP logs
+- `UserPromptSubmit` records instructions without scraping transcript files.
+- `PreToolUse` inspects supported nested calls inside Code Mode. Shell commands
+  arrive as `Bash`, and file patches as `apply_patch`.
+- Shared deterministic DENY withholds the action; ALLOW skips inference.
+  Otherwise the existing reviewer uses the retained prompt, raw score strictly
+  greater than 0.95 and disabled calibration.
+- Model BLOCK, low confidence, unavailable review and unknown effects wait for
+  the local operator. No unsupported `permissionDecision: "ask"` is emitted.
+- Approved pre-hooks return empty success without rewriting the tool. Native
+  0.166 rejects a bare `permissionDecision: "allow"`; the adapter avoids that shape.
+- Handled parsing, policy and journal errors return explicit technical refusal.
+  This cannot protect a callback that never runs, crashes, is killed, times out
+  or returns an invalid response.
+- `PermissionRequest` applies deterministic DENY where applicable, otherwise
+  preserving native approval. A firewall PASS does not automatically grant
+  sandbox or network escalation.
+- `PostToolUse` records an output hash and basic reported-result metadata. It
+  cannot undo effects; hook approval is attempted release, not verified success.
 
-The launcher enables gateway access logs and prints a **Backend log:** path at
-startup. Watch that file from a second PowerShell terminal:
+Approval covers **one native tool**, not an atomic response batch. Earlier effects
+can finish before a later call is denied. Parallel calls and delegated agents are
+outside the initial supported scope; observed delegation tools are explicitly withheld.
+`write_stdin` does not receive a fresh pre-hook for later process input. Hosted
+tools and specialized paths can bypass coverage. Other trusted hooks may rewrite
+inputs or deny a tool after our review. This is a scoped guardrail, not a complete
+security boundary.
 
-```powershell
-Get-Content -LiteralPath 'PASTE_THE_PRINTED_BACKEND_LOG_PATH' -Tail 30 -Wait
-```
+## Resume, OFF and existing gateway sessions
 
-The per-session `backend.log` contains HTTP request/status lines (including 200)
-and backend notices such as pending approval IDs. It rotates at 5 MiB with two
-backups. Internal status polling is omitted, and access lines omit query values
-and never include authentication headers. Approval reasons and exact action
-details remain in Codex and the private SQLite journal. HTTP 200 means a protocol
-response was handled; it can carry a question or denial, not only released tools.
-Restart an already running launcher to enable the new logging behavior.
-
-To switch off, exit the guarded CLI and start a new conversation:
-
-```powershell
-coding-agent-firewall codex --firewall off
-codex
-```
-
-OFF starts no proxy or supervisor and passes original arguments/environment to
-the installed CLI. Bare `codex` is unchanged. Any pre-existing user or managed
-gateway remains the user's configuration; OFF does not remove it. Do not switch
-modes with an approval pending or resume a guarded conversation through a direct
-provider. There is no silent direct fallback when ON fails.
-
-### Guarded state and resume
-
-Each new launch creates a separate private firewall journal outside the coding
-workspace by default. The launcher prints its location and firewall session ID.
-Windows uses LocalAppData; macOS uses Application Support; Linux/WSL uses the
-user state directory. `--state-dir` chooses a different operator-owned root.
-
-After exit, use the printed **Guarded resume** command, rather than the native
-CLI's bare `codex resume` suggestion. The required pairing is:
+After exit, use the printed native ID and the same firewall session, state root,
+workspace:
 
 ```text
-coding-agent-firewall codex --firewall-session FIREWALL_ID -- resume NATIVE_ID
+coding-agent-firewall codex --state-dir STATE_ROOT --firewall-session FIREWALL_ID -- -C WORKSPACE resume NATIVE_ID
 ```
 
-Include the original `--state-dir` if customized, and use the same workspace
-(or pass `-C` after `--`). Explicit native IDs are required; picker/`--last`,
-forking and importing old unguarded conversations are not supported. Operator
-rules/policy and supervisor choices are retained in a local manifest and reused
-on resume; explicit launcher options can update them. Policy edits still reload
-and invalidate stale approval as in the shared runtime. One active launcher per
-firewall conversation is enforced with an OS file lock. Native/account changes,
-history rewrites and context overflow refuse continuation instead of resetting
-authorization. Exit and launch a fresh guarded conversation after `/new` or
-compaction; automatic migration is not provided.
+Include `--codex-path` again if needed. Hook and gateway conversations cannot use
+each other's resume path. To switch off, exit and start a new conversation with
+`--firewall off`. Bare `codex` and pre-existing owner/managed hooks are unchanged.
 
-In noninteractive `exec`, a firewall question ends that turn without executing
-the withheld batch. Resume the same native/firewall pair with standalone Y or N:
-
-```text
-coding-agent-firewall codex --firewall-session FIREWALL_ID -- exec resume NATIVE_ID Y
-```
-
-### Boundary and first-pass status
-
-The gateway forwards only the subscription model catalog and guarded HTTP
-Responses to the official Codex subscription endpoint. Native authentication and
-refresh remain owned by Codex. An ephemeral local key protects every gateway
-route and is never forwarded upstream. This is local process access control,
-not human authentication or protection from another process running as you.
-Redirects are not followed; TLS verification remains enabled. Corporate CA
-configuration honors `CODEX_CA_CERTIFICATE`, then `SSL_CERT_FILE`; inherited proxy
-settings are used for external traffic with loopback excluded.
-
-Native web search is disabled for this invocation because provider-executed tools
-are outside the inspection boundary. WebSockets, remote/cloud/shared-daemon
-sessions, ordinary delegated agents and cross-mode resume are unsupported. Native
-guardian review is recognized through parent-bound harness metadata and has a
-text-only lane: it cannot release tool calls or alter the human session history.
-Native permission checks continue after a firewall release and can still refuse
-execution. Tools that bypass the model endpoint are outside this proxy.
-
-Codex Code Mode can propose a custom tool named `exec`. The firewall reviews the
-**whole code cell** as arbitrary execution. It does not parse JavaScript or apply
-individual rules to nested calls. For example, a DENY for `exec_command` does not
-match a custom `exec` cell containing `tools.exec_command(...)`. Use a rule for
-the actual outer identity/kind when that is your intended restriction. A broad
-ALLOW for custom `exec` grants standing permission to its whole program. New
-Code Mode review quality has not been established by a dedicated evaluation.
-
-The first native subscription checks use Windows npm Codex 0.164.0. Portable
-implementation does not establish macOS/Linux/WSL or managed-workspace acceptance;
-those broader tests remain deferred. Eligibility, service locations, residency
-and workspace policy still apply. Alternate regional/residency upstream endpoints
-are not configured by this first pass; do not use it where your requirements
-mandate a different endpoint. An existing elevated Windows sandbox
-provisioning failure can block shell commands even after successful firewall
-approval; see below. Do not weaken native permissions to hide such a failure.
-
-This integration follows the official [gateway contract](https://learn.chatgpt.com/docs/enterprise/connect-to-a-gateway)
-and [native authentication](https://learn.chatgpt.com/docs/auth).
-
-## Separate API-compatible provider example
-
-Use the separate provider/profile example in
-[`harnesses/codex/config.example.toml`](../src/coding_agent_firewall_proxy/harnesses/codex/config.example.toml).
-Merge it deliberately into your configuration; do not overwrite other settings.
-Start the proxy and a fresh firewall session before starting a new conversation.
-The profile uses HTTP Responses and an Ollama/Gemma coding model. It does not
-use the ChatGPT subscription launcher. Keep Codex's native permissions enabled.
-
-## Windows execution refusals
-
-A proxy approval releases a proposal to Codex; it does not grant native sandbox
-permission. Inspect the actual tool result, not only a successful CLI exit code.
-For example, `CreateProcess ... rejected: blocked by policy` can occur after
-the proxy has approved a harmless read.
-
-Configure a supported Windows sandbox using the
-[official Windows sandbox guide](https://learn.chatgpt.com/docs/windows/windows-sandbox).
-Check the selected backend in Codex's sandbox log under
-`CODEX_HOME/.sandbox/`. A restricted permission profile without an enabled backend
-can be refused because Codex cannot enforce its boundary. Changing from
-`read-only` to `workspace-write` does not supply a missing backend.
-
-An isolated Codex 0.166.0 read-only trial on Windows successfully read a canary
-file with `windows.sandbox = "unelevated"`. This legacy fallback has weaker
-network isolation and is not appropriate for every permission profile; prefer
-the supported backend appropriate to your system and managed requirements.
-For an existing configuration that needs this fallback, the root setting is:
-
-```toml
-[windows]
-sandbox = "unelevated"
-```
-
-This is an operator configuration choice, not a proxy default. Do not disable the
-sandbox or use permission-bypass flags to make a test pass. If a sandbox launch
-fails with `CreateRestrictedToken failed: 87` inside another restricted process,
-test from a normal terminal while retaining Codex's own sandbox. The same isolated
-read-only fixture succeeded outside the enclosing test sandbox. This diagnoses
-that environment; it does not certify all Windows configurations or native CLI
-lifecycle flows. Share only sanitized logs, never `.sandbox-secrets`.
+Existing hook conversations retain their settings and native-session binding.
+The explicit `--integration hooks` option remains accepted, but is unnecessary.
+Old gateway conversations cannot be resumed through hooks: start a new firewall
+conversation. Their journals and native histories remain preserved; there is no
+automatic state conversion. Archived gateway code is historical reference and is
+excluded from installed packages and the active CLI.

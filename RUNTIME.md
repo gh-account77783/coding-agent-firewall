@@ -4,12 +4,15 @@ The runtime is an application-layer checkpoint, not an OS firewall or sandbox.
 Keep native permissions enabled until the CLI acceptance and security review are
 complete. The proxy never executes a tool and cannot verify execution independently.
 
-The opt-in [native Codex hook pilot](documentation/codex-hooks.md) uses the same
-rules, reviewer and journal contracts at individual supported native tool calls.
-Human approvals use a separate local operator command, not proxy chat Y/N.
-Native hook crashes/timeouts/malformed output can fail open, so this experimental
-path has not replaced the default subscription gateway. Its reported post-tool
-outcomes are metadata, not independently verified execution evidence.
+The default [Codex integration](documentation/codex.md) uses official native hooks
+with shared rules, reviewer and SQLite state at individual supported tool calls.
+Approvals use a separate local operator command, not proxy chat Y/N. **Native hook
+crashes, timeouts, malformed output or skipped untrusted hooks can let tools run
+without firewall review.** This is an accepted limitation; keep native permissions
+and sandboxing enabled. Reported post-tool metadata is not independent execution
+verification. The earlier subscription gateway is archived in `legacy/` and has
+no active routes or launcher fallback. Proxy-specific batch/streaming behavior
+below applies to the provider HTTP proxy, not native Codex hooks.
 
 ## Rules and policy
 

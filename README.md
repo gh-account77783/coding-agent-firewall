@@ -1,9 +1,9 @@
 # Coding Agent Firewall Proxy
 
 Coding Agent Firewall Proxy is an experimental application-layer proxy that
-inspects AI coding-agent tool calls before they are returned to the agent. A
+inspects AI coding-agent tool calls through a provider proxy or native Codex hooks. A
 user-configured rule set routes calls to deterministic ALLOW/DENY or a local
-supervisor. Uncertain or BLOCK recommendations ask the user for Y/N.
+supervisor. Uncertain or BLOCK recommendations ask the user for approval.
 
 >Kindly note that this project does not provide any guarantee of any kind and is not responsible for any harm caused, kindly use at your own responsibility.
 
@@ -13,6 +13,10 @@ supervisor. Uncertain or BLOCK recommendations ask the user for Y/N.
 > network controls, or the coding harness's own permission system. Keep native
 > approval prompts enabled when testing it.
 
+> **Codex hook limitation:** a crashed, timed-out, malformed or untrusted/skipped
+> hook can allow a tool to run without firewall review. This is an accepted known
+> limitation. Keep Codex's native permissions and sandboxing enabled.
+
 
 ## Current scope
 
@@ -21,17 +25,17 @@ supervisor. Uncertain or BLOCK recommendations ask the user for Y/N.
 | Anthropic-compatible `/v1/messages` | Non-streaming responses and buffered Anthropic SSE streams |
 | OpenAI-compatible `/v1/chat/completions` | Non-streaming responses and buffered OpenAI SSE streams |
 | OpenAI `/v1/responses` | Experimental HTTP JSON/SSE adapter, function/custom client tools, proxy-owned continuation IDs |
-| Codex with existing ChatGPT login | Optional ON/OFF subscription gateway; [native hook pilot](documentation/codex-hooks.md) remains experimental because callback failures can fail open |
+| Codex with existing ChatGPT login | Default [official native hooks](documentation/codex.md), existing CLI/login, ON/OFF; known hook failure behavior documented above |
 | Supervisor backend | Local Ollama native chat, initially `gemma4:e4b`, with measured label log probabilities |
-| Tool-call handling | Deterministic rules; separate review of each unmatched call; atomic batch release |
-| Sessions | Local SQLite journal, named sessions, saved Y/N approvals, reported result correlation |
-| Default network binding | Loopback only: `127.0.0.1:8080` |
+| Tool-call handling | Shared rules/reviewer; proxy batches release atomically, Codex hooks approve individual native calls |
+| Sessions | Local SQLite journal; proxy chat Y/N or Codex operator approvals; reported result correlation |
+| Default proxy network binding | Loopback only: `127.0.0.1:8080`; Codex hooks need no gateway listener |
 | Bundled supervisor model | None |
 | Published training/evaluation data | None in the initial public preview |
 | Production support | None |
 
 The new stateful runtime is under validation. End-to-end acceptance with current
-Claude Code and Codex CLI versions is still pending. For the Codex subscription
+Claude Code and broader Codex CLI/platform versions is still pending. For Codex's native-hook
 launcher, run `coding-agent-firewall codex --check`, then
 `coding-agent-firewall codex --firewall on`. It preserves the installed CLI/login;
 see [setup, guarded resume and boundaries](documentation/codex.md).
@@ -59,6 +63,10 @@ approval questions are serialized from validated complete records. There is no
 token-by-token latency benefit to the client.
 
 ## How it works
+
+The diagram below describes the provider proxy. Codex uses native hooks before
+supported tools execute and does not route coding-model traffic through this
+proxy. See [the Codex guide](documentation/codex.md) for its approval flow and scope.
 
 ```text
 Coding agent
