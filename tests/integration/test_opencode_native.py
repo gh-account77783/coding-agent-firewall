@@ -137,6 +137,8 @@ def test_no_instruction_isolation_and_restart(adapter):
 @pytest.mark.parametrize("event,capability", [(action(), "read"),
     (action(tool="write", input={"path": "a", "content": "b"}), "write"),
     (action(tool="patch", input={"patchText": "x"}), "edit"),
+    (action(tool="edit", input={"path": "a", "oldString": "b", "newString": "c"}), "edit"),
+    (action(tool="edit", input={"path": "a"}), "unknown"),
     (action(tool="shell", input={"command": "git status"}), "execute"),
     (action(tool="custom.read"), "unknown")])
 def test_v2_effect_shapes_preserve_identity(event, capability):

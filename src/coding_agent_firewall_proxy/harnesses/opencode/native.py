@@ -32,6 +32,8 @@ def effect_for(action):
     aliases = {"shell": ("Bash", {**args, "command": args.get("command")}),
                "read": ("Read", {**args, "file_path": args.get("path")}),
                "write": ("Write", {**args, "file_path": args.get("path")}),
+               "edit": ("Edit", {**args, "file_path": args.get("path"),
+                                 "old_string": args.get("oldString"), "new_string": args.get("newString")}),
                "patch": ("apply_patch", args)}
     lookup = aliases.get(name)
     return contract_for(Action(action.call_id, lookup[0], "function", lookup[1], {}) if lookup else action, {})

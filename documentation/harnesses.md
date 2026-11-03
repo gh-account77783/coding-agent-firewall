@@ -1,24 +1,32 @@
 # Harness ownership
 
-The package under `src/coding_agent_firewall_proxy/` has one firewall runtime, rule matcher, journal, supervisor,
-token accountant and approval projection. API protocols remain reusable across
-clients: Anthropic Messages, Chat Completions and Responses are not client names.
+The package under `src/coding_agent_firewall_proxy/` has one rule matcher,
+authoritative journal, compact-history projection, reviewer and token accountant.
+Provider protocols and native client integrations have separate owners.
 
-| Native client | Owned under `harnesses/` | Shared provider path |
+| Client | Owned under `harnesses/` | Active boundary |
 | --- | --- | --- |
-| Claude Code | `claude_code/adapter.py`: known auxiliary prompts/system envelopes; `context.py`: supervisor-only user-context projection | Anthropic Messages |
-| Codex | `codex/config.example.toml`: separate native provider/profile example; no copied Responses parser | Responses HTTP JSON/SSE |
-| OpenCode | `opencode/adapter.py`: exact declared-tool checks, native root/child routing | Chat Completions JSON/SSE |
-| Common | `components/messages.py`: visible-text extraction/cache envelopes | Rules, approvals, persistence and model review in the parent package |
+| Claude Code | `claude_code/adapter.py` and `context.py` | Anthropic Messages proxy; known auxiliary-request and context handling |
+| Codex | `codex/` launcher, lifecycle hooks and MCP approval adapter | Native tool hooks and standard elicitation forms; installed CLI/login stay native |
+| OpenCode | `opencode/` launcher, server plugin and reviewer bridge | Pinned V2 2.2.5 native before-tool hooks and native question forms; official `mini` interface |
+| Shared | `components/` text helpers/process locks and parent-package services | Exact action contracts, rules, persistence, model review and token accounting |
 
-Old `claude_context` imports and native helper names exported by `protocols` are
-thin compatibility exports with a single implementation. Routing headers rely on
-the prototype's trusted-harness assumption and do not authenticate a human.
+The generic API proxy continues to support Anthropic Messages, Chat Completions
+and Responses JSON/SSE. Native Codex/OpenCode launchers do not intercept subscription
+or coding-provider HTTP traffic. Their old integration snapshots are under
+`legacy/`, outside active packaging and test discovery. Requests identifying the
+retired OpenCode provider profile receive a migration refusal.
 
-Codex's packaged TOML is a configuration example, not evidence of native CLI
-acceptance. Its real upstream must support Responses, independently of support
-for Chat Completions. Choose the actual coding-model ID and retain Codex native
-permissions. Do not overwrite owner configuration or share a selected firewall
-conversation between clients. Native Codex validation remains a release task.
+Compatibility exports retain one implementation. Native client quirks remain in
+their client folder. The native adapters reuse `ReviewService`, `Policy`, `Store`,
+the supervisor and common effect contracts; they do not copy the classifier.
+OpenCode's verified V2 argument shapes are adapted only for effect lookup: native
+identity and full arguments stay unchanged for rule matching, display and audit.
 
-See [OpenCode usage](opencode.md) and [runtime constraints](../RUNTIME.md).
+Use one supported conversation/launcher at a time within its configured scope.
+Proxy batches are atomic; native hook integrations gate individual tools and do
+not undo earlier sibling actions. Native permissions remain enabled. These are
+trusted-harness integrations, not system-wide interception or verified execution.
+
+See [Codex usage](codex.md), [OpenCode usage](opencode.md),
+[runtime constraints](../RUNTIME.md) and [security boundaries](../SECURITY.md).

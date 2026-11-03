@@ -45,8 +45,10 @@ pending approvals, native model-request outcomes and local reviewer HTTP status.
 Codex firewall approvals appear as native forms in the same terminal; select
 **Deny** or **Approve once**. Chat Y/N is not an approval. The launch routes native
 approvals to the user rather than native automatic review; saved settings remain unchanged.
-OpenCode 1.19.5 has a bounded
-primary-conversation profile; see [setup and restrictions](documentation/opencode.md).
+OpenCode uses pinned V2 2.2.5 native tool hooks and same-terminal question forms.
+Run `coding-agent-firewall opencode setup`, then `coding-agent-firewall opencode`.
+The supported interactive profile is its official `mini` interface; the full TUI
+has an unresolved form-display limitation. See [setup, resume and logs](documentation/opencode.md).
 Arbitrary harness transports,
 WebSockets, provider-executed tools, OS interception and endpoint-bypassing actions
 are unsupported. Use one harness at a time.
@@ -289,7 +291,7 @@ src/coding_agent_firewall_proxy/
         components/        Shared message helpers
         claude_code/       Claude context and auxiliary prompt handling
         codex/             Native provider configuration example
-        opencode/          Exact tool identity and native session checks
+        opencode/          Native V2 hooks, reviewer bridge and approval forms
 config/harnesses/          Secret-free native client examples
 documentation/             Public integration and code-ownership guides
 tools/                     Current opt-in runtime diagnostics

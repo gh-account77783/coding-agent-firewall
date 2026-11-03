@@ -103,11 +103,17 @@ score cannot enable their automatic release. Explicit ALLOW rules still grant
 standing permission, including for unknown tools. A malicious harness can lie
 about a familiar tool's implementation. Current-instruction selection clarifies
 recency for the model but does not deterministically prove natural-language scope.
-OpenCode's opt-in root binding and parent-header rejection use client-supplied
-metadata, not authentication; other transports do not gain root binding from it.
-Native session IDs are stored in the private journal. The bounded OpenCode profile
-rejects undeclared/mis-cased tool names before approval, but does not verify file
-effects or protect tools that bypass the configured provider endpoint.
+OpenCode's pinned V2 native plugin receives exact before-tool inputs, applies the
+shared rules/reviewer and uses a native question form for human decisions. Native
+session IDs and actions are journaled separately; they are not human authentication.
+The launcher checks registration and starts a private server. Registered callback
+errors reject the call in the tested pin, but native hook coverage/unloading and
+other plugins still depend on the trusted host. This is neither an OS sandbox nor
+atomic multi-tool enforcement. Native policy denies and execution permissions
+remain independent. The supported interactive UI is `mini`; full-TUI form display
+and wider platform acceptance remain unresolved. The retired V1 proxy profile is
+archived and its identifying HTTP header is rejected. See
+[OpenCode scope](documentation/opencode.md) for exact restrictions.
 Claude context filtering recognizes specific reminder/skill text-block layouts
 and excludes them from supervisor authorization text while retaining the original
 journal. Text markers and session headers do not authenticate their origin; a

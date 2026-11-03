@@ -116,14 +116,17 @@ Switching away cancels a pending approval permanently. Start a fresh harness
 conversation with a new firewall session; do not accidentally import old user
 history as a new task. Resuming a session requires its compatible transcript.
 
-The bounded [OpenCode profile](documentation/opencode.md) uses its native Chat
-Completions provider and one primary conversation. The first accepted
-`x-opencode-session-id` is journal-bound to the selected firewall session; a
-different native root or a nonempty parent-session header is rejected. Create a
-new firewall/native pair for a new conversation. These headers are not human
-authentication. Exact returned tool names must be declared by OpenCode before
-ALLOW/review/release; the proxy does not adopt OpenCode's tool-name repair.
-Automatic titles/summaries, delegation and compaction are disabled by the profile.
+The [OpenCode native profile](documentation/opencode.md) uses pinned V2 2.2.5
+before-tool hooks and native question forms in its official `mini` interface.
+Provider/login and execution stay native; no provider-proxy request interception
+is used. The full TUI's form display remains unresolved for this pin. Native
+sessions have separate SQLite journals, and reviews/forms are serialized. Rules,
+effect contracts, compact history and raw >0.95 scoring reuse the shared engine.
+Human approval binds one exact tool, user submission and policy version; chat Y/N
+and native Always cannot approve it. Native policy denies remain final. This is
+per-tool enforcement, not atomic approval of a whole model response. Delegation
+is outside initial scope. The old V1 provider profile is archived in
+`legacy/opencode_provider_proxy`; its session header is refused by the HTTP proxy.
 
 For native Codex on Windows, see [the Codex guide](documentation/codex.md).
 Proxy release does not bypass Codex's own sandbox or execution policy.

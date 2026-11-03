@@ -62,3 +62,49 @@ test("unrecorded/delegated tools are withheld", async () => {
     assert.equal(f.calls.length, 0);
   } finally { await cleanup(); }
 });
+
+test("a timed-out waiter cannot let later tools overtake a live review", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const f = fixture({ effect: "allow" });
+  let release, started, active = 0, peak = 0;
+  const entered = new Promise(resolve => { started = resolve; });
+  const held = new Promise(resolve => { release = resolve; });
+  const seen = [];
+  const send = async data => {
+    if (data.operation !== "review") return f.send(data);
+    seen.push(data.id); active++; peak = Math.max(peak, active);
+    try {
+      if (data.id === "first") { started(); await held; }
+      return await f.send(data);
+    } finally { active--; }
+  };
+  const cleanup = await setup(f.ctx, { workspace: "fixture" }, send);
+  try {
+    await f.hooks.prompt({ sessionID: "s", messageID: "u", prompt: { text: "Read fixture.txt" } });
+    const event = id => ({ sessionID: "s", messageID: "m", id, tool: "read", input: { path: "fixture.txt" } });
+    const first = f.hooks["execute.before"](event("first"));
+    await entered;
+    const expired = assert.rejects(f.hooks["execute.before"](event("expired")), /queue expired/);
+    t.mock.timers.tick(215000);
+    await expired;
+    const third = f.hooks["execute.before"](event("third"));
+    await Promise.resolve(); await Promise.resolve();
+    assert.deepEqual(seen, ["first"]);
+    release();
+    await Promise.all([first, third]);
+    assert.deepEqual(seen, ["first", "third"]);
+    assert.equal(peak, 1);
+  } finally { release(); await cleanup(); }
+});
+
+test("oversized exact action is withheld without opening an incomplete form", async () => {
+  const f = fixture();
+  const cleanup = await setup(f.ctx, { workspace: "fixture" }, f.send);
+  try {
+    await f.hooks.prompt({ sessionID: "s", messageID: "u", prompt: { text: "Read fixture.txt" } });
+    await assert.rejects(f.hooks["execute.before"]({ sessionID: "s", messageID: "m", id: "c", tool: "read",
+      input: { path: "x".repeat(65000) } }), /display limit/);
+    assert.equal(f.calls.at(-1).operation, "cancel");
+    assert.equal(f.calls.some(x => x.operation === "answer"), false);
+  } finally { await cleanup(); }
+});

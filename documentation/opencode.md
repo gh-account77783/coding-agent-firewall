@@ -1,96 +1,144 @@
-# OpenCode first-pass integration
+# OpenCode native integration
 
-Use OpenCode **1.19.5** with its bundled `@ai-sdk/openai-compatible` provider.
-OpenCode owns the agent loop, tools, sessions, permission prompts and execution.
-The proxy reuses its common Chat Completions parser, rules, SQLite journal,
-supervisor and saved approvals. No OpenCode source is vendored or forked.
+The supported interactive profile uses **OpenCode V2 2.2.5 `mini`**, its official
+server plugin hooks and its native question forms. The coding provider and login
+remain owned by OpenCode. Model traffic does not pass through the firewall HTTP
+proxy. OpenCode V1's provider-proxy profile is retired under
+`legacy/opencode_provider_proxy/`.
 
-This is a bounded primary-conversation profile. Delegation, automatic compaction,
-attachments/imports, MCP, external plugins and concurrent conversations are outside
-this first pass. Full TUI/distribution acceptance remains pending. Keep native
-permissions enabled; they can independently refuse an action approved by the proxy.
+## Install and start
 
-## Install and configure
-
-Install the Python package as described in the [README](../README.md). Install
-OpenCode separately, pinned to 1.19.5; the CLI is not a Python runtime dependency.
-For Windows x64, obtain the official
-[release archive](https://github.com/anomalyco/opencode/releases/download/v1.19.5/opencode-windows-x64.zip).
-Verify SHA256 before extracting/running:
+Install this Python project in your environment, then install the pinned official
+CLI into the firewall's private tool directory. Node/npm is needed for this step:
 
 ```powershell
-(Get-FileHash .\opencode-windows-x64.zip -Algorithm SHA256).Hash
+python -m pip install -e .
+coding-agent-firewall opencode setup
+coding-agent-firewall opencode --rules permissions.example.json --policy policy.example.md
 ```
 
-Expected: `09a6e693157f0887e504f2cf4357a8cbddc5ead5d0dffb9a269dcc47c48640f5`.
-Keep downloaded binaries outside versioned source. The upstream
-[OpenCode v1.19.5 repository](https://github.com/anomalyco/opencode/tree/v1.19.5)
-is MIT licensed; retain upstream notices with any separately redistributed CLI.
-This project does not redistribute it or install the SDK/plugin packages.
+The setup command installs `@opencode/cli@2.2.5` locally, without changing your
+global CLI or PATH. An existing exact-version executable can be selected with
+`--opencode-path`. V1's `opencode-ai` package is a different channel and cannot
+provide these hooks. The separate SDK `@opencode/plugin@2.2.5` was used to inspect
+the contract; our small structural plugin needs no additional npm dependency.
 
-Copy [the configuration example](../config/harnesses/opencode.example.json) to a
-private working file. Set the **real** coding-model ID in `model`, `small_model`
-and `provider.firewall.models`. Model IDs influence OpenCode's tool inventory.
-The example uses a coding upstream named `gemma4:31b-cloud`, separate from the
-local `gemma4:e4b` supervisor. Configure `UPSTREAM_OPENAI_URL` in the proxy's `.env`
-for that upstream. The example's API key is a placeholder for local keyless use;
-keep real credentials out of JSON committed to Git.
+OpenCode keeps responsibility for `/connect`, provider credentials and model
+selection. Use your usual native provider, not the retired `firewall/...` provider
+example. The local reviewer defaults to `gemma4:e4b` at
+`http://127.0.0.1:11434`; use `--supervisor-model` or `--supervisor-url` to select it.
+This launcher does not load a workspace `.env` to choose its operator configuration.
 
-For an isolated trial, use a disposable project and set these in its OpenCode
-terminal before launching. Replace the configuration path with your private copy.
-Do not overwrite an existing user's OpenCode configuration:
+Rules use exact native names and arguments. For example, this standing permission
+allows only the native `read` tool with exactly that argument object:
+
+```json
+{"version":1,"allow":[{"tool":"read","kind":"function","arguments":{"path":"fixture.txt"}}],"ask":[],"deny":[]}
+```
+
+ALLOW is unconditional standing permission; DENY cannot be overridden by chat or
+the approval form. Unmatched calls go to the shared reviewer. Known effects may
+pass automatically only with a PASS score **strictly greater than 0.95**. Unknown
+effects, BLOCK, low scores and unavailable review require a human. The score is
+experimental, not a measured probability of safety.
+
+## Approve, resume and switch off
+
+A native **Firewall approval** question shows the workspace, recommendation,
+explanation and exact action JSON. **Deny** is first. Select **Approve once** to
+release only that action. Esc, Deny, a custom answer such as Y, expired approval,
+changed policy or a newer user task withholds it. Chat Y/N does not approve tools.
+Native permission checks still run separately; native Always permissions do not
+answer the firewall form.
+
+Keep the native session ID shown by OpenCode on exit:
 
 ```powershell
-$env:OPENCODE_CONFIG = (Resolve-Path .\opencode.json).Path
-$env:OPENCODE_CONFIG_DIR = "$PWD\.opencode-local\config"
-$env:XDG_CONFIG_HOME = "$PWD\.opencode-local\xdg-config"
-$env:XDG_DATA_HOME = "$PWD\.opencode-local\xdg-data"
-$env:XDG_CACHE_HOME = "$PWD\.opencode-local\xdg-cache"
-$env:XDG_STATE_HOME = "$PWD\.opencode-local\xdg-state"
-$env:OPENCODE_DISABLE_AUTOUPDATE = "1"
-$env:OPENCODE_DISABLE_PROJECT_CONFIG = "1"
-$env:OPENCODE_DISABLE_CLAUDE_CODE = "1"
-$env:OPENCODE_DISABLE_DEFAULT_PLUGINS = "1"
-$env:OPENCODE_DISABLE_LSP_DOWNLOAD = "1"
+coding-agent-firewall opencode resume ses_REPLACE_WITH_NATIVE_ID
 ```
 
-`OPENCODE_CONFIG` alone does not isolate merged global/project settings. Review
-native permissions and effective configuration. Empty `mcp`/`plugin` fields do
-not erase inherited entries by themselves. The proxy does not sandbox the CLI.
-
-## Run and continue
-
-In the activated Python environment, create a firewall session and start the
-proxy with the same state directory:
+Use the same workspace and `--state-dir` when resuming. Rules/policy/reviewer
+selection are retained per workspace; explicit launcher flags update them.
+Existing unguarded native sessions can be resumed, but their earlier history is
+not imported as authorization: submit a new task before guarded tool use.
 
 ```powershell
-coding-agent-firewall session new opencode-01 --state-dir .firewall\opencode
-coding-agent-firewall --state-dir .firewall\opencode --rules permissions.example.json --policy policy.example.md
+# Native invocation, with no firewall plugin or provider overrides:
+coding-agent-firewall opencode --firewall off
+
+# Bounded headless use; uncertain calls cannot get interactive approval:
+coding-agent-firewall opencode -- run --format json "Read fixture.txt once."
 ```
 
-Use the pinned `opencode` executable in the other terminal:
+Firewall ON uses a private `--standalone` server. It does not attach to a shared
+daemon. One guarded launcher owns a workspace/state-directory pair at a time.
+Implicit `--continue`, forks, external servers and `--auto` are rejected in this
+initial profile. Arguments after `--` belong to the native CLI. Use the OFF path
+for other native commands.
+
+## Logs and state
+
+In a second terminal, from the same workspace:
 
 ```powershell
-opencode run --format json --title "Firewall trial" --model firewall/gemma4:31b-cloud "Read fixture.txt and report its contents. Do not modify anything."
+coding-agent-firewall opencode status --watch
 ```
 
-JSON events contain a native `sessionID`. For every subsequent instruction,
-including an approval answer, resume **that same native session**:
+The command prints the durable log path again, so it need not be copied before
+the TUI starts. Add the same `--state-dir` or `--workspace` if customized.
+`backend.log` records decisions, native form lifecycle and local supervisor HTTP
+status. Coding-provider HTTP requests stay inside OpenCode; they are not proxy
+access-log requests. Exact actions, human decisions and reported outcomes are in
+per-native-session SQLite journals under the printed `sessions` directory.
 
-```powershell
-opencode run --format json --session ses_REPLACE_ME --model firewall/gemma4:31b-cloud "Y"
-```
+Defaults are under `%LOCALAPPDATA%\CodingAgentFirewall\opencode` on Windows,
+`~/Library/Application Support/CodingAgentFirewall/opencode` on macOS, and
+`${XDG_STATE_HOME:-~/.local/state}/coding-agent-firewall/opencode` on Linux.
+These are sensitive plaintext records. Keep them outside agent-writable projects
+and do not attach them to bug reports. The firewall never reads provider tokens.
 
-Only send Y after reviewing a real saved firewall question. N cancels it.
-Another instruction cancels the pending proposal. A deterministic DENY cannot
-be overridden with Y. Default firewall rules are empty, so unmatched calls are
-reviewed; unavailable/incompatible supervisors fall back to a human question.
-Automatic model approval still requires the validated deployment profile in
-[RUNTIME.md](../RUNTIME.md#validated-local-deployment).
+## Verified scope and limitations
 
-The native root ID is bound in the journal on first accepted use. A different
-root or a parent/child header is refused. Start a new **firewall session and native
-session together** for a new conversation. Headers are routing hints under the
-trusted-harness assumption, not authentication. Returned tools must exactly match
-the declared names, before ALLOW or review, because OpenCode can repair mis-cased
-tool names. Arguments and saved approvals use the common exact-action machinery.
+The functional pilot used the stock Windows CLI with a deterministic local coding
+provider. It verified actual ALLOW/DENY, native approval and dismissal, a fixture
+write, policy-change invalidation, continuation and guarded resume against the
+journal and filesystem. Automated tests cover strict score gating, exact bindings,
+replay, session isolation, unknown effects and registration failure.
+The same native CLI flow also completed an automatic approval using the real
+local `gemma4:e4b` reviewer. A separate bounded adapter probe verified exact token
+accounting and the unchanged score gate. These are integration checks, not a new
+classifier-accuracy evaluation.
+
+The full V2 TUI did not reliably display plugin-owned pending forms in this pilot;
+its requests remained withheld. A display workaround was not promoted. `mini` is
+the supported interactive interface for this pin. Other platforms, native GUI/ACP,
+provider-specific execution and a deployment-wide acceptance matrix remain release
+validation work. This is not a claim that all OpenCode surfaces are protected.
+
+The native before-tool hook covers individual proposed tools, even ones without
+their own permission check. The initial profile rejects delegation/scheduling
+tools and delegated sessions. It does not provide atomic approval of an entire
+model response: a declined sibling does not undo earlier tool effects. Code Mode
+cells with unknown effects require human review; native nested calls are also
+subject to the registered hook. Background process input and actions outside
+these hooks are not a system-wide security boundary.
+
+The launcher checks plugin registration before starting coding work. A registered
+before-tool exception rejects that call in the pinned implementation. This still
+depends on a trusted native host and other installed plugins; unloading/skipping
+hooks or code running with your OS account is not contained by this prototype.
+Native policy denies remain final, including a policy that disables questions.
+Tools that do not have a verified effect contract require a human unless covered
+by explicit deterministic ALLOW. No tools are executed by the Python bridge.
+
+## Upstream basis
+
+The implementation uses the official
+[server hook and tool API](https://opencode.ai/v2/docs/build/plugins/server/),
+[native permissions](https://opencode.ai/v2/docs/permissions/) and
+[standalone CLI](https://opencode.ai/v2/docs/cli/).
+The pinned source is [OpenCode v2.2.5](https://github.com/anomalyco/opencode/tree/v2.2.5)
+(MIT). We reuse its native question tool through the SDK's tool-list contract;
+no upstream repository, CLI modification or copied enforcement engine is shipped.
+The registry integrity recorded for the CLI package is
+`sha512-sJAwrwuVa5b+pA3O1UOiSDcC9DgdPVmtkWv6aF6q3+rOiOTCqrE41tkz1kyyE2O8BYPs4eOvBuzkQ6oEm8w5Mw==`.
