@@ -47,8 +47,9 @@ Codex firewall approvals appear as native forms in the same terminal; select
 approvals to the user rather than native automatic review; saved settings remain unchanged.
 OpenCode uses pinned V2 2.2.5 native tool hooks and same-terminal question forms.
 Run `coding-agent-firewall opencode setup`, then `coding-agent-firewall opencode`.
-The supported interactive profile is its official `mini` interface; the full TUI
-has an unresolved form-display limitation. See [setup, resume and logs](documentation/opencode.md).
+The default is its full TUI, with an official TUI plugin refreshing native approval
+forms. Setup remembers the executable; `mini` remains optional.
+See [setup, resume and logs](documentation/opencode.md).
 Arbitrary harness transports,
 WebSockets, provider-executed tools, OS interception and endpoint-bypassing actions
 are unsupported. Use one harness at a time.

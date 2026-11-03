@@ -110,8 +110,9 @@ The launcher checks registration and starts a private server. Registered callbac
 errors reject the call in the tested pin, but native hook coverage/unloading and
 other plugins still depend on the trusted host. This is neither an OS sandbox nor
 atomic multi-tool enforcement. Native policy denies and execution permissions
-remain independent. The supported interactive UI is `mini`; full-TUI form display
-and wider platform acceptance remain unresolved. The retired V1 proxy profile is
+remain independent. Full TUI and optional `mini` use native forms; a small official
+TUI adapter refreshes the native form list without creating or answering approvals.
+Wider platform acceptance remains open. The retired V1 proxy profile is
 archived and its identifying HTTP header is rejected. See
 [OpenCode scope](documentation/opencode.md) for exact restrictions.
 Claude context filtering recognizes specific reminder/skill text-block layouts

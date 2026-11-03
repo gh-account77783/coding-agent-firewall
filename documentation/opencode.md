@@ -1,7 +1,7 @@
 # OpenCode native integration
 
-The supported interactive profile uses **OpenCode V2 2.2.5 `mini`**, its official
-server plugin hooks and its native question forms. The coding provider and login
+The default interactive profile uses **OpenCode V2 2.2.5 full TUI**, its official
+server/TUI plugin APIs and its native question forms. The coding provider and login
 remain owned by OpenCode. Model traffic does not pass through the firewall HTTP
 proxy. OpenCode V1's provider-proxy profile is retired under
 `legacy/opencode_provider_proxy/`.
@@ -18,8 +18,20 @@ coding-agent-firewall opencode --rules permissions.example.json --policy policy.
 ```
 
 The setup command installs `@opencode/cli@2.2.5` locally, without changing your
-global CLI or PATH. An existing exact-version executable can be selected with
-`--opencode-path`. V1's `opencode-ai` package is a different channel and cannot
+global CLI or PATH. Setup reuses an existing private managed installation. To
+register another existing exact-version executable once, without downloading it:
+
+```powershell
+coding-agent-firewall opencode setup --opencode-path "C:\path\to\opencode.exe"
+coding-agent-firewall opencode
+```
+
+The validated absolute path is stored privately in `tool.json` under the firewall
+state directory. Subsequent launches need no path flag. An explicit
+`--opencode-path` overrides that registration and a successful version check on
+an ON launch remembers it. A missing registered executable produces a setup
+instruction instead of silently switching to a different global CLI.
+V1's `opencode-ai` package is a different channel and cannot
 provide these hooks. The separate SDK `@opencode/plugin@2.2.5` was used to inspect
 the contract; our small structural plugin needs no additional npm dependency.
 
@@ -66,6 +78,9 @@ not imported as authorization: submit a new task before guarded tool use.
 # Native invocation, with no firewall plugin or provider overrides:
 coding-agent-firewall opencode --firewall off
 
+# Optional simpler native interface, also guarded:
+coding-agent-firewall opencode -- mini
+
 # Bounded headless use; uncertain calls cannot get interactive approval:
 coding-agent-firewall opencode -- run --format json "Read fixture.txt once."
 ```
@@ -109,9 +124,14 @@ local `gemma4:e4b` reviewer. A separate bounded adapter probe verified exact tok
 accounting and the unchanged score gate. These are integration checks, not a new
 classifier-accuracy evaluation.
 
-The full V2 TUI did not reliably display plugin-owned pending forms in this pilot;
-its requests remained withheld. A display workaround was not promoted. `mini` is
-the supported interactive interface for this pin. Other platforms, native GUI/ACP,
+The full TUI's initial pilot exposed a missing-location form event: the server had
+a pending question, but the client discarded its creation event. The firewall's
+small official TUI plugin now invalidates and refreshes that native form list;
+OpenCode still renders the form and collects the answer. It also refreshes after
+settlement and recovers pending forms at startup. No host store or upstream source
+is patched. The follow-up Windows full-TUI checks cover real approval, denial,
+dismissal, policy-change cancellation and resume. `mini` remains optional.
+Other platforms, native GUI/ACP,
 provider-specific execution and a deployment-wide acceptance matrix remain release
 validation work. This is not a claim that all OpenCode surfaces are protected.
 
@@ -135,6 +155,7 @@ by explicit deterministic ALLOW. No tools are executed by the Python bridge.
 
 The implementation uses the official
 [server hook and tool API](https://opencode.ai/v2/docs/build/plugins/server/),
+[TUI plugin API](https://opencode.ai/v2/docs/build/plugins/cli/),
 [native permissions](https://opencode.ai/v2/docs/permissions/) and
 [standalone CLI](https://opencode.ai/v2/docs/cli/).
 The pinned source is [OpenCode v2.2.5](https://github.com/anomalyco/opencode/tree/v2.2.5)

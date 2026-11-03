@@ -117,9 +117,10 @@ conversation with a new firewall session; do not accidentally import old user
 history as a new task. Resuming a session requires its compatible transcript.
 
 The [OpenCode native profile](documentation/opencode.md) uses pinned V2 2.2.5
-before-tool hooks and native question forms in its official `mini` interface.
+before-tool hooks and native question forms in its full TUI or optional `mini` interface.
 Provider/login and execution stay native; no provider-proxy request interception
-is used. The full TUI's form display remains unresolved for this pin. Native
+is used. An official TUI plugin invalidates and refreshes native form lists when
+SDK-owned question events omit location metadata; rendering/answers stay native. Native
 sessions have separate SQLite journals, and reviews/forms are serialized. Rules,
 effect contracts, compact history and raw >0.95 scoring reuse the shared engine.
 Human approval binds one exact tool, user submission and policy version; chat Y/N

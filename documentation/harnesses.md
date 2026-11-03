@@ -8,7 +8,7 @@ Provider protocols and native client integrations have separate owners.
 | --- | --- | --- |
 | Claude Code | `claude_code/adapter.py` and `context.py` | Anthropic Messages proxy; known auxiliary-request and context handling |
 | Codex | `codex/` launcher, lifecycle hooks and MCP approval adapter | Native tool hooks and standard elicitation forms; installed CLI/login stay native |
-| OpenCode | `opencode/` launcher, server plugin and reviewer bridge | Pinned V2 2.2.5 native before-tool hooks and native question forms; official `mini` interface |
+| OpenCode | `opencode/` launcher, server/TUI plugins and reviewer bridge | Pinned V2 2.2.5 native before-tool hooks and native question forms; full TUI by default, optional `mini` |
 | Shared | `components/` text helpers/process locks and parent-package services | Exact action contracts, rules, persistence, model review and token accounting |
 
 The generic API proxy continues to support Anthropic Messages, Chat Completions
