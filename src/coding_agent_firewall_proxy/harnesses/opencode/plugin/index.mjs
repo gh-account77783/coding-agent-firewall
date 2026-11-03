@@ -1,0 +1,153 @@
+// Official @opencode/plugin 2.2.5 server contract. No provider interception.
+// The SDK's Plugin.define is an identity helper; a structural export needs no
+// copied SDK or separately installed runtime dependency.
+import { spawn } from "node:child_process";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+export function bridge(config, data) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(config.python, ["-m", "coding_agent_firewall_proxy.harnesses.opencode.bridge",
+      "--config", config.path], { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+    let output = "", bytes = 0;
+    const timer = setTimeout(() => { child.kill(); reject(new Error("Firewall bridge deadline exceeded")); }, 135000);
+    child.stdout.on("data", chunk => {
+      bytes += chunk.length;
+      if (bytes > 1024 * 1024) { child.kill(); reject(new Error("Firewall bridge response too large")); }
+      else output += chunk;
+    });
+    child.stderr.resume(); // Private detailed activity is in backend.log.
+    child.on("error", error => { clearTimeout(timer); reject(error); });
+    child.on("close", code => {
+      clearTimeout(timer);
+      try {
+        const result = JSON.parse(output);
+        if (!["allow", "ask", "deny"].includes(result.effect)) throw new Error("Invalid firewall response");
+        if (code !== 0 && result.effect !== "deny") throw new Error("Firewall bridge exited unsuccessfully");
+        resolve(result);
+      } catch { reject(new Error("Firewall bridge unavailable or malformed; action withheld")); }
+    });
+    child.stdin.on("error", () => {});
+    child.stdin.end(JSON.stringify(data));
+  });
+}
+
+export async function setup(ctx, config, send = data => bridge(config, data)) {
+  if (ctx.app.version !== "2.2.5" || ctx.location.directory !== config.workspace)
+    throw new Error("Firewall requires OpenCode 2.2.5 and the configured local workspace");
+  let lane = Promise.resolve();
+  const submissions = new Map();
+  const waiting = new Map();
+  const registrations = [];
+  const activity = (phase, identity = "") => {
+    if (config.directory) appendFileSync(join(config.directory, "backend.log"),
+      `${new Date().toISOString()} INFO native_plugin phase=${phase} id=${identity}\n`);
+  };
+  const emit = (operation, event, extra = {}) => send({ operation, sessionID: event.sessionID,
+    workspace: config.workspace, ...extra });
+  registrations.push(await ctx.session.hook("prompt", async event => {
+    const session = await ctx.session.get({ sessionID: event.sessionID });
+    if ((session.data ?? session).parentID) throw new Error("Firewall does not support delegated sessions");
+    const result = await emit("prompt", event, { text: event.prompt.text, messageID: event.messageID });
+    if (result.effect !== "allow") throw new Error(result.reason);
+    submissions.set(event.sessionID, event.messageID);
+  }));
+  // Only our plugin-owned question invocation is allowed here. Explicit
+  // native deny rules are final and run before this evaluation hook.
+  registrations.push(await ctx.permission.hook("evaluate", event => {
+    if (event.action !== "question") return;
+    const pending = waiting.get(event.source?.id);
+    if (pending && pending.sessionID === event.sessionID && pending.messageID === event.source?.messageID) {
+      event.effect = "allow";
+    }
+  }));
+  registrations.push(await ctx.tool.hook("execute.before", async event => {
+    let unlock;
+    const previous = lane;
+    const slot = new Promise(resolve => { unlock = resolve; });
+    // A timed-out waiter must not let later tools overtake the still-live owner.
+    lane = previous.then(() => slot);
+    const submission = submissions.get(event.sessionID);
+    let result, pending, batch, queueTimer;
+    const action = { operation: "review", sessionID: event.sessionID, workspace: config.workspace,
+      tool: event.tool, id: event.id, messageID: event.messageID, input: structuredClone(event.input) };
+    try {
+      await Promise.race([previous, new Promise((_, reject) => {
+        queueTimer = setTimeout(() => reject(new Error("Firewall review queue expired")), 215000);
+      })]);
+      clearTimeout(queueTimer);
+      if (!submission || submission !== submissions.get(event.sessionID))
+        throw new Error("No fresh user submission or instruction changed while queued; action withheld");
+      result = await send(action);
+      if (result.effect === "deny") throw new Error(result.reason);
+      if (result.effect === "ask") {
+        batch = result.batch;
+        const resource = JSON.stringify({ tool: action.tool, input: action.input });
+        if (Buffer.byteLength(resource) > 64000) throw new Error("Exact action exceeds native approval display limit");
+        pending = { sessionID: event.sessionID, messageID: event.messageID };
+        waiting.set(event.id, pending);
+        const question = (await ctx.tool.list()).find(tool => tool.name === "question");
+        if (!question) throw new Error("Native OpenCode question tool is unavailable; action withheld");
+        const controller = new AbortController();
+        let settled = false, failure, answer;
+        const assertion = question.execute({ questions: [{
+          header: "Firewall approval",
+          question: `Firewall approval ${batch}. Workspace: ${config.workspace}\nSupervisor recommendation: ${result.recommendation ?? "uncertain"}\n${result.reason}\nExact pending action (JSON):\n${resource}\nRelease only this action once? Native permissions still apply. Chat Y/N does not answer this form.`,
+          options: [{ label: "Deny", description: "Withhold this exact action" },
+                    { label: "Approve once", description: "Release this exact action once" }],
+          multiple: false,
+        }] }, { sessionID: event.sessionID, agent: event.agent, messageID: event.messageID,
+          id: event.id, signal: controller.signal, progress: async () => {} })
+          .then(value => { answer = value; settled = true; }, error => { failure = error; settled = true; });
+        activity("native_form_open", event.id);
+        try {
+          while (!settled) {
+            if (Date.now() / 1000 >= result.deadline) throw new Error("Native firewall approval expired");
+            const check = await emit("check", event, { batch, action });
+            if (check.effect !== "ask") throw new Error(check.reason);
+            await sleep(150);
+          }
+          if (failure) throw failure;
+          const values = answer?.output?.answers;
+          const approved = equal(values, [["Approve once"]]);
+          activity(approved ? "native_form_approved" : "native_form_declined", event.id);
+          result = await emit("answer", event, { batch, action, reply: approved ? "once" : "reject" });
+          if (result.effect !== "allow") throw new Error(result.reason);
+        } finally {
+          controller.abort();
+          await Promise.race([assertion, sleep(1000)]);
+        }
+      }
+      if (!equal(action.input, event.input) || action.tool !== event.tool) throw new Error("Tool input changed during firewall review");
+    } catch (error) {
+      if (batch) await emit("cancel", event, { batch }).catch(() => {});
+      throw error;
+    } finally {
+      clearTimeout(queueTimer);
+      if (batch) waiting.delete(event.id);
+      unlock();
+    }
+  }));
+  registrations.push(await ctx.tool.hook("execute.after", async event => {
+    const result = await emit("result", event, { tool: event.tool, id: event.id, input: event.input,
+      status: event.status, result: event.status === "completed" ? event.result : { error: String(event.error) } });
+    if (result.effect !== "allow") throw new Error(result.reason);
+  }));
+  if (config.ready_path) writeFileSync(config.ready_path, JSON.stringify({
+    nonce: config.nonce, version: ctx.app.version, workspace: ctx.location.directory,
+  }));
+  return async () => {
+    for (const r of registrations.reverse()) await r.dispose();
+  };
+}
+
+export default {
+  id: "coding-agent-firewall",
+  async setup(ctx) {
+    const config = JSON.parse(readFileSync(process.env.CODING_AGENT_FIREWALL_OPENCODE_CONFIG, "utf8"));
+    return setup(ctx, config);
+  },
+};

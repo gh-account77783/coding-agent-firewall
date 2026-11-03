@@ -1,0 +1,187 @@
+"""Invocation-only launcher for pinned official OpenCode V2 native hooks."""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import time
+import uuid
+
+from ...contracts import FirewallError, digest, loads
+from ...rules import Policy
+from ..components.locking import run_lock
+
+VERSION = "2.2.5"
+
+
+def default_state_dir():
+    if sys.platform == "win32":
+        base = Path(os.getenv("LOCALAPPDATA", Path.home() / "AppData" / "Local")) / "CodingAgentFirewall"
+    elif sys.platform == "darwin":
+        base = Path.home() / "Library" / "Application Support" / "CodingAgentFirewall"
+    else:
+        base = Path(os.getenv("XDG_STATE_HOME", Path.home() / ".local" / "state")) / "coding-agent-firewall"
+    return base / "opencode"
+
+
+def command_for(path=None, *, state_dir=None):
+    resolved = Path(path).expanduser().resolve() if path else None
+    if resolved is None:
+        local = Path(state_dir or default_state_dir()) / "tools" / "node_modules" / "@opencode" / "cli" / "bin" / ("opencode.exe" if os.name == "nt" else "opencode")
+        resolved = local if local.is_file() else Path(shutil.which("opencode") or "__missing_opencode__")
+    if not resolved.is_file():
+        raise FirewallError("OpenCode V2 was not found. Run opencode setup, or use --opencode-path with the pinned executable.")
+    if resolved.suffix.lower() in {".cmd", ".ps1", ".bat"}:
+        resolved = resolved.parent / "node_modules" / "@opencode" / "cli" / "bin" / ("opencode.exe" if os.name == "nt" else "opencode")
+        if not resolved.is_file():
+            raise FirewallError("This is not the official V2 npm shim. Supply the native executable.")
+    return [str(resolved.resolve())]
+
+
+def validate_args(args):
+    if args and args[0] not in {"run", "mini"} and not args[0].startswith("-"):
+        raise FirewallError("Use run, mini or the default interactive profile. Other native commands require --firewall off.")
+    for value in args:
+        if value == "--":
+            break
+        if value.split("=", 1)[0] in {"--auto", "--server", "--fork", "--continue", "-c"}:
+            raise FirewallError("Automatic approval, external servers, forks and implicit resume are outside this profile. Use resume SESSION_ID.")
+
+
+def save(path, value):
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(value, indent=2), encoding="utf-8")
+    if os.name != "nt":
+        temporary.chmod(0o600)
+    temporary.replace(path)
+
+
+def launch(command, native, args, env):
+    validate_args(native)
+    version = subprocess.run(command + ["--version"], capture_output=True, text=True, timeout=15, env=env)
+    if version.returncode != 0 or version.stdout.strip().removeprefix("opencode v") != VERSION:
+        raise FirewallError("Native OpenCode version must be exactly " + VERSION + "; V1 is a separate CLI channel.")
+    workspace = Path(args.workspace).expanduser().resolve()
+    directory = Path(args.state_dir).expanduser().resolve() / "workspaces" / digest(str(workspace))[:24]
+    path = directory / "native-config.json"
+    previous = loads(path.read_bytes()) if path.exists() else {}
+    config = {"version": 1, "directory": str(directory), "workspace": str(workspace), "path": str(path),
+              "python": sys.executable, "supervisor_url": args.supervisor_url or previous.get("supervisor_url", "http://127.0.0.1:11434"),
+              "supervisor_model": args.supervisor_model or previous.get("supervisor_model", "gemma4:e4b"),
+              "rules": str(Path(args.rules).resolve()) if args.rules else previous.get("rules"),
+              "policy": str(Path(args.policy).resolve()) if args.policy else previous.get("policy"),
+              "review_timeout": 120, "approval_timeout": 90,
+              "ready_path": str(directory / "plugin-ready.json"), "nonce": uuid.uuid4().hex}
+    Policy.load(Path(config["rules"]) if config["rules"] else None,
+                Path(config["policy"]) if config["policy"] else None)
+    content = loads(env.get("OPENCODE_CONFIG_CONTENT", "{}"))
+    if not isinstance(content, dict) or not isinstance(content.get("plugins", []), list):
+        raise FirewallError("OPENCODE_CONFIG_CONTENT must be an object with a plugins array.")
+    plugin = Path(__file__).parent / "plugin"
+    content["plugins"] = [*content.get("plugins", []), str(plugin.resolve())]
+    child_env = {**env, "OPENCODE_CONFIG_CONTENT": json.dumps(content),
+                 "CODING_AGENT_FIREWALL_OPENCODE_CONFIG": str(path)}
+    with run_lock(directory):
+        save(path, config)
+        # Same isolated server configuration, no model inference. Detect disabled,
+        # missing and incompatible plugins before starting a coding conversation.
+        # plugin.list reports installed descriptors without initializing hooks;
+        # agent.list warms the location runtime and actually registers them.
+        probe = subprocess.run(command + ["api", "agent.list", "--standalone"], env=child_env,
+                               cwd=workspace, capture_output=True, timeout=45)
+        ready = Path(config["ready_path"])
+        expected = {"nonce": config["nonce"], "version": VERSION, "workspace": str(workspace)}
+        if probe.returncode != 0 or not ready.exists() or loads(ready.read_bytes()) != expected:
+            raise FirewallError("OpenCode firewall plugin did not register successfully; coding launch withheld. Check native plugin policy/configuration.")
+        print(f"Firewall ON: OpenCode {VERSION}, official native tool/permission hooks.", file=sys.stderr)
+        print("Firewall approvals use native question forms: Deny or Approve once. Chat Y/N and native Always do not approve them.", file=sys.stderr)
+        print(f"Backend log: {directory / 'backend.log'}", file=sys.stderr)
+        print(f"Journal directory: {directory / 'sessions'}", file=sys.stderr)
+        print("Activity: coding-agent-firewall opencode status --watch (use the same --state-dir/--workspace).", file=sys.stderr)
+        # Pin-specific supported UI: mini renders plugin-owned native questions;
+        # the full TUI's pending form remained invisible in the real pilot.
+        interactive = native if native[:1] in (["mini"], ["run"]) else ["mini", *native]
+        child = subprocess.Popen(command + ["--standalone"] + interactive, env=child_env, cwd=workspace)
+        try:
+            return child.wait()
+        except KeyboardInterrupt:
+            return 130
+        finally:
+            if child.poll() is None:
+                child.terminate()
+                try:
+                    child.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    child.kill()
+                    child.wait()
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(prog="coding-agent-firewall opencode")
+    parser.add_argument("--opencode-path", help="official pinned V2 native executable")
+    parser.add_argument("--state-dir", default=str(default_state_dir()))
+    parser.add_argument("--workspace", default=str(Path.cwd()))
+    parser.add_argument("--rules")
+    parser.add_argument("--policy")
+    parser.add_argument("--supervisor-url")
+    parser.add_argument("--supervisor-model")
+    parser.add_argument("--firewall", choices=("on", "off"), default="on")
+    parser.add_argument("--watch", action="store_true")
+    before, separator, native = list(argv), False, []
+    if "--" in before:
+        index = before.index("--")
+        before, native, separator = before[:index], before[index + 1:], True
+    args, rest = parser.parse_known_args(before)
+    if not separator:
+        native = rest
+    elif rest:
+        parser.error("Unrecognized wrapper options: " + " ".join(rest))
+    try:
+        if native[:1] == ["setup"]:
+            tool_dir = Path(args.state_dir).expanduser().resolve() / "tools"
+            npm = shutil.which("npm.cmd" if os.name == "nt" else "npm")
+            if not npm:
+                raise FirewallError("Install Node/npm first, or provide an already installed pinned executable.")
+            installer = [npm]
+            if os.name == "nt":
+                # Invoke npm's JS entry directly: .cmd shims can interpret shell
+                # metacharacters in a user-selected state path on Windows.
+                node = shutil.which("node")
+                entry = Path(npm).parent / "node_modules" / "npm" / "bin" / "npm-cli.js"
+                if not node or not entry.is_file():
+                    raise FirewallError("Cannot resolve the official npm JS entry. Install @opencode/cli@2.2.5 separately and supply --opencode-path.")
+                installer = [node, str(entry)]
+            return subprocess.call(installer + ["install", "--prefix", str(tool_dir), "--no-audit", "--no-fund", "--save-exact", "@opencode/cli@" + VERSION])
+        if native[:1] == ["status"]:
+            directory = Path(args.state_dir).expanduser().resolve() / "workspaces" / digest(str(Path(args.workspace).resolve()))[:24]
+            path = directory / "backend.log"
+            print(f"Backend log: {path}", flush=True)
+            position = 0
+            while True:
+                if path.exists():
+                    with path.open(encoding="utf-8", errors="replace") as stream:
+                        stream.seek(position)
+                        print(stream.read(), end="", flush=True)
+                        position = stream.tell()
+                if not args.watch:
+                    return 0
+                time.sleep(.3)
+        if native[:1] == ["resume"]:
+            if len(native) < 2 or native[1].startswith("-"):
+                raise FirewallError("Use opencode resume SESSION_ID (the native OpenCode session ID).")
+            native = ["--session", native[1], *native[2:]]
+        command = command_for(args.opencode_path, state_dir=args.state_dir)
+        env = os.environ.copy()  # Credentials stay owned by OpenCode; never parsed here.
+        if args.firewall == "off":
+            print("Firewall OFF: unchanged native OpenCode invocation.", file=sys.stderr)
+            return subprocess.call(command + native, cwd=Path(args.workspace).resolve(), env=env)
+        return launch(command, native, args, env)
+    except KeyboardInterrupt:
+        return 130
+    except (FirewallError, OSError, subprocess.TimeoutExpired) as exc:
+        parser.error(str(exc))

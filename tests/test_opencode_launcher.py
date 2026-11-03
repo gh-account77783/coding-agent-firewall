@@ -1,0 +1,67 @@
+"""Invocation-only settings, native registration gate and OFF behavior."""
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from coding_agent_firewall_proxy.contracts import FirewallError
+from coding_agent_firewall_proxy.harnesses.opencode import launcher
+
+
+def arguments(tmp_path):
+    return SimpleNamespace(workspace=str(tmp_path), state_dir=str(tmp_path / "state"),
+                           rules=None, policy=None, supervisor_url=None, supervisor_model=None)
+
+
+@pytest.mark.parametrize("native,expected", [([], ["mini"]), (["--session", "native"], ["mini", "--session", "native"]),
+                                          (["run", "Read fixture"], ["run", "Read fixture"])])
+def test_native_settings_and_registration_gate(tmp_path, monkeypatch, native, expected):
+    launched = []
+    owner_env = {"OPENCODE_CONFIG_CONTENT": json.dumps({"model": "native/model", "providers": {"native": {"settings": {"unchanged": True}}}})}
+    original = owner_env.copy()
+    def diagnostic(command, **kwargs):
+        if "--version" in command:
+            return SimpleNamespace(returncode=0, stdout="opencode v2.2.5\n")
+        assert command == ["fixture-exe", "api", "agent.list", "--standalone"]
+        config = json.loads(Path(kwargs["env"]["CODING_AGENT_FIREWALL_OPENCODE_CONFIG"]).read_text())
+        launcher.save(Path(config["ready_path"]), {"nonce": config["nonce"], "version": launcher.VERSION, "workspace": config["workspace"]})
+        return SimpleNamespace(returncode=0)
+    def popen(command, **kwargs):
+        launched.append((command, kwargs))
+        return SimpleNamespace(wait=lambda: 0, poll=lambda: 0)
+    monkeypatch.setattr(launcher.subprocess, "run", diagnostic)
+    monkeypatch.setattr(launcher.subprocess, "Popen", popen)
+    assert launcher.launch(["fixture-exe"], native, arguments(tmp_path), owner_env) == 0
+    assert launched[0][0] == ["fixture-exe", "--standalone", *expected]
+    env = launched[0][1]["env"]
+    content = json.loads(env["OPENCODE_CONFIG_CONTENT"])
+    assert content["model"] == "native/model"
+    assert content["providers"]["native"]["settings"] == {"unchanged": True}
+    assert len(content["plugins"]) == 1
+    assert owner_env == original
+    assert not (tmp_path / "opencode.json").exists()
+
+
+def test_missing_plugin_never_launches_coding_client(tmp_path, monkeypatch):
+    monkeypatch.setattr(launcher.subprocess, "run", lambda cmd, **kw:
+                        SimpleNamespace(returncode=0, stdout="opencode v2.2.5\n"))
+    monkeypatch.setattr(launcher.subprocess, "Popen", lambda *a, **kw: pytest.fail("unguarded coding client started"))
+    with pytest.raises(FirewallError, match="did not register"):
+        launcher.launch(["fixture"], [], arguments(tmp_path), {})
+
+
+def test_off_forwards_without_plugin_or_provider_override(tmp_path, monkeypatch):
+    received = []
+    monkeypatch.setattr(launcher, "command_for", lambda *a, **kw: ["fixture"])
+    monkeypatch.setattr(launcher.subprocess, "call", lambda cmd, **kw: received.append((cmd, kw)) or 0)
+    assert launcher.main(["--firewall", "off", "--workspace", str(tmp_path), "--", "--version"]) == 0
+    assert received[0][0] == ["fixture", "--version"]
+    assert "CODING_AGENT_FIREWALL_OPENCODE_CONFIG" not in received[0][1]["env"]
+
+
+def test_custom_setup_directory_is_resolvable(tmp_path):
+    exe = tmp_path / "tools/node_modules/@opencode/cli/bin" / ("opencode.exe" if launcher.os.name == "nt" else "opencode")
+    exe.parent.mkdir(parents=True)
+    exe.write_text("fixture")
+    assert launcher.command_for(state_dir=tmp_path) == [str(exe.resolve())]

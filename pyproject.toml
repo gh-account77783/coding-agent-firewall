@@ -58,5 +58,8 @@ version = {attr = "coding_agent_firewall_proxy.__version__"}
 where = ["src"]
 include = ["coding_agent_firewall_proxy*"]
 
+[tool.setuptools.package-data]
+"coding_agent_firewall_proxy.harnesses.opencode" = ["plugin/*.mjs", "plugin/package.json"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]

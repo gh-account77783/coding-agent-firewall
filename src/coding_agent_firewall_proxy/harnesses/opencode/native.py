@@ -1,0 +1,201 @@
+"""OpenCode V2 lifecycle adapter. The native harness owns execution and its UI."""
+from __future__ import annotations
+
+import asyncio
+import time
+import uuid
+from pathlib import Path
+
+from ...contracts import Action, FirewallError, Review, digest, dumps
+from ...reviewing import ReviewService
+from ...rules import Policy
+from ...state import Store
+from ...tool_effects import contract_for
+
+
+def session_directory(config, native_id):
+    if not isinstance(native_id, str) or not native_id or len(native_id) > 256:
+        raise FirewallError("Missing native OpenCode session identity.")
+    return Path(config["directory"]) / "sessions" / digest(native_id)[:32]
+
+
+def action_for(event):
+    action = Action(event.get("id"), event.get("tool"), "function", event.get("input"), {})
+    action.validate()
+    return action
+
+
+def effect_for(action):
+    # Preserve the native name/arguments used by deterministic rules and the UI.
+    # Only the effect-contract lookup translates verified V2 invocation shapes.
+    name, args = action.name, action.arguments
+    aliases = {"shell": ("Bash", {**args, "command": args.get("command")}),
+               "read": ("Read", {**args, "file_path": args.get("path")}),
+               "write": ("Write", {**args, "file_path": args.get("path")}),
+               "patch": ("apply_patch", args)}
+    lookup = aliases.get(name)
+    return contract_for(Action(action.call_id, lookup[0], "function", lookup[1], {}) if lookup else action, {})
+
+
+class NativeAdapter:
+    def __init__(self, config, native_id, supervisor):
+        self.config = config
+        self.directory = session_directory(config, native_id)
+        self.session = "oc_" + digest(native_id)[:32]
+        self.store = Store(self.directory / "sessions.sqlite3", timeout=2)
+        if self.store.selected != self.session:
+            self.store.select(self.session, create=True)
+        self.store.bind_harness(self.session, "opencode-native", native_id)
+        self.reviewer = ReviewService(supervisor, self.store, self.policy)
+
+    def close(self):
+        self.store.close()
+
+    def policy(self):
+        return Policy.load(Path(self.config["rules"]) if self.config.get("rules") else None,
+                           Path(self.config["policy"]) if self.config.get("policy") else None)
+
+    def latest(self):
+        return next((e for e in reversed(self.store.history(self.session)) if e["kind"] == "user"), None)
+
+    def cancel(self, reason):
+        pending = self.store.pending(self.session)
+        if pending:
+            self.store.event(self.session, "canceled", {"batch": pending["id"], "reason": reason})
+            self.store.set_pending(self.session, None)
+
+    def valid_pending(self, event):
+        pending = self.store.pending(self.session)
+        user = self.latest()
+        if (not pending or pending["id"] != event.get("batch")
+                or pending["binding"] != digest(event.get("action"))
+                or pending["submission"] != (user["seq"] if user else None)
+                or pending["policy"] != self.policy().version
+                or pending["deadline"] <= time.time()):
+            raise FirewallError("Firewall approval expired or changed; no action released.")
+        return pending
+
+    def release(self, batch, source):
+        if self.policy().version != batch["policy"]:
+            raise FirewallError("Policy changed before release; no action approved.")
+        self.store.event(self.session, "authorized", {"batch": batch["id"], "source": source, "policy": batch["policy"]})
+        self.store.event(self.session, "release_attempted", {"batch": batch["id"], "actions": batch["actions"],
+                         "delivery": "opencode_tool_before", "execution": "unknown"})
+        self.store.check_storage(self.session)
+
+    async def process(self, event):
+        operation = event.get("operation")
+        if operation == "prompt":
+            text, message = event.get("text"), event.get("messageID")
+            if not isinstance(text, str) or not isinstance(message, str) or not message:
+                raise FirewallError("Invalid native user submission.")
+            if text.strip().upper() in {"Y", "N"}:
+                return {"effect": "deny", "reason": "Chat Y/N does not approve a firewall action. Answer the native Firewall approval form instead."}
+            with self.store.transaction():
+                prior = next((e for e in self.store.history(self.session) if e["kind"] == "user"
+                              and e["data"].get("messageID") == message), None)
+                if prior:
+                    if prior["data"]["text"] != text:
+                        raise FirewallError("Native user message identity was reused with different text.")
+                    return {"effect": "allow"}
+                self.cancel("new user submission")
+                self.store.event(self.session, "user", {"text": text, "messageID": message, "provider": "opencode-native"})
+                self.store.check_storage(self.session)
+            return {"effect": "allow"}
+        if operation in {"check", "answer"}:
+            try:
+                with self.store.transaction():
+                    pending = self.valid_pending(event)
+                    if operation == "check":
+                        return {"effect": "ask"}
+                    approved = event.get("reply") == "once"
+                    self.store.set_pending(self.session, None)
+                    self.store.event(self.session, "human_answer", {"batch": pending["id"],
+                        "answer": "Y" if approved else "N", "transport": "opencode_native_question"})
+                    if approved:
+                        self.release(pending, "human")
+                    else:
+                        self.store.event(self.session, "canceled", {"batch": pending["id"], "reason": "native approval declined"})
+                    return {"effect": "allow" if approved else "deny", "reason": "Native operator decision for this exact action."}
+            except FirewallError:
+                # The failed validation transaction rolled back. Persist the
+                # cancellation separately, so expired approvals cannot linger.
+                with self.store.transaction():
+                    pending = self.store.pending(self.session)
+                    if pending and pending["id"] == event.get("batch"):
+                        self.cancel("stale approval, deadline or policy change")
+                raise
+        if operation == "cancel":
+            with self.store.transaction():
+                pending = self.store.pending(self.session)
+                if pending and pending["id"] == event.get("batch"):
+                    self.cancel("native approval canceled or unavailable")
+            return {"effect": "deny"}
+        if operation == "result":
+            action = action_for(event)
+            released = any(e["kind"] == "release_attempted" and action.record() in e["data"]["actions"]
+                           for e in self.store.history(self.session))
+            self.store.event(self.session, "result" if released else "unmatched_result", {
+                "call_id": action.call_id, "content_hash": digest(event.get("result")),
+                "metadata": {"reported_by": "opencode_execute_after", "execution": event.get("status"),
+                             "success": "unknown", "bytes": len(dumps(event.get("result")).encode())}})
+            self.store.check_storage(self.session)
+            return {"effect": "allow"}
+        if operation != "review":
+            raise FirewallError("Unsupported native OpenCode event.")
+        action = action_for(event)
+        with self.store.transaction():
+            user = self.latest()
+            if not user:
+                raise FirewallError("No user instruction recorded. Submit a new task after enabling the firewall.")
+            if self.store.pending(self.session):
+                # A plugin lease serializes tools; leftover pending means a prior
+                # process ended. Never transfer its human decision to this call.
+                self.cancel("orphaned native callback")
+            if any(e["kind"] == "release_attempted" and any(a["call_id"] == action.call_id for a in e["data"]["actions"])
+                   for e in self.store.history(self.session)):
+                raise FirewallError("Native call ID was already released; replay denied.")
+            policy = self.policy()
+            outcome = policy.decide(action)
+            batch = {"id": uuid.uuid4().hex, "actions": [action.record()], "rule_outcomes": [outcome],
+                     "policy": policy.version, "provider": "opencode-native", "submission": user["seq"]}
+            self.store.event(self.session, "proposed", batch)
+            if outcome == "DENY" or action.name in {"subagent", "opencode", "schedule", "task"}:
+                reason = "Deterministic DENY" if outcome == "DENY" else "Delegation/background agent execution is outside the initial scope"
+                self.store.event(self.session, "denied", {"batch": batch["id"], "reason": reason})
+                return {"effect": "deny", "reason": reason}
+        review = None
+        if outcome == "REVIEW":
+            contract = effect_for(action)
+            if contract["capability"] == "unknown":
+                review = Review(None, "Human approval required: tool effects are outside supported contracts.")
+                self.reviewer.record_review(self.session, batch["id"], review, source="effect_gate")
+            else:
+                reviewed = {**batch, "actions": [{"call_id": action.call_id, "name": action.name,
+                    "kind": action.kind, "arguments": action.arguments, "effect_contract": contract,
+                    "working_directory": self.config["workspace"]}], "fixed_allow_call_ids": []}
+                history = self.store.supervisor_compact_history(self.session)
+                # The current proposal already has its explicit CURRENT_BATCH slot.
+                history = [e for e in history if not (e.get("kind") == "action" and e.get("batch") == batch["id"])]
+                try:
+                    messages = await self.reviewer.context_messages(self.session, policy, history, reviewed)
+                    review, _ = await asyncio.wait_for(self.reviewer.review_actions(
+                        self.session, policy, history, reviewed, messages), self.config.get("review_timeout", 120))
+                except (asyncio.TimeoutError, OSError) as exc:
+                    review = Review(None, "Reviewer unavailable; human approval required (" + type(exc).__name__ + ").")
+                    self.reviewer.record_review(self.session, batch["id"], review, source="supervisor")
+        with self.store.transaction():
+            if self.latest()["seq"] != user["seq"] or self.policy().version != policy.version:
+                raise FirewallError("User instruction or policy changed during review; no action released.")
+            if review is None or review.auto_pass:
+                self.release(batch, "rules" if review is None else "supervisor")
+                return {"effect": "allow"}
+            pending = {**batch, "binding": digest(event), "deadline": time.time() + self.config.get("approval_timeout", 90),
+                       "reason": review.reason, "recommendation": review.recommendation}
+            # Save the exact event: later approval must prove byte-equivalent JSON
+            # identity, policy and latest submission. Never trust an upstream echo.
+            self.store.set_pending(self.session, pending)
+            self.store.event(self.session, "waiting_for_user", {"batch": batch["id"]})
+            self.store.check_storage(self.session)
+            return {"effect": "ask", "batch": batch["id"], "reason": review.reason,
+                    "recommendation": review.recommendation, "deadline": pending["deadline"]}

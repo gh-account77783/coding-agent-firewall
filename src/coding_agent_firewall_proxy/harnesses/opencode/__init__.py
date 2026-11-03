@@ -1,1 +1,1 @@
-"""OpenCode's native Chat Completions profile."""
+"""Pinned official OpenCode V2 native tool hooks and approval forms."""

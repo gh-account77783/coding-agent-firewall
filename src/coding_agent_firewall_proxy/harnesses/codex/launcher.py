@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import argparse
-import contextlib
 import json
 import os
 from pathlib import Path
@@ -14,7 +13,7 @@ import uuid
 
 import httpx
 
-from ...contracts import FirewallError, LockBusy
+from ...contracts import FirewallError
 
 
 def default_state_dir():
@@ -115,30 +114,8 @@ def workspace_for(args):
     return root.resolve()
 
 
-@contextlib.contextmanager
-def run_lock(directory, *, name="launcher.lock"):
-    """OS lock releases on crashes; never remove/rebuild the session journal."""
-    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-    handle = (directory / name).open("a+b")
-    handle.seek(0)
-    try:
-        if os.name == "nt":
-            import msvcrt
-            if handle.read(1) == b"":
-                handle.write(b"0")
-                handle.flush()
-            handle.seek(0)
-            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
-        else:
-            import fcntl
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError as exc:
-        handle.close()
-        raise LockBusy("This firewall conversation is already open in another launcher.") from exc
-    try:
-        yield
-    finally:
-        handle.close()
+# Compatibility export; locking has one shared owner.
+from ..components.locking import run_lock
 
 
 def session_directory(root, name, native_args):
