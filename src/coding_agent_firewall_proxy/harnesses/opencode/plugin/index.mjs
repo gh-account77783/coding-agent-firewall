@@ -4,6 +4,7 @@
 import { spawn } from "node:child_process";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { choiceForms } from "./choice-form.mjs";
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -42,6 +43,8 @@ export async function setup(ctx, config, send = data => bridge(config, data)) {
   const submissions = new Map();
   const waiting = new Map();
   const registrations = [];
+  const forms = config.native_choice_forms ? await choiceForms(ctx) : undefined;
+  if (forms) registrations.push(forms);
   const activity = (phase, identity = "") => {
     if (config.directory) appendFileSync(join(config.directory, "backend.log"),
       `${new Date().toISOString()} INFO native_plugin phase=${phase} id=${identity}\n`);
@@ -89,18 +92,21 @@ export async function setup(ctx, config, send = data => bridge(config, data)) {
         if (Buffer.byteLength(resource) > 64000) throw new Error("Exact action exceeds native approval display limit");
         pending = { sessionID: event.sessionID, messageID: event.messageID };
         waiting.set(event.id, pending);
-        const question = (await ctx.tool.list()).find(tool => tool.name === "question");
-        if (!question) throw new Error("Native OpenCode question tool is unavailable; action withheld");
+        const question = forms ? undefined : (await ctx.tool.list()).find(tool => tool.name === "question");
+        if (!forms && !question) throw new Error("Native OpenCode question tool is unavailable; action withheld");
         const controller = new AbortController();
         let settled = false, failure, answer;
-        const assertion = question.execute({ questions: [{
+        const prompt = {
           header: "Firewall approval",
           question: `Firewall approval ${batch}. Workspace: ${config.workspace}\nSupervisor recommendation: ${result.recommendation ?? "uncertain"}\n${result.reason}\nExact pending action (JSON):\n${resource}\nRelease only this action once? Native permissions still apply. Chat Y/N does not answer this form.`,
           options: [{ label: "Deny", description: "Withhold this exact action" },
                     { label: "Approve once", description: "Release this exact action once" }],
           multiple: false,
-        }] }, { sessionID: event.sessionID, agent: event.agent, messageID: event.messageID,
-          id: event.id, signal: controller.signal, progress: async () => {} })
+        };
+        const assertion = (forms ? forms.ask(prompt, event, controller.signal) :
+          question.execute({ questions: [prompt] }, { sessionID: event.sessionID,
+            agent: event.agent, messageID: event.messageID, id: event.id,
+            signal: controller.signal, progress: async () => {} }))
           .then(value => { answer = value; settled = true; }, error => { failure = error; settled = true; });
         activity("native_form_open", event.id);
         try {

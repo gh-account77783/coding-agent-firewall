@@ -56,12 +56,21 @@ experimental, not a measured probability of safety.
 
 ## Approve, resume and switch off
 
-A native **Firewall approval** question shows the workspace, recommendation,
-explanation and exact action JSON. **Deny** is first. Select **Approve once** to
+A native **Firewall approval** form shows the workspace, recommendation,
+explanation and exact action JSON. The full TUI offers only **Deny** and
+**Approve once**, with no custom-text answer. **Deny** is first. Select **Approve once** to
 release only that action. Esc, Deny, a custom answer such as Y, expired approval,
 changed policy or a newer user task withholds it. Chat Y/N does not approve tools.
 Native permission checks still run separately; native Always permissions do not
 answer the firewall form.
+
+For full-TUI approvals, a small official RPC exposes pending presentation data;
+the TUI creates a native form with `custom: false`. It never submits an answer.
+The server accepts the native form event only after matching its ID, session and
+exact field specification. The RPC has no approve/deny method. Policy/action/
+submission/deadline checks still apply. This avoids the pinned built-in question
+tool, which hard-codes `custom: true`. Optional `mini` retains that built-in tool;
+its custom answers remain non-approvals.
 
 Keep the native session ID shown by OpenCode on exit:
 

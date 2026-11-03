@@ -111,7 +111,9 @@ errors reject the call in the tested pin, but native hook coverage/unloading and
 other plugins still depend on the trusted host. This is neither an OS sandbox nor
 atomic multi-tool enforcement. Native policy denies and execution permissions
 remain independent. Full TUI and optional `mini` use native forms; a small official
-TUI adapter refreshes the native form list without creating or answering approvals.
+TUI adapter creates choice-only native forms from pending server specifications
+and refreshes the form list without answering approvals. Only matched native form
+events can reach the existing one-shot approval checks; its RPC cannot approve.
 Wider platform acceptance remains open. The retired V1 proxy profile is
 archived and its identifying HTTP header is rejected. See
 [OpenCode scope](documentation/opencode.md) for exact restrictions.

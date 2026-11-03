@@ -4,6 +4,7 @@
 // list and will not fetch again. Never mutate the host's store or submit answers.
 import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { presentChoiceForms } from "./choice-form.mjs";
 
 export async function setup(ctx, config) {
   if (ctx.app.version !== "2.2.5" || ctx.location?.directory !== config.workspace)
@@ -51,7 +52,9 @@ export async function setup(ctx, config) {
       void refresh(sessionID).catch(failed);
     }
   });
+  let stopChoices;
   try {
+    if (config.native_choice_forms) stopChoices = await presentChoiceForms(ctx);
     // Startup/reconnect can miss live events. Read pending native forms once;
     // this does not create, answer or approve any form.
     const response = await ctx.client.form.list({ location: ctx.location });
@@ -60,8 +63,8 @@ export async function setup(ctx, config) {
       await refresh(form.sessionID);
     }
     log("ready");
-  } catch (error) { stop(); disposed = true; throw error; }
-  return () => { disposed = true; stop(); tracked.clear(); };
+  } catch (error) { stop(); disposed = true; await stopChoices?.(); throw error; }
+  return async () => { disposed = true; stop(); tracked.clear(); await stopChoices?.(); };
 }
 
 export default {

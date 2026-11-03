@@ -102,6 +102,7 @@ def launch(command, native, args, env):
               "rules": str(Path(args.rules).resolve()) if args.rules else previous.get("rules"),
               "policy": str(Path(args.policy).resolve()) if args.policy else previous.get("policy"),
               "review_timeout": 120, "approval_timeout": 90,
+              "native_choice_forms": native[:1] not in (["mini"], ["run"]),
               "ready_path": str(directory / "plugin-ready.json"), "nonce": uuid.uuid4().hex}
     Policy.load(Path(config["rules"]) if config["rules"] else None,
                 Path(config["policy"]) if config["policy"] else None)

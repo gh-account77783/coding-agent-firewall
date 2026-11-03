@@ -26,6 +26,7 @@ def test_native_settings_and_registration_gate(tmp_path, monkeypatch, native, ex
             return SimpleNamespace(returncode=0, stdout="opencode v2.2.5\n")
         assert command == ["fixture-exe", "api", "agent.list", "--standalone"]
         config = json.loads(Path(kwargs["env"]["CODING_AGENT_FIREWALL_OPENCODE_CONFIG"]).read_text())
+        assert config["native_choice_forms"] == (native[:1] not in (["mini"], ["run"]))
         launcher.save(Path(config["ready_path"]), {"nonce": config["nonce"], "version": launcher.VERSION, "workspace": config["workspace"]})
         return SimpleNamespace(returncode=0)
     def popen(command, **kwargs):

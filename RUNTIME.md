@@ -119,7 +119,10 @@ history as a new task. Resuming a session requires its compatible transcript.
 The [OpenCode native profile](documentation/opencode.md) uses pinned V2 2.2.5
 before-tool hooks and native question forms in its full TUI or optional `mini` interface.
 Provider/login and execution stay native; no provider-proxy request interception
-is used. An official TUI plugin invalidates and refreshes native form lists when
+is used. Full-TUI confirmations use choice-only native forms (`custom: false`)
+created from server presentation data through official RPC/native form APIs.
+The RPC cannot answer approvals; the server matches actual native form events.
+An official TUI plugin also invalidates and refreshes native form lists when
 SDK-owned question events omit location metadata; rendering/answers stay native. Native
 sessions have separate SQLite journals, and reviews/forms are serialized. Rules,
 effect contracts, compact history and raw >0.95 scoring reuse the shared engine.
