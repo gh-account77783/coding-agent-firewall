@@ -2,5 +2,8 @@
   "name": "coding-agent-firewall-opencode-plugin",
   "private": true,
   "type": "module",
-  "exports": "./index.mjs"
+  "exports": {
+    ".": "./index.mjs",
+    "./tui": "./tui.mjs"
+  }
 }

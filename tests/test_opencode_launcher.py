@@ -14,7 +14,8 @@ def arguments(tmp_path):
                            rules=None, policy=None, supervisor_url=None, supervisor_model=None)
 
 
-@pytest.mark.parametrize("native,expected", [([], ["mini"]), (["--session", "native"], ["mini", "--session", "native"]),
+@pytest.mark.parametrize("native,expected", [([], []), (["--session", "native"], ["--session", "native"]),
+                                          (["mini"], ["mini"]),
                                           (["run", "Read fixture"], ["run", "Read fixture"])])
 def test_native_settings_and_registration_gate(tmp_path, monkeypatch, native, expected):
     launched = []
@@ -64,4 +65,49 @@ def test_custom_setup_directory_is_resolvable(tmp_path):
     exe = tmp_path / "tools/node_modules/@opencode/cli/bin" / ("opencode.exe" if launcher.os.name == "nt" else "opencode")
     exe.parent.mkdir(parents=True)
     exe.write_text("fixture")
+    assert launcher.command_for(state_dir=tmp_path) == [str(exe.resolve())]
+
+
+def test_register_existing_tool_and_resolve_without_long_path(tmp_path, monkeypatch):
+    exe = tmp_path / "existing tool" / "opencode.exe"
+    exe.parent.mkdir()
+    exe.write_bytes(b"fixture")
+    state = tmp_path / "state"
+    checked = []
+    def version(command, **kwargs):
+        checked.append(command)
+        return SimpleNamespace(returncode=0, stdout="opencode v2.2.5\n")
+    monkeypatch.setattr(launcher.subprocess, "run", version)
+    monkeypatch.setattr(launcher.subprocess, "call", lambda *a, **kw: pytest.fail("unexpected npm install"))
+    assert launcher.main(["setup", "--state-dir", str(state), "--opencode-path", str(exe)]) == 0
+    assert checked == [[str(exe.resolve()), "--version"]]
+    assert launcher.command_for(state_dir=state) == [str(exe.resolve())]
+    # Explicit override remains available, but a stale registration cannot fall
+    # through to an unrelated/global CLI when no override is supplied.
+    exe.unlink()
+    with pytest.raises(FirewallError, match="moved or is missing"):
+        launcher.command_for(state_dir=state)
+
+
+def test_wrong_version_never_replaces_registration(tmp_path, monkeypatch):
+    exe = tmp_path / "opencode.exe"
+    exe.write_bytes(b"fixture")
+    record = tmp_path / "state" / "tool.json"
+    launcher.save(record, {"version": 1, "cli_version": launcher.VERSION, "executable": "preserve"})
+    before = record.read_bytes()
+    monkeypatch.setattr(launcher.subprocess, "run", lambda *a, **kw:
+                        SimpleNamespace(returncode=0, stdout="opencode v1.19.5\n"))
+    with pytest.raises(SystemExit):
+        launcher.main(["setup", "--state-dir", str(record.parent), "--opencode-path", str(exe)])
+    assert record.read_bytes() == before
+
+
+def test_setup_reuses_managed_pin_without_npm(tmp_path, monkeypatch):
+    exe = tmp_path / "tools/node_modules/@opencode/cli/bin" / ("opencode.exe" if launcher.os.name == "nt" else "opencode")
+    exe.parent.mkdir(parents=True)
+    exe.write_bytes(b"fixture")
+    monkeypatch.setattr(launcher.subprocess, "run", lambda *a, **kw:
+                        SimpleNamespace(returncode=0, stdout="opencode v2.2.5\n"))
+    monkeypatch.setattr(launcher.subprocess, "call", lambda *a, **kw: pytest.fail("unexpected reinstall"))
+    assert launcher.main(["setup", "--state-dir", str(tmp_path)]) == 0
     assert launcher.command_for(state_dir=tmp_path) == [str(exe.resolve())]

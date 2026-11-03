@@ -28,11 +28,26 @@ def default_state_dir():
     return base / "opencode"
 
 
+def managed_executable(state_dir):
+    return Path(state_dir) / "tools" / "node_modules" / "@opencode" / "cli" / "bin" / ("opencode.exe" if os.name == "nt" else "opencode")
+
+
 def command_for(path=None, *, state_dir=None):
+    state_dir = Path(state_dir or default_state_dir()).expanduser().resolve()
     resolved = Path(path).expanduser().resolve() if path else None
     if resolved is None:
-        local = Path(state_dir or default_state_dir()) / "tools" / "node_modules" / "@opencode" / "cli" / "bin" / ("opencode.exe" if os.name == "nt" else "opencode")
-        resolved = local if local.is_file() else Path(shutil.which("opencode") or "__missing_opencode__")
+        registration = state_dir / "tool.json"
+        if registration.exists():
+            record = loads(registration.read_bytes())
+            if (not isinstance(record, dict) or record.get("version") != 1
+                    or record.get("cli_version") != VERSION or not isinstance(record.get("executable"), str)):
+                raise FirewallError("Invalid OpenCode tool registration. Run opencode setup again.")
+            resolved = Path(record["executable"])
+            if not resolved.is_absolute() or not resolved.is_file():
+                raise FirewallError("Registered OpenCode executable moved or is missing. Run opencode setup --opencode-path PATH again.")
+        local = managed_executable(state_dir)
+        if resolved is None:
+            resolved = local if local.is_file() else Path(shutil.which("opencode") or "__missing_opencode__")
     if not resolved.is_file():
         raise FirewallError("OpenCode V2 was not found. Run opencode setup, or use --opencode-path with the pinned executable.")
     if resolved.suffix.lower() in {".cmd", ".ps1", ".bat"}:
@@ -40,6 +55,18 @@ def command_for(path=None, *, state_dir=None):
         if not resolved.is_file():
             raise FirewallError("This is not the official V2 npm shim. Supply the native executable.")
     return [str(resolved.resolve())]
+
+
+def verify_version(command, env=None):
+    version = subprocess.run(command + ["--version"], capture_output=True, text=True, timeout=15, env=env)
+    if version.returncode != 0 or version.stdout.strip().removeprefix("opencode v") != VERSION:
+        raise FirewallError("Native OpenCode version must be exactly " + VERSION + "; V1 is a separate CLI channel.")
+
+
+def register_tool(command, state_dir):
+    save(Path(state_dir).expanduser().resolve() / "tool.json", {
+        "version": 1, "cli_version": VERSION, "executable": command[0],
+    })
 
 
 def validate_args(args):
@@ -63,9 +90,8 @@ def save(path, value):
 
 def launch(command, native, args, env):
     validate_args(native)
-    version = subprocess.run(command + ["--version"], capture_output=True, text=True, timeout=15, env=env)
-    if version.returncode != 0 or version.stdout.strip().removeprefix("opencode v") != VERSION:
-        raise FirewallError("Native OpenCode version must be exactly " + VERSION + "; V1 is a separate CLI channel.")
+    verify_version(command, env)
+    register_tool(command, args.state_dir)
     workspace = Path(args.workspace).expanduser().resolve()
     directory = Path(args.state_dir).expanduser().resolve() / "workspaces" / digest(str(workspace))[:24]
     path = directory / "native-config.json"
@@ -103,10 +129,7 @@ def launch(command, native, args, env):
         print(f"Backend log: {directory / 'backend.log'}", file=sys.stderr)
         print(f"Journal directory: {directory / 'sessions'}", file=sys.stderr)
         print("Activity: coding-agent-firewall opencode status --watch (use the same --state-dir/--workspace).", file=sys.stderr)
-        # Pin-specific supported UI: mini renders plugin-owned native questions;
-        # the full TUI's pending form remained invisible in the real pilot.
-        interactive = native if native[:1] in (["mini"], ["run"]) else ["mini", *native]
-        child = subprocess.Popen(command + ["--standalone"] + interactive, env=child_env, cwd=workspace)
+        child = subprocess.Popen(command + ["--standalone"] + native, env=child_env, cwd=workspace)
         try:
             return child.wait()
         except KeyboardInterrupt:
@@ -143,6 +166,15 @@ def main(argv):
         parser.error("Unrecognized wrapper options: " + " ".join(rest))
     try:
         if native[:1] == ["setup"]:
+            if len(native) != 1:
+                raise FirewallError("Use opencode setup [--opencode-path PATH].")
+            installed = managed_executable(Path(args.state_dir).expanduser().resolve())
+            if args.opencode_path or installed.is_file():
+                command = command_for(args.opencode_path or installed, state_dir=args.state_dir)
+                verify_version(command)
+                register_tool(command, args.state_dir)
+                print(f"Registered OpenCode {VERSION}: {command[0]}")
+                return 0
             tool_dir = Path(args.state_dir).expanduser().resolve() / "tools"
             npm = shutil.which("npm.cmd" if os.name == "nt" else "npm")
             if not npm:
@@ -156,7 +188,13 @@ def main(argv):
                 if not node or not entry.is_file():
                     raise FirewallError("Cannot resolve the official npm JS entry. Install @opencode/cli@2.2.5 separately and supply --opencode-path.")
                 installer = [node, str(entry)]
-            return subprocess.call(installer + ["install", "--prefix", str(tool_dir), "--no-audit", "--no-fund", "--save-exact", "@opencode/cli@" + VERSION])
+            code = subprocess.call(installer + ["install", "--prefix", str(tool_dir), "--no-audit", "--no-fund", "--save-exact", "@opencode/cli@" + VERSION])
+            if code:
+                return code
+            command = command_for(installed, state_dir=args.state_dir)
+            verify_version(command)
+            register_tool(command, args.state_dir)
+            return 0
         if native[:1] == ["status"]:
             directory = Path(args.state_dir).expanduser().resolve() / "workspaces" / digest(str(Path(args.workspace).resolve()))[:24]
             path = directory / "backend.log"
