@@ -7,7 +7,8 @@ import httpx
 
 from ..config import positive_float_from_env
 from ..contracts import dumps
-from ..supervisor import OllamaSupervisor, failure_reason, status_text
+from ..supervisor import failure_reason, status_text
+from .factory import add_arguments, create_reviewer, extra_settings
 
 
 def main(argv):
@@ -16,12 +17,14 @@ def main(argv):
     parser.add_argument("--supervisor-url", default=os.getenv("SUPERVISOR_URL", "http://127.0.0.1:11434"))
     parser.add_argument("--supervisor-model", default=os.getenv("SUPERVISOR_MODEL", "gemma4:e4b"))
     parser.add_argument("--json", action="store_true", help="print bounded model/capability metadata as JSON")
+    add_arguments(parser)
     args = parser.parse_args(argv)
 
     async def check():
         async with httpx.AsyncClient() as client:
-            reviewer = OllamaSupervisor(client, args.supervisor_url, args.supervisor_model,
-                                        min(45, positive_float_from_env("SUPERVISOR_TIMEOUT_SECONDS", 120)))
+            reviewer = create_reviewer(client, {**extra_settings(args), "supervisor_url": args.supervisor_url,
+                "supervisor_model": args.supervisor_model,
+                "review_timeout": min(45, positive_float_from_env("SUPERVISOR_TIMEOUT_SECONDS", 120))})
             await reviewer.context_counter()
             return reviewer.deployment
 
@@ -31,5 +34,5 @@ def main(argv):
         deployment = {"mode": "unavailable", "status_reason": failure_reason(error), "metadata_verified": False}
     print(dumps(deployment) if args.json else status_text(deployment))
     if not args.json:
-        print("Metadata only: no model loaded or generated output; judgment quality and native execution are not tested.")
-    return 0 if deployment.get("metadata_verified") else 1
+        print("Configuration/metadata only: no inference. Hosted authentication, judgment quality and native execution are not tested.")
+    return 0 if deployment.get("metadata_verified") or deployment.get("configured") else 1

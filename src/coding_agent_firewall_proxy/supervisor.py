@@ -166,26 +166,9 @@ class OllamaSupervisor:
             TemperatureCalibration.load(calibration_path)  # Explicit invalid configuration fails startup.
 
     async def read_json(self, method, path, *, limit, timeout, payload=None):
-        # Stream every endpoint, including failures. Request identity encoding and
-        # reject compressed replies before decoding to avoid decompression bombs.
-        async with self.client.stream(method, self.url + path, json=payload,
-                                      headers={"Accept-Encoding": "identity"}, timeout=timeout) as response:
-            response.raise_for_status()
-            if response.headers.get("content-encoding", "identity").strip().lower() != "identity":
-                raise ValueError("Compressed supervisor responses are unsupported.")
-            declared = response.headers.get("content-length")
-            if declared is not None and (int(declared) < 0 or int(declared) > limit):
-                raise ValueError("Supervisor response exceeds its body limit.")
-            chunks, size = [], 0
-            async for chunk in response.aiter_bytes():
-                size += len(chunk)
-                if size > limit:
-                    raise ValueError("Supervisor response exceeds its body limit.")
-                chunks.append(chunk)
-        data = loads(b"".join(chunks))
-        if not isinstance(data, dict):
-            raise ValueError("Supervisor response must be a JSON object.")
-        return data
+        from .reviewers.http import read_json
+        return await read_json(self.client, method, self.url + path, payload=payload, limit=limit, timeout=timeout)
+
 
     async def verify(self):
         self.deployment = {"model": self.model, "verified": False, "metadata_verified": False,

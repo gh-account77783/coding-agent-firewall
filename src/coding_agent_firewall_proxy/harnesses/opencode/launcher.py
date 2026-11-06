@@ -96,14 +96,16 @@ def launch(command, native, args, env):
     directory = Path(args.state_dir).expanduser().resolve() / "workspaces" / digest(str(workspace))[:24]
     path = directory / "native-config.json"
     previous = loads(path.read_bytes()) if path.exists() else {}
+    from ...reviewers.factory import base_settings, create_reviewer, extra_settings
     config = {"version": 1, "directory": str(directory), "workspace": str(workspace), "path": str(path),
-              "python": sys.executable, "supervisor_url": args.supervisor_url or previous.get("supervisor_url") or env.get("SUPERVISOR_URL", "http://127.0.0.1:11434"),
-              "supervisor_model": args.supervisor_model or previous.get("supervisor_model") or env.get("SUPERVISOR_MODEL", "gemma4:e4b"),
+              "python": sys.executable, **base_settings(args, previous, env),
               "rules": str(Path(args.rules).resolve()) if args.rules else previous.get("rules"),
               "policy": str(Path(args.policy).resolve()) if args.policy else previous.get("policy"),
               "review_timeout": 120, "approval_timeout": 90,
               "native_choice_forms": native[:1] not in (["mini"], ["run"]),
-              "ready_path": str(directory / "plugin-ready.json"), "nonce": uuid.uuid4().hex}
+              "ready_path": str(directory / "plugin-ready.json"), "nonce": uuid.uuid4().hex,
+              **extra_settings(args, previous, env)}
+    create_reviewer(None, config)  # Validate destination/model selection without credentials or network.
     Policy.load(Path(config["rules"]) if config["rules"] else None,
                 Path(config["policy"]) if config["policy"] else None)
     content = loads(env.get("OPENCODE_CONFIG_CONTENT", "{}"))
@@ -125,6 +127,8 @@ def launch(command, native, args, env):
         expected = {"nonce": config["nonce"], "version": VERSION, "workspace": str(workspace)}
         if probe.returncode != 0 or not ready.exists() or loads(ready.read_bytes()) != expected:
             raise FirewallError("OpenCode firewall plugin did not register successfully; coding launch withheld. Check native plugin policy/configuration.")
+        if config.get("supervisor_provider") not in ("", "ollama"):
+            print("Hosted reviewer selected: policy, session history and exact tool arguments leave this PC; confirmation is required.", file=sys.stderr)
         print(f"Firewall ON: OpenCode {VERSION}, official native tool/permission hooks.", file=sys.stderr)
         print("Firewall approvals use native question forms: Deny or Approve once. Chat Y/N and native Always do not approve them.", file=sys.stderr)
         print(f"Backend log: {directory / 'backend.log'}", file=sys.stderr)
@@ -154,6 +158,8 @@ def main(argv):
     parser.add_argument("--policy")
     parser.add_argument("--supervisor-url")
     parser.add_argument("--supervisor-model")
+    from ...reviewers.factory import add_arguments
+    add_arguments(parser)
     parser.add_argument("--firewall", choices=("on", "off"), default="on")
     parser.add_argument("--watch", action="store_true")
     before, separator, native = list(argv), False, []

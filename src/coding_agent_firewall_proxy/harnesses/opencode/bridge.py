@@ -9,7 +9,8 @@ import httpx
 
 from ...contracts import FirewallError, MAX_BODY, dumps, loads
 from ...rules import read_small
-from ...supervisor import OllamaSupervisor
+from ...reviewers.factory import create_reviewer
+from ...reviewers.http import safe_route
 from .native import NativeAdapter
 
 
@@ -17,13 +18,12 @@ async def callback(config, data):
     if not isinstance(data, dict) or data.get("workspace") != config["workspace"]:
         raise FirewallError("Native OpenCode workspace mismatch.")
     async with httpx.AsyncClient() as client:
-        supervisor = OllamaSupervisor(client, config["supervisor_url"], config["supervisor_model"],
-                                      config.get("review_timeout", 120))
+        supervisor = create_reviewer(client, config)
         adapter = NativeAdapter(config, data.get("sessionID"), supervisor)
         async def response_seen(response):
             # Local reviewer HTTP status only: never provider auth/URLs/bodies.
             logging.info("supervisor_http method=%s path=%s status=%s", response.request.method,
-                         response.request.url.path, response.status_code)
+                         safe_route(response.request.url.path), response.status_code)
         client.event_hooks["response"] = [response_seen]
         try:
             result = await adapter.process(data)

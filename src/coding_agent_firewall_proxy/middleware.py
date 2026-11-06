@@ -122,7 +122,7 @@ async def lifespan(app: FastAPI):
         _validate_http_url(name, value)
 
     logger.info("Coding Agent Firewall Proxy initialized")
-    logger.info("Supervisor model configured at %s", SUPERVISOR_URL)
+    logger.info("Supervisor provider configured: %s", os.getenv("SUPERVISOR_PROVIDER", "ollama"))
     limits = httpx.Limits(max_connections=100, max_keepalive_connections=20)
     async with httpx.AsyncClient(follow_redirects=False, limits=limits) as client:
         app.state.http_client = client

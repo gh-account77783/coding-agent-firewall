@@ -84,9 +84,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--state-dir", help="private directory for session SQLite state")
     parser.add_argument("--rules", help="operator permissions JSON file (live-reloaded)")
     parser.add_argument("--policy", help="operator policy Markdown file (live-reloaded)")
-    parser.add_argument("--supervisor-model", help="local Ollama reviewer tag; other models initially provide advisory review")
-    parser.add_argument("--supervisor-url", help="Ollama URL (or SUPERVISOR_URL); does not enable hosted API reviewers")
+    parser.add_argument("--supervisor-model", help="reviewer model; non-qualified local and hosted models provide advisory review")
+    parser.add_argument("--supervisor-url", help="reviewer base URL (or SUPERVISOR_URL); hosted providers require explicit selection")
     parser.add_argument("--supervisor-calibration", help="opt-in validated experimental temperature-calibration JSON")
+    from .reviewers.factory import add_arguments
+    add_arguments(parser)
     return parser
 
 
@@ -118,6 +120,14 @@ def main(argv: Sequence[str] | None = None) -> None:
                             (args.supervisor_calibration, "SUPERVISOR_CALIBRATION")):
         if value is not None:
             os.environ[variable] = str(Path(value).resolve()) if variable not in ("SUPERVISOR_MODEL", "SUPERVISOR_URL") else value
+
+    from .reviewers.factory import EXTRA_FIELDS
+    for field in EXTRA_FIELDS:
+        value = getattr(args, "supervisor_" + field)
+        if value is not None:
+            os.environ["SUPERVISOR_" + field.upper()] = str(Path(value).expanduser().resolve()) if field == "env_file" else value
+    if os.getenv("SUPERVISOR_PROVIDER", "ollama") != "ollama":
+        print("Hosted reviewer selected: operator policy, session history and exact tool arguments leave this PC. Human confirmation is required.", file=sys.stderr)
 
     import uvicorn
 

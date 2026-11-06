@@ -16,7 +16,7 @@ from . import protocols
 from .contracts import Action, FirewallError, MAX_BODY, Review, digest, dumps, validate_batch
 from .rules import Policy
 from .state import Store, state_path
-from .supervisor import OllamaSupervisor
+from .reviewers.factory import create_reviewer
 from .reviewing import ReviewService
 from .tool_effects import review_batch
 from .config import positive_float_from_env
@@ -56,10 +56,7 @@ class Firewall:
         def path(name):
             return Path(os.environ[name]) if os.getenv(name) else None
         return cls(client, rules_path=path("FIREWALL_RULES"), policy_path=path("FIREWALL_POLICY"),
-                   supervisor=OllamaSupervisor(client, os.getenv("SUPERVISOR_URL", "http://127.0.0.1:11434"),
-                                               os.getenv("SUPERVISOR_MODEL", "gemma4:e4b"),
-                                               positive_float_from_env("SUPERVISOR_TIMEOUT_SECONDS", 120),
-                                               calibration_path=path("SUPERVISOR_CALIBRATION")))
+                   supervisor=create_reviewer(client))
 
     def policy(self):
         return Policy.load(self.rules_path, self.policy_path)

@@ -47,9 +47,9 @@ async def proxy_flow(root, reviewer, approved, rules, monkeypatch):
             store.close()
 
 
-async def native_flow(harness, root, reviewer, approved, rules):
+async def native_flow(harness, root, reviewer, approved, rules, *, review_timeout=5):
     config = {"directory": str(root), "workspace": str(root), "rules": str(rules),
-              "session": "fixture", "review_timeout": 5, "approval_timeout": 5}
+              "session": "fixture", "review_timeout": review_timeout, "approval_timeout": 5}
     if harness == "codex":
         store = Store(root / "sessions.sqlite3");store.select("fixture", create=True);store.close()
         async def confirm(pending):

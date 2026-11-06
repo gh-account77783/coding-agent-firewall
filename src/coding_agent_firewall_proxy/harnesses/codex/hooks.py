@@ -18,7 +18,8 @@ from .hook_adapter import EVENTS, HookAdapter, decision
 from ...contracts import FirewallError, MAX_BODY, dumps, loads
 from ...rules import read_small
 from ...state import Store
-from ...supervisor import OllamaSupervisor
+from ...reviewers.factory import create_reviewer
+from ...reviewers.http import safe_route
 
 
 def load_config(path):
@@ -82,12 +83,10 @@ async def callback(config, expected_event, data, *, confirm=None):
     if not isinstance(data, dict) or data.get("hook_event_name") != expected_event:
         raise FirewallError("Native hook event differs from the configured callback.")
     async with httpx.AsyncClient() as client:
-        reviewer = OllamaSupervisor(client, config["supervisor_url"], config["supervisor_model"],
-                                    config.get("review_timeout", 120))
+        reviewer = create_reviewer(client, config)
         adapter = HookAdapter(config, reviewer, confirm)
         async def response_seen(response):
-            route = next((path for path in ("/api/version", "/api/tags", "/api/show", "/api/chat")
-                          if response.request.url.path.endswith(path)), "other")
+            route = safe_route(response.request.url.path)
             adapter.activity("supervisor_http", method=response.request.method, path=route,
                              status_code=response.status_code)
         client.event_hooks["response"] = [response_seen]

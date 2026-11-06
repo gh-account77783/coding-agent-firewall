@@ -184,6 +184,12 @@ def settings_for(args, manifest, env):
             if url.userinfo or url.query or url.fragment:
                 raise FirewallError("Supervisor URL must not contain credentials, query parameters or a fragment.")
         settings[variable] = value or ""
+    from ...reviewers.factory import base_settings
+    previous = {**manifest.get("reviewer", {}),
+                "supervisor_url": manifest.get("settings", {}).get("SUPERVISOR_URL"),
+                "supervisor_model": manifest.get("settings", {}).get("SUPERVISOR_MODEL")}
+    selected = base_settings(args, previous, env)
+    settings.update(SUPERVISOR_URL=selected["supervisor_url"], SUPERVISOR_MODEL=selected["supervisor_model"])
     return settings
 
 
@@ -202,8 +208,10 @@ def main(argv):
     parser.add_argument("--firewall-session", help="existing firewall session, paired with native resume <id>")
     parser.add_argument("--rules", help="operator permissions JSON; live reloaded")
     parser.add_argument("--policy", help="operator policy Markdown; live reloaded")
-    parser.add_argument("--supervisor-url", help="Ollama URL (or inherited SUPERVISOR_URL)")
-    parser.add_argument("--supervisor-model", help="local reviewer tag; coding model remains Codex's choice")
+    parser.add_argument("--supervisor-url", help="reviewer base URL (or inherited SUPERVISOR_URL)")
+    parser.add_argument("--supervisor-model", help="reviewer model; coding model remains Codex's choice")
+    from ...reviewers.factory import add_arguments
+    add_arguments(parser)
     parser.add_argument("command", nargs="?", choices=("resume",), help="resume a saved firewall session; omit its ID for a picker")
     parser.add_argument("native_session", nargs="?", help="native Codex conversation ID; firewall state is found automatically")
     actual = list(argv)
@@ -238,11 +246,13 @@ def main(argv):
             print("Native Codex hooks: callbacks can fail open on crash/timeout/malformed output.")
             # Only metadata; this does not load the model or generate a response.
             import asyncio
-            from ...supervisor import OllamaSupervisor, status_text
+            from ...supervisor import status_text
+            from ...reviewers.factory import create_reviewer, extra_settings
             async def check_reviewer():
                 async with httpx.AsyncClient() as client:
-                    reviewer = OllamaSupervisor(client, args.supervisor_url or env.get("SUPERVISOR_URL", "http://127.0.0.1:11434"),
-                                                args.supervisor_model or env.get("SUPERVISOR_MODEL", "gemma4:e4b"), 30)
+                    reviewer = create_reviewer(client, {**extra_settings(args, env=env),
+                        "supervisor_url": args.supervisor_url or env.get("SUPERVISOR_URL", "http://127.0.0.1:11434"),
+                        "supervisor_model": args.supervisor_model or env.get("SUPERVISOR_MODEL", "gemma4:e4b"), "review_timeout": 30})
                     await reviewer.context_counter()
                     return reviewer.deployment
             print(status_text(asyncio.run(check_reviewer())))

@@ -70,7 +70,12 @@ Selectable local Ollama models outside the qualified Gemma profile provide
 advisory recommendations only. They cannot automatically release REVIEW actions,
 even if they return PASS or a high score. Deterministic ALLOW/DENY retain their
 usual meaning. Model transport compatibility does not establish guard accuracy.
-Remote-backed tags are refused; hosted/API-key review is not implemented. See
+Remote-backed Ollama tags are refused. Explicit hosted reviewer selection permits
+sending policy/history/exact arguments to Bedrock, Mistral or an operator-selected
+HTTPS Chat Completions endpoint. Separate per-request Bearer credentials, no
+redirects/retries and bounded strict responses do not establish provider trust or
+guard accuracy. Saved secret-file paths and key-variable names are references,
+not key values; protect settings and referenced files. See
 [reviewer selection](documentation/reviewers.md) for context and identity limits.
 
 The default [Codex integration](documentation/codex.md) uses official native

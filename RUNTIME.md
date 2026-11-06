@@ -434,6 +434,14 @@ smaller advertised text contexts. They do not use Gemma token accounting.
 Remote-backed tags and unsupported runtimes cannot receive review context.
 See [reviewer setup and boundaries](documentation/reviewers.md).
 
+## Optional hosted review
+
+Explicit Bedrock/Mistral/OpenAI-compatible selection uses a shared bounded Chat
+Completions adapter and permits sending policy/session/exact arguments to the
+selected provider. Hosted recommendations are advisory only; qualified local
+Gemma remains the default automatic profile. Key values are not stored in launch
+settings or added to coding-model prompts. See [hosted setup, formats and privacy](documentation/reviewers.md#optional-hosted-api-key-review).
+
 ## Validated local deployment
 
 The initial profile is deliberately narrow:

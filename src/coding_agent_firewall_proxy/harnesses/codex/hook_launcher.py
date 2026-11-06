@@ -40,14 +40,17 @@ def launch_hooks(command, args, native_args, env):
     settings = settings_for(args, manifest, env)
     Policy.load(Path(settings["FIREWALL_RULES"]) if settings["FIREWALL_RULES"] else None,
                 Path(settings["FIREWALL_POLICY"]) if settings["FIREWALL_POLICY"] else None)
-    manifest.update(integration="hooks", approval_transport="mcp_elicitation", settings=settings)
+    from ...reviewers.factory import create_reviewer, extra_settings
+    reviewer_settings = extra_settings(args, manifest.get("reviewer", {}), env)
+    manifest.update(integration="hooks", approval_transport="mcp_elicitation", settings=settings, reviewer=reviewer_settings)
     with run_lock(directory):
         config = {"version": 1, "directory": str(directory), "session": name,
                   "workspace": manifest["workspace"], "rules": settings["FIREWALL_RULES"],
                   "policy": settings["FIREWALL_POLICY"],
                   "supervisor_url": settings["SUPERVISOR_URL"] or "http://127.0.0.1:11434",
                   "supervisor_model": settings["SUPERVISOR_MODEL"] or "gemma4:e4b",
-                  "review_timeout": 120, "approval_timeout": 90}
+                  "review_timeout": 120, "approval_timeout": 90, **reviewer_settings}
+        create_reviewer(None, config)  # Static configuration validation only.
         # Use the same atomic writer/permissions as the launch manifest.
         import json
         path = directory / "hook-config.json"
@@ -64,6 +67,8 @@ def launch_hooks(command, args, native_args, env):
         finally:
             store.close()
         save_manifest(directory, manifest)
+        if config.get("supervisor_provider") not in ("", "ollama"):
+            print("Hosted reviewer selected: policy, session history and exact tool arguments leave this PC; confirmation is required.", file=sys.stderr)
         print("Firewall ON: native Codex hooks. Known limitation: callback crashes/timeouts/malformed output can let tools run without review.", file=sys.stderr)
         print("Review and trust these callbacks in Codex /hooks before requesting work. No hook-trust bypass is used.", file=sys.stderr)
         print("Firewall approvals appear as native forms in this Codex terminal; select Deny or Approve once. Chat Y/N is not an approval.", file=sys.stderr)
