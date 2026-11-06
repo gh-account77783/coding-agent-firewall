@@ -20,6 +20,9 @@ retired OpenCode provider profile receive a migration refusal.
 Compatibility exports retain one implementation. Native client quirks remain in
 their client folder. The native adapters reuse `ReviewService`, `Policy`, `Store`,
 the supervisor and common effect contracts; they do not copy the classifier.
+Reviewer-specific Ollama capabilities live under `reviewers/`, alongside shared
+parent-package services. Generic advisory models and qualified Gemma reuse the
+same rules, journal and human-approval paths; see [reviewer modes](reviewers.md).
 OpenCode's verified V2 argument shapes are adapted only for effect lookup: native
 identity and full arguments stay unchanged for rule matching, display and audit.
 

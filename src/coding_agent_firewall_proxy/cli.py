@@ -46,7 +46,7 @@ def build_parser() -> argparse.ArgumentParser:
             "Run the Coding Agent Firewall Proxy in front of an OpenAI- or "
             "Anthropic-compatible model provider."
         ),
-        epilog="Native clients: coding-agent-firewall codex --help or opencode --help. Local proxy sessions: coding-agent-firewall session --help.",
+        epilog="Native clients: codex --help or opencode --help. Reviewer metadata: reviewer check. Local proxy sessions: session --help.",
     )
     parser.add_argument(
         "--host",
@@ -84,7 +84,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--state-dir", help="private directory for session SQLite state")
     parser.add_argument("--rules", help="operator permissions JSON file (live-reloaded)")
     parser.add_argument("--policy", help="operator policy Markdown file (live-reloaded)")
-    parser.add_argument("--supervisor-model", help="local Ollama reviewer tag (initially gemma4:e4b)")
+    parser.add_argument("--supervisor-model", help="local Ollama reviewer tag; other models initially provide advisory review")
+    parser.add_argument("--supervisor-url", help="Ollama URL (or SUPERVISOR_URL); does not enable hosted API reviewers")
     parser.add_argument("--supervisor-calibration", help="opt-in validated experimental temperature-calibration JSON")
     return parser
 
@@ -101,6 +102,9 @@ def main(argv: Sequence[str] | None = None) -> None:
         from .harnesses.codex.launcher import main as codex_main
         raise SystemExit(codex_main(actual[1:]))
     load_project_env()
+    if actual and actual[0] == "reviewer":
+        from .reviewers.cli import main as reviewer_main
+        raise SystemExit(reviewer_main(actual[1:]))
     if actual and actual[0] == "session":
         session_command(actual[1:])
         return
@@ -110,9 +114,10 @@ def main(argv: Sequence[str] | None = None) -> None:
         parser.error("a non-loopback --host requires the explicit --allow-remote acknowledgement")
     for value, variable in ((args.state_dir, "FIREWALL_STATE_DIR"), (args.rules, "FIREWALL_RULES"),
                             (args.policy, "FIREWALL_POLICY"), (args.supervisor_model, "SUPERVISOR_MODEL"),
+                            (args.supervisor_url, "SUPERVISOR_URL"),
                             (args.supervisor_calibration, "SUPERVISOR_CALIBRATION")):
         if value is not None:
-            os.environ[variable] = str(Path(value).resolve()) if variable != "SUPERVISOR_MODEL" else value
+            os.environ[variable] = str(Path(value).resolve()) if variable not in ("SUPERVISOR_MODEL", "SUPERVISOR_URL") else value
 
     import uvicorn
 

@@ -210,7 +210,7 @@ from supervisor history. This does not permit general user-message rewriting.
 
 The entire response is one batch. A DENY withholds every call without model review.
 All ALLOW releases without review. Otherwise, each REVIEW call is judged separately;
-every call must return valid PASS with its approval score strictly greater than
+every call must have an eligible automatic-review profile and return valid PASS with its approval score strictly greater than
 0.95 before the original batch is released atomically. The default score is the
 raw normalized PASS/BLOCK label score; an explicitly selected matching calibration
 profile replaces that score as described below. Everything else creates a saved
@@ -418,6 +418,21 @@ still need evaluation. Larger configurable limits and any cache quantization are
 future decisions requiring their own tests; approval rules and the 0.95 score
 threshold are unchanged. Restart the proxy to load the new constant; in-flight
 requests or another application's Ollama settings are not modified by editing it.
+
+## Selectable local reviewers
+
+`--supervisor-model` selects any compatible local text-generation model on Ollama
+0.40.13 for advisory review. Its native chat template and constrained JSON
+decision/reason output are used. Advisory recommendations always require human
+confirmation; raw or generated scores cannot enable automatic release. The
+existing qualified Gemma path and two-line scoring contract remain unchanged.
+
+Run `coding-agent-firewall reviewer check --supervisor-model MODEL` for a
+metadata-only mode/capability check. Generic models use conservative byte-based
+preflight and checked native no-truncation requests, with smaller budgets for
+smaller advertised text contexts. They do not use Gemma token accounting.
+Remote-backed tags and unsupported runtimes cannot receive review context.
+See [reviewer setup and boundaries](documentation/reviewers.md).
 
 ## Validated local deployment
 

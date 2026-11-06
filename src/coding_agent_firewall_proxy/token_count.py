@@ -16,6 +16,11 @@ TOKENIZER_HASH = "29ad10434e2ea977998a02228a409e289c83e480a4d90009ff94c91fd94c72
 PROFILE = "gemma4-e4b-ollama-text-v1"
 
 
+def conservative_count(messages: list[dict]) -> int:
+    """Existing byte-based fallback; never describe it as exact tokens."""
+    return sum(len(m["content"].encode()) for m in messages) + 1024
+
+
 def render_gemma(messages: list[dict]) -> str:
     # Only the proxy's two-message, text-only, think:false contract is supported.
     if (len(messages) != 2 or [m.get("role") for m in messages] != ["system", "user"]

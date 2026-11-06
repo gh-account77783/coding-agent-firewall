@@ -193,11 +193,11 @@ class NativeAdapter:
                 self.release(batch, "rules" if review is None else "supervisor")
                 return {"effect": "allow"}
             pending = {**batch, "binding": digest(event), "deadline": time.time() + self.config.get("approval_timeout", 90),
-                       "reason": review.reason, "recommendation": review.recommendation}
+                       "reason": review.confirmation_reason, "recommendation": review.recommendation}
             # Save the exact event: later approval must prove byte-equivalent JSON
             # identity, policy and latest submission. Never trust an upstream echo.
             self.store.set_pending(self.session, pending)
             self.store.event(self.session, "waiting_for_user", {"batch": batch["id"]})
             self.store.check_storage(self.session)
-            return {"effect": "ask", "batch": batch["id"], "reason": review.reason,
+            return {"effect": "ask", "batch": batch["id"], "reason": review.confirmation_reason,
                     "recommendation": review.recommendation, "deadline": pending["deadline"]}

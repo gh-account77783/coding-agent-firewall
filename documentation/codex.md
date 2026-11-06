@@ -120,7 +120,8 @@ experimental threshold is unchanged; explanations and model scores can be wrong.
   arrive as `Bash`, and file patches as `apply_patch`.
 - Shared deterministic DENY withholds the action; ALLOW skips inference.
   Otherwise the existing reviewer uses the retained prompt, raw score strictly
-  greater than 0.95 and disabled calibration.
+  greater than 0.95 and disabled calibration for qualified Gemma. Other compatible
+  local Ollama models provide [advisory review](reviewers.md) with human confirmation.
 - Model BLOCK, low confidence, unavailable review and unknown effects open a
   native MCP confirmation form. No unsupported `permissionDecision: "ask"` is emitted.
 - Approved pre-hooks return empty success without rewriting the tool. Native

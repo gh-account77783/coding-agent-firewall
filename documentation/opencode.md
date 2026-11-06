@@ -40,6 +40,9 @@ selection. Use your usual native provider, not the retired `firewall/...` provid
 example. The local reviewer defaults to `gemma4:e4b` at
 `http://127.0.0.1:11434`; use `--supervisor-model` or `--supervisor-url` to select it.
 This launcher does not load a workspace `.env` to choose its operator configuration.
+Other compatible local Ollama text models provide advisory recommendations with
+human confirmation. Check the selected mode with `coding-agent-firewall reviewer
+check --supervisor-model MODEL`; see [reviewer selection](reviewers.md).
 
 Rules use exact native names and arguments. For example, this standing permission
 allows only the native `read` tool with exactly that argument object:

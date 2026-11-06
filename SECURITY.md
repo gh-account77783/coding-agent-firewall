@@ -66,6 +66,13 @@ malware.
 
 ## Local state and authorization boundary
 
+Selectable local Ollama models outside the qualified Gemma profile provide
+advisory recommendations only. They cannot automatically release REVIEW actions,
+even if they return PASS or a high score. Deterministic ALLOW/DENY retain their
+usual meaning. Model transport compatibility does not establish guard accuracy.
+Remote-backed tags are refused; hosted/API-key review is not implemented. See
+[reviewer selection](documentation/reviewers.md) for context and identity limits.
+
 The default [Codex integration](documentation/codex.md) uses official native
 hooks and the installed CLI's existing login, provider and sandbox. It does not
 receive or forward subscription bearer credentials. The earlier HTTP gateway is

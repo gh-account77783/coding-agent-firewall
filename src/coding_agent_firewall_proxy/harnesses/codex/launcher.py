@@ -238,15 +238,14 @@ def main(argv):
             print("Native Codex hooks: callbacks can fail open on crash/timeout/malformed output.")
             # Only metadata; this does not load the model or generate a response.
             import asyncio
-            from ...supervisor import OllamaSupervisor
+            from ...supervisor import OllamaSupervisor, status_text
             async def check_reviewer():
                 async with httpx.AsyncClient() as client:
                     reviewer = OllamaSupervisor(client, args.supervisor_url or env.get("SUPERVISOR_URL", "http://127.0.0.1:11434"),
                                                 args.supervisor_model or env.get("SUPERVISOR_MODEL", "gemma4:e4b"), 30)
                     await reviewer.context_counter()
-                    return reviewer.deployment.get("verified", False)
-            verified = asyncio.run(check_reviewer())
-            print("Reviewer: " + ("validated metadata; raw >0.95, calibration OFF" if verified else "unverified/unavailable; unmatched calls require human approval"))
+                    return reviewer.deployment
+            print(status_text(asyncio.run(check_reviewer())))
             print("Execution coverage is not verified by --check; native callbacks/traffic require a live check.")
             supported = info["version"] == "codex-cli 0.166.0"
             return 0 if supported and info["no_daemon"] and info["login"] == "chatgpt" else 1

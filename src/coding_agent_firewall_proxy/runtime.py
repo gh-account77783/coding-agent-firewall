@@ -356,7 +356,7 @@ class Firewall:
             return self.reply(provider, data, session, actions=actions)
         # Escaped display prevents control characters in model reasons/tool args from
         # becoming terminal escapes. Raw arguments remain intact in saved actions.
-        reason = dumps(review.reason)[1:-1]
+        reason = dumps(review.confirmation_reason)[1:-1]
         scope = ("Review of call " + dumps(review_call) + "; this question covers the entire batch.\n"
                  if review_call is not None else "")
         question = (f"Firewall approval {batch_id} (session {session}). No tools in this batch have been released.\n"

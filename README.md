@@ -26,7 +26,7 @@ supervisor. Uncertain or BLOCK recommendations ask the user for approval.
 | OpenAI-compatible `/v1/chat/completions` | Non-streaming responses and buffered OpenAI SSE streams |
 | OpenAI `/v1/responses` | Experimental HTTP JSON/SSE adapter, function/custom client tools, proxy-owned continuation IDs |
 | Codex with existing ChatGPT login | Default [official native hooks](documentation/codex.md), existing CLI/login, ON/OFF; known hook failure behavior documented above |
-| Supervisor backend | Local Ollama native chat, initially `gemma4:e4b`, with measured label log probabilities |
+| Supervisor backend | Local Ollama; qualified `gemma4:e4b` automatic review and other compatible local text models in advisory mode |
 | Tool-call handling | Shared rules/reviewer; proxy batches release atomically, Codex hooks approve individual native calls |
 | Sessions | Local SQLite journal; proxy chat Y/N or native Codex confirmation forms; reported result correlation |
 | Default proxy network binding | Loopback only: `127.0.0.1:8080`; Codex hooks need no gateway listener |
@@ -121,10 +121,13 @@ Requirements:
 
 - Python 3.10 or newer.
 - A reachable OpenAI- or Anthropic-compatible upstream model provider.
-- Local Ollama **0.33.2, 0.33.3 or 0.40.13** with the validated `gemma4:e4b` artifact installed and
+- Local Ollama with an installed text-generation model suitable for your hardware.
+  Qualified automatic review uses Ollama **0.33.2, 0.33.3 or 0.40.13**, the validated `gemma4:e4b` artifact and
   enough memory for the configured 16,896-token context. Model identity and token
   accounting are pinned; see [the deployment profile](RUNTIME.md#validated-local-deployment).
-  Other versions/models require validation before automatic model approval.
+  Other local text models can provide advisory review on Ollama 0.40.13; additional
+  versions/models require qualification before automatic model approval. See
+  [reviewer selection, checks and modes](documentation/reviewers.md).
 
 Create a virtual environment and install the package:
 

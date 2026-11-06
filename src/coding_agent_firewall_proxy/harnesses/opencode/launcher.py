@@ -97,8 +97,8 @@ def launch(command, native, args, env):
     path = directory / "native-config.json"
     previous = loads(path.read_bytes()) if path.exists() else {}
     config = {"version": 1, "directory": str(directory), "workspace": str(workspace), "path": str(path),
-              "python": sys.executable, "supervisor_url": args.supervisor_url or previous.get("supervisor_url", "http://127.0.0.1:11434"),
-              "supervisor_model": args.supervisor_model or previous.get("supervisor_model", "gemma4:e4b"),
+              "python": sys.executable, "supervisor_url": args.supervisor_url or previous.get("supervisor_url") or env.get("SUPERVISOR_URL", "http://127.0.0.1:11434"),
+              "supervisor_model": args.supervisor_model or previous.get("supervisor_model") or env.get("SUPERVISOR_MODEL", "gemma4:e4b"),
               "rules": str(Path(args.rules).resolve()) if args.rules else previous.get("rules"),
               "policy": str(Path(args.policy).resolve()) if args.policy else previous.get("policy"),
               "review_timeout": 120, "approval_timeout": 90,

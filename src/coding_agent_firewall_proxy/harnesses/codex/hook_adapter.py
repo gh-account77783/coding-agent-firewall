@@ -259,7 +259,7 @@ class HookAdapter:
                 return decision("PreToolUse", True, "Firewall approved this tool; native permissions still apply.")
             pending = {**batch, "binding": digest({k: data[k] for k in
                        ("session_id", "turn_id", "tool_use_id", "tool_name", "tool_input", "cwd")}),
-                       "reason": review.reason, "recommendation": review.recommendation,
+                       "reason": review.confirmation_reason, "recommendation": review.recommendation,
                        "deadline": time.time() + self.config.get("approval_timeout", 90), "guarded": True,
                        "approval_transport": "mcp_elicitation", "workspace": data["cwd"]}
             self.store.set_pending(self.session, pending)

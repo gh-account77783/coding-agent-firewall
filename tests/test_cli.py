@@ -9,6 +9,13 @@ from coding_agent_firewall_proxy.cli import APP_IMPORT, main
 
 class CodingAgentFirewallCliTests(unittest.TestCase):
     @patch("uvicorn.run")
+    def test_reviewer_selection_is_not_resolved_as_a_file_path(self, run):
+        with patch.dict(os.environ):
+            main(["--supervisor-model", "llama3.2:1b", "--supervisor-url", "http://127.0.0.1:11434"])
+            self.assertEqual(os.environ["SUPERVISOR_MODEL"], "llama3.2:1b")
+            self.assertEqual(os.environ["SUPERVISOR_URL"], "http://127.0.0.1:11434")
+
+    @patch("uvicorn.run")
     def test_secure_defaults(self, run):
         with patch.dict(
             os.environ,
