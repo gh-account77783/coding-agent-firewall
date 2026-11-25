@@ -155,6 +155,9 @@ to review every setting again, or `coding-agent-firewall doctor` for metadata an
 availability checks. See the [setup guide](documentation/setup.md) for policy
 editing, credentials, configuration precedence and launch commands.
 
+Run `coding-agent-firewall info` to see setup paths, reviewer selection, credential
+storage method, session locations and usage commands.
+
 For development and tests:
 
 ```powershell

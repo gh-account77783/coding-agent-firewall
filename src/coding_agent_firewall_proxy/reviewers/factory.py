@@ -14,6 +14,7 @@ from .advisory import CompatibilityError
 
 
 EXTRA_FIELDS = ("provider", "env_file", "key_env", "region", "format", "credential_ref", "approval_mode")
+KEY_ENVIRONMENTS = {"mistral": "MISTRAL_API_KEY", "bedrock": "AMAZON_BEDROCK_API_KEY", "openai-compatible": "SUPERVISOR_API_KEY"}
 
 
 def add_arguments(parser):
@@ -73,7 +74,7 @@ def key_reader(config, provider, env):
     if config.get("supervisor_credential_ref"):
         from ..credentials import read
         return lambda: read(config)
-    default = {"mistral": "MISTRAL_API_KEY", "bedrock": "AMAZON_BEDROCK_API_KEY", "openai-compatible": "SUPERVISOR_API_KEY"}[provider]
+    default = KEY_ENVIRONMENTS[provider]
     name = config.get("supervisor_key_env") or default
     if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,127}", name):
         raise CompatibilityError("Reviewer key selection must name an environment variable, not contain a key.")

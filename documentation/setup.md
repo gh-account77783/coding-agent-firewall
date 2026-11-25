@@ -46,6 +46,12 @@ Resolution follows explicit launcher flags, saved conversation configuration, pr
 
 ## Diagnostics and launch
 
+Run `coding-agent-firewall info` to see the settings directory, policy and permissions
+paths, reviewer/model selection, approval behavior, credential storage method,
+session locations and usage commands. It reads configuration and performs no
+network requests, credential-store reads or model generation. It works before setup
+and shows where settings will be saved. Use doctor to check actual availability.
+
 ```powershell
 coding-agent-firewall doctor
 ```

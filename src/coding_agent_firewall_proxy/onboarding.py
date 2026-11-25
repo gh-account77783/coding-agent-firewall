@@ -22,7 +22,7 @@ import questionary
 
 from . import credentials
 from .contracts import FirewallError, dumps
-from .reviewers.factory import add_arguments, create_reviewer
+from .reviewers.factory import KEY_ENVIRONMENTS, add_arguments, create_reviewer
 from .reviewers.hosted import PROVIDERS
 from .rules import DEFAULT_RULES, Policy, read_small, validate_rules
 from .settings import FIELDS, atomic_write, config_directory, launch_defaults, load_settings, save_settings
@@ -166,9 +166,7 @@ def reviewer_step(draft):
         if method != "Keep existing credential":
             draft.update(supervisor_env_file="", supervisor_key_env="", supervisor_credential_ref="")
             if method == "Environment variable":
-                name = required("Environment-variable name (enter the name only)", {
-                    "mistral": "MISTRAL_API_KEY", "bedrock": "AMAZON_BEDROCK_API_KEY",
-                    "openai-compatible": "SUPERVISOR_API_KEY"}[provider])
+                name = required("Environment-variable name (enter the name only)", KEY_ENVIRONMENTS[provider])
                 if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,127}", name):
                     raise FirewallError("Invalid environment-variable name.")
                 draft["supervisor_key_env"] = name

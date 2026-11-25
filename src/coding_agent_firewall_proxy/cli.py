@@ -46,7 +46,7 @@ def build_parser() -> argparse.ArgumentParser:
             "Run the Coding Agent Firewall Proxy in front of an OpenAI- or "
             "Anthropic-compatible model provider."
         ),
-        epilog="Guided configuration: setup or configure. Diagnostics: doctor. Native clients: codex --help or opencode --help. Reviewer metadata: reviewer check.",
+        epilog="Setup paths and usage: info. Guided configuration: setup or configure. Diagnostics: doctor. Native clients: codex --help or opencode --help. Reviewer metadata: reviewer check.",
     )
     parser.add_argument(
         "--host",
@@ -95,6 +95,9 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> None:
     """Run the firewall proxy using Uvicorn."""
     actual = list(argv) if argv is not None else sys.argv[1:]
+    if actual and actual[0] == "info":
+        from .info import main as info_main
+        raise SystemExit(info_main(actual[1:]))
     if actual and actual[0] in ("setup", "configure", "doctor"):
         from .onboarding import main as onboarding_main
         raise SystemExit(onboarding_main(actual))
