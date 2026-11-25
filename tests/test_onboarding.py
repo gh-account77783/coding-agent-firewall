@@ -28,6 +28,8 @@ def answers(monkeypatch, values):
     monkeypatch.setattr("builtins.input", lambda prompt: next(pending))
     def select(label, options, default=None):
         value = next(pending)
+        if label == "Finish configuration" and value in ("Y", "N"):
+            return "Save configuration" if value == "Y" else "Cancel setup"
         if not value:
             return default if default in options else options[0]
         return options[int(value) - 1] if value.isdigit() else value
@@ -306,9 +308,47 @@ def test_arrow_confirmation_and_control_c_cancellation():
 
 
 def test_codex_executable_discovery_needs_no_typed_path(monkeypatch):
+    from coding_agent_firewall_proxy.harnesses.codex import launcher
     monkeypatch.setattr(onboarding, "choose_harnesses", lambda current: ["codex"])
     monkeypatch.setattr(onboarding, "choose", lambda *args, **kw: "Discover automatically")
     monkeypatch.setattr(onboarding, "required", lambda *args, **kw: pytest.fail("Unexpected path prompt"))
+    monkeypatch.setattr(launcher, "command_for", lambda: ["node", str(Path("discovered/codex.js").resolve())])
     draft = {}
     onboarding.harness_step(draft)
-    assert draft["codex_path"] == ""
+    assert draft["codex_path"] == str(Path("discovered/codex.js").resolve())
+
+
+def test_final_menu_revisits_policy_and_rules_without_losing_unsaved_drafts(monkeypatch):
+    pending = answers(monkeypatch, ["claude", "1", "", "llama3.2:1b", "2", "1", "ask",
+        "Change policy", "1", "Change permissions", "1", "Save configuration"])
+    monkeypatch.setattr(onboarding, "edit_draft", lambda text, suffix: "My unsaved policy.")
+    assert onboarding.wizard() == 0
+    assert list(pending) == []
+    saved = settings.load_settings()
+    assert Path(saved["policy"]).read_text() == "My unsaved policy."
+    assert json.loads(Path(saved["rules"]).read_text()) == DEFAULT_RULES
+
+
+def test_failed_step_retries_without_discarding_prior_choices(monkeypatch, capsys):
+    monkeypatch.setattr(onboarding, "harness_step", lambda draft: draft.update(harnesses=["opencode"]))
+    calls = []
+    def reviewer(draft):
+        assert draft["harnesses"] == ["opencode"]
+        assert "partial" not in draft
+        calls.append(1)
+        if len(calls) == 1:
+            draft["partial"] = "must not leak"
+            raise FirewallError("Fixture endpoint invalid.")
+        draft.update(supervisor_provider="ollama", supervisor_model="llama3.2:1b")
+    monkeypatch.setattr(onboarding, "reviewer_step", reviewer)
+    pending = answers(monkeypatch, ["Retry this step", "1", "1", "ask", "Save configuration"])
+    assert onboarding.wizard() == 0 and len(calls) == 2
+    assert list(pending) == []
+    assert "Fixture endpoint invalid" in capsys.readouterr().out
+    assert settings.load_settings()["harnesses"] == ["opencode"]
+
+
+def test_text_entry_tells_user_when_enter_accepts_default(monkeypatch, capsys):
+    monkeypatch.setattr("builtins.input", lambda label: "")
+    assert onboarding.ask("URL", "http://localhost") == "http://localhost"
+    assert "Press Enter to keep" in capsys.readouterr().out

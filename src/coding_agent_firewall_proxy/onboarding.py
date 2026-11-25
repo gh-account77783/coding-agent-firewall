@@ -27,15 +27,31 @@ from .reviewers.hosted import PROVIDERS
 from .rules import DEFAULT_RULES, Policy, read_small, validate_rules
 from .settings import FIELDS, atomic_write, config_directory, launch_defaults, load_settings, save_settings
 
+STYLE = questionary.Style([
+    ("qmark", "fg:#58b8ff bold"), ("question", "bold"), ("answer", "fg:#63d6b5 bold"),
+    ("pointer", "fg:#58b8ff bold"), ("highlighted", "fg:#58b8ff bold"),
+    ("selected", "fg:#63d6b5"), ("instruction", "fg:#a0a0a0"), ("text", ""),
+])
+
+
+def step_heading(number, title):
+    text = f"\n╭─ {number} / 6  {title}\n╰" + "─" * 48
+    if sys.stdout.isatty():
+        questionary.print(text, style="bold fg:#58b8ff")
+    else:
+        print(text)
+
 
 def ask(label, default=""):
+    hint = "Press Enter to keep the displayed value." if default else "Type a value, then press Enter."
+    print(hint + " Ctrl+C cancels setup.")
     value = input(label + (f" [{default}]" if default else "") + ": ").strip()
     return value or default
 
 
 def choose(label, options, default=None):
     return questionary.select(label, choices=options, default=default if default in options else options[0],
-                              instruction="(Use arrow keys, Enter to select)").unsafe_ask()
+                              style=STYLE, instruction="(↑/↓ move · Enter selects highlighted choice · Ctrl+C cancels)").unsafe_ask()
 
 
 def yes(label, default=False):
@@ -45,7 +61,7 @@ def yes(label, default=False):
 def choose_harnesses(current):
     return questionary.checkbox("Harnesses", choices=[questionary.Choice(name, checked=name in current)
         for name in ("claude", "codex", "opencode")],
-        instruction="(Arrow keys to move, Space to toggle, Enter to continue)",
+        style=STYLE, instruction="(↑/↓ move · Space toggles · Enter continues · Ctrl+C cancels)",
         validate=lambda values: bool(values) or "Select at least one harness.").unsafe_ask()
 
 
@@ -86,6 +102,16 @@ def harness_step(draft):
             draft[key] = str(Path(path).expanduser().resolve()) if path else ""
             if path and not Path(draft[key]).is_file():
                 raise FirewallError("Selected harness executable does not exist.")
+            if not path:
+                try:
+                    if name == "codex":
+                        from .harnesses.codex.launcher import command_for
+                    else:
+                        from .harnesses.opencode.launcher import command_for
+                    found = command_for()[-1]
+                    draft[key] = str(Path(found).resolve())
+                except (FirewallError, OSError):
+                    print(f"{name} discovery unavailable. Use Select executable path if it is installed elsewhere.")
         print(f"{name}: " + ("found" if found or draft.get(name + "_path") else "install/login may be needed; doctor will check"))
 
 
@@ -113,6 +139,8 @@ def reviewer_step(draft):
     draft["supervisor_provider"] = provider
     secret = None
     if provider == "ollama":
+        from .token_count import OLLAMA_VERSION
+        print(f"This release targets Ollama {OLLAMA_VERSION}. Model discovery performs no inference.")
         url = required("Ollama URL", draft.get("supervisor_url") or "http://127.0.0.1:11434")
         parsed = httpx.URL(url)
         if parsed.scheme not in ("http", "https") or not parsed.host or parsed.userinfo or parsed.query or parsed.fragment:
@@ -173,7 +201,7 @@ def reviewer_step(draft):
                 if not os.getenv(name):
                     print("That variable is not set in this terminal. Set it before launching the firewall.")
             else:
-                secret = getpass.getpass("Reviewer API key (hidden): ")
+                secret = getpass.getpass("Paste/type the reviewer API key (hidden), then press Enter: ")
                 if not secret.strip() or "\n" in secret or "\r" in secret:
                     raise FirewallError("API key must be a nonempty single line.")
                 draft["supervisor_credential_ref"] = uuid.uuid4().hex
@@ -181,9 +209,10 @@ def reviewer_step(draft):
     return secret
 
 
-def policy_step(draft):
-    path = Path(draft["policy"]) if draft.get("policy") else None
-    text = read_small(path, label="operator policy") if path else files("coding_agent_firewall_proxy").joinpath("templates/starter-policy.md").read_text(encoding="utf-8")
+def policy_step(draft, text=None):
+    path = Path(draft["policy"]) if draft.get("policy") and text is None else None
+    if text is None:
+        text = read_small(path, label="operator policy") if path else files("coding_agent_firewall_proxy").joinpath("templates/starter-policy.md").read_text(encoding="utf-8")
     print("\nOperator policy\n" + text)
     print("Policy Markdown guides review. Standing ALLOW skips review; matching DENY prevents release.")
     options = ["Keep this policy", "Edit policy draft", "Select existing policy file"]
@@ -199,13 +228,13 @@ def policy_step(draft):
     return text if path is None else None
 
 
-def rule_step(draft):
+def rule_step(draft, existing=None):
     path = Path(draft["rules"]) if draft.get("rules") else None
-    rules = json.loads(read_small(path)) if path else copy.deepcopy(DEFAULT_RULES)
+    rules = json.loads(existing) if existing is not None else json.loads(read_small(path)) if path else copy.deepcopy(DEFAULT_RULES)
     validate_rules(rules)
     print("\nRules match exact tool identities and supported argument values. Precedence is DENY, ASK, ALLOW.")
     print("ASK and unmatched calls go to model review. A rule applies only to the matching harness tool identity.")
-    changed = path is None
+    changed = path is None or existing is not None
     while True:
         print(json.dumps(rules, indent=2))
         option = choose("Permissions", ["Continue", "Add rule", "Edit rule", "Remove rule", "Select existing rules file", "Try sample action"])
@@ -278,30 +307,70 @@ def summary(draft):
     print("Explicit flags > saved session > process environment > saved defaults. Existing sessions retain their bindings.")
 
 
+def approval_step(draft):
+    print("\nStanding ALLOW skips review; deterministic DENY cannot be overridden in chat.")
+    print("ask requires human confirmation after review. auto uses >0.95 only for a qualified local profile.")
+    print("Other models remain advisory in auto mode; BLOCK and uncertain verdicts request confirmation.")
+    draft["supervisor_approval_mode"] = choose("Reviewed actions", ["ask", "auto"], draft.get("supervisor_approval_mode", "ask"))
+
+
 def wizard():
     original = load_settings()
     draft = {"version": 1, **original}
-    harness_step(draft)
-    secret = reviewer_step(draft)
-    policy_text = policy_step(draft)
-    rules_text = rule_step(draft)
-    print("\nStanding ALLOW skips review; deterministic DENY cannot be overridden in chat.")
-    draft["supervisor_approval_mode"] = choose("Reviewed actions", ["ask", "auto"], draft.get("supervisor_approval_mode", "ask"))
-    print("ask requires human confirmation after review. auto uses >0.95 only for a qualified local profile.")
-    print("Other models remain advisory in auto mode; BLOCK and uncertain verdicts request confirmation.")
-    staged_files = []
-    for field, text, suffix in (("policy", policy_text, ".md"), ("rules", rules_text, ".json")):
-        if text is not None:
-            name = "policy" if field == "policy" else "permissions"
-            path = config_directory() / (name + suffix)
-            if path.exists():
-                path = config_directory() / (name + "-" + uuid.uuid4().hex + suffix)
-            draft[field] = str(path.resolve())
-            staged_files.append((path, text))
-    summary(draft)
-    if not yes("Save this configuration"):
-        print("Configuration canceled.")
-        return 0
+    buffers = {"policy": None, "rules": None}
+    secrets = {}
+    steps = [("Harnesses", harness_step), ("Reviewer", reviewer_step),
+             ("Policy", lambda config: policy_step(config, text=buffers["policy"])),
+             ("Permissions", lambda config: rule_step(config, existing=buffers["rules"])),
+             ("Approvals", approval_step)]
+
+    def perform(index):
+        title, callback = steps[index]
+        while True:
+            step_heading(index + 1, title)
+            candidate = copy.deepcopy(draft)
+            try:
+                value = callback(candidate)
+            except (FirewallError, ValueError, OSError, httpx.HTTPError) as error:
+                message = str(error) if isinstance(error, FirewallError) else "Check the entered path, JSON or endpoint."
+                print("This step could not be completed. " + message)
+                if choose("Continue setup", ["Retry this step", "Cancel setup"]) == "Cancel setup":
+                    raise KeyboardInterrupt
+                continue
+            draft.clear()
+            draft.update(candidate)
+            if title == "Reviewer" and value is not None:
+                secrets[draft["supervisor_credential_ref"]] = value
+            if title == "Policy":
+                buffers["policy"] = value
+            if title == "Permissions":
+                buffers["rules"] = value
+            return
+
+    for index in range(len(steps)):
+        perform(index)
+    while True:
+        step_heading(6, "Review and save")
+        staged_files = []
+        for field, suffix in (("policy", ".md"), ("rules", ".json")):
+            text = buffers[field]
+            if text is not None:
+                name = "policy" if field == "policy" else "permissions"
+                path = config_directory() / (name + suffix)
+                if path.exists():
+                    path = config_directory() / (name + "-" + uuid.uuid4().hex + suffix)
+                draft[field] = str(path.resolve())
+                staged_files.append((path, text))
+        summary(draft)
+        options = ["Save configuration", *["Change " + title.lower() for title, _ in steps], "Cancel setup"]
+        option = choose("Finish configuration", options)
+        if option == "Cancel setup":
+            print("Configuration canceled.")
+            return 0
+        if option == "Save configuration":
+            break
+        perform(options.index(option) - 1)
+    secret = secrets.get(draft.get("supervisor_credential_ref"))
     commit_configuration(draft, original, staged_files, secret)
     print("\nSaved settings: " + str(config_directory() / "settings.json"))
     print("Policy: " + draft["policy"] + "\nPermissions: " + draft["rules"])
@@ -361,9 +430,9 @@ def doctor(args):
     for harness in saved.get("harnesses", []):
         try:
             if harness == "codex":
-                from .harnesses.codex.launcher import command_for, native_info
+                from .harnesses.codex.launcher import SUPPORTED_VERSIONS, command_for, native_info
                 info = native_info(command_for(saved.get("codex_path") or None), dict(os.environ))
-                valid = info["login"] == "chatgpt" and info["version"] == "codex-cli 0.166.0" and info["no_daemon"]
+                valid = info["login"] == "chatgpt" and info["version"] in SUPPORTED_VERSIONS and info["no_daemon"]
                 print(f"Codex CLI/login: {'ready' if valid else 'check version or run codex login'}")
             elif harness == "opencode":
                 from .harnesses.opencode.launcher import command_for, verify_version

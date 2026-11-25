@@ -8,7 +8,10 @@ coding-agent-firewall setup
 
 Each setup reviews these choices in order.
 
-Menus use arrow keys and Enter. Harness selection also uses Space to toggle choices.
+Numbered screens show progress. Menus explain arrow keys and Enter; the highlighted
+choice is selected with Enter. Yes/No confirmations use the same controls. Harness
+selection also uses Space to toggle choices. Text prompts explicitly say when
+Enter keeps a displayed value. Ctrl+C cancels before saving.
 Text entry is used for custom values such as endpoints, model IDs and file paths.
 
 1. Use arrow keys to move between `claude`, `codex` and `opencode`, Space to toggle each harness, then Enter to continue. Executable discovery is the default; select a custom path for installations outside PATH.
@@ -16,7 +19,7 @@ Text entry is used for custom values such as endpoints, model IDs and file paths
 3. Preview the starter `policy.md`, edit a temporary draft in your editor, or select an existing policy file.
 4. Review standing permissions. The initial ALLOW, ASK and DENY lists are empty. The editor can add, edit, remove and try rules against a sample action without executing it.
 5. Choose `ask` or `auto` for reviewed actions. `ask` requires human confirmation after model review. `auto` permits a qualified local model's PASS strictly above 0.95. Other local models and hosted reviewers remain advisory and require confirmation. BLOCK and uncertain results request confirmation.
-6. Preview the complete configuration, including active environment overrides, and confirm Save.
+6. Preview the complete configuration, including active environment overrides. Select `Save configuration`, revisit any earlier screen through `Change ...`, or cancel. Unsaved policy and permission drafts survive revisiting screens. An invalid path, JSON value or endpoint offers `Retry this step` without discarding earlier completed screens.
 
 Standing ALLOW rules skip model review and grant permission regardless of the current task. Deterministic DENY rules withhold the action and cannot be overridden through chat. ASK routes to review. Matching precedence is DENY, then ASK, then ALLOW. A whole-tool rule covers every call to that exact tool. Argument constraints support exact `equals` and `one_of` values. Tool identities can differ between harnesses, so review each rule's exact name and arguments.
 

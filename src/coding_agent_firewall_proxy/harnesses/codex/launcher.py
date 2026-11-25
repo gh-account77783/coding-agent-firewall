@@ -15,6 +15,8 @@ import httpx
 
 from ...contracts import FirewallError
 
+SUPPORTED_VERSIONS = frozenset({"codex-cli 0.166.0", "codex-cli 0.167.0"})
+
 
 def default_state_dir():
     if sys.platform == "win32":
@@ -269,14 +271,14 @@ def main(argv):
                     return reviewer.deployment
             print(status_text(asyncio.run(check_reviewer())))
             print("Execution coverage is not verified by --check; native callbacks/traffic require a live check.")
-            supported = info["version"] == "codex-cli 0.166.0"
+            supported = info["version"] in SUPPORTED_VERSIONS
             return 0 if supported and info["no_daemon"] and info["login"] == "chatgpt" else 1
         if not info["no_daemon"]:
             raise FirewallError("This Codex CLI lacks --no-daemon; invocation-only isolation is unsupported.")
         if info["login"] != "chatgpt":
             raise FirewallError("Sign in to this Codex CLI with ChatGPT first (codex login). No API-key fallback is used.")
-        if info["version"] != "codex-cli 0.166.0":
-            raise FirewallError("Native hooks are currently validated only against Codex 0.166.0.")
+        if info["version"] not in SUPPORTED_VERSIONS:
+            raise FirewallError("Use Codex 0.166.0 or 0.167.0 for this release's native hooks.")
         from .hook_launcher import launch_hooks
         return launch_hooks(command, args, native_args, env)
     except KeyboardInterrupt:

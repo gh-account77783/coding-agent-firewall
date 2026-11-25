@@ -123,10 +123,10 @@ Requirements:
 - A reachable OpenAI- or Anthropic-compatible upstream model provider.
 - Either local Ollama or an explicitly selected [hosted API-key reviewer](documentation/reviewers.md#optional-hosted-api-key-review).
   Local review needs an installed text-generation model suitable for your hardware.
-  Qualified automatic review uses Ollama **0.33.2, 0.33.3 or 0.40.13**, the validated `gemma4:e4b` artifact and
+  This release targets Ollama **0.40.16** for qualified automatic review with the validated `gemma4:e4b` artifact and
   enough memory for the configured 16,896-token context. Model identity and token
   accounting are pinned; see [the deployment profile](RUNTIME.md#validated-local-deployment).
-  Other local text models can provide advisory review on Ollama 0.40.13; additional
+  Other local text models can provide advisory review on Ollama 0.40.16; additional
   versions/models require qualification before automatic model approval. See
   [reviewer selection, checks and modes](documentation/reviewers.md).
 
