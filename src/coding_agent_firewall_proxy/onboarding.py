@@ -18,6 +18,7 @@ import tempfile
 import uuid
 
 import httpx
+import questionary
 
 from . import credentials
 from .contracts import FirewallError, dumps
@@ -33,23 +34,19 @@ def ask(label, default=""):
 
 
 def choose(label, options, default=None):
-    print("\n" + label)
-    for index, option in enumerate(options, 1):
-        print(f"  {index}. {option}")
-    selected = options.index(default) + 1 if default in options else 1
-    while True:
-        value = ask("Choose", str(selected))
-        if value.isdigit() and 1 <= int(value) <= len(options):
-            return options[int(value) - 1]
-        print("Enter a listed number.")
+    return questionary.select(label, choices=options, default=default if default in options else options[0],
+                              instruction="(Use arrow keys, Enter to select)").unsafe_ask()
 
 
 def yes(label, default=False):
-    while True:
-        value = ask(label + " (Y/N)", "Y" if default else "N").lower()
-        if value in ("y", "n"):
-            return value == "y"
-        print("Enter Y or N.")
+    return choose(label, ["Yes", "No"], "Yes" if default else "No") == "Yes"
+
+
+def choose_harnesses(current):
+    return questionary.checkbox("Harnesses", choices=[questionary.Choice(name, checked=name in current)
+        for name in ("claude", "codex", "opencode")],
+        instruction="(Arrow keys to move, Space to toggle, Enter to continue)",
+        validate=lambda values: bool(values) or "Select at least one harness.").unsafe_ask()
 
 
 def required(label, default=""):
@@ -76,19 +73,16 @@ def edit_draft(text, suffix):
 
 
 def harness_step(draft):
-    current = ",".join(draft.get("harnesses", []))
-    print("\nSelect harnesses with comma-separated names: claude, codex, opencode.")
-    while True:
-        values = list(dict.fromkeys(required("Harnesses", current).lower().replace(" ", "").split(",")))
-        if values and all(value in ("claude", "codex", "opencode") for value in values):
-            break
-        print("Use claude, codex or opencode.")
+    values = choose_harnesses(draft.get("harnesses", []))
     draft["harnesses"] = values
     for name in values:
         found = shutil.which(name)
         if name in ("codex", "opencode"):
             key = name + "_path"
-            path = ask(f"{name} executable (empty uses discovery)", draft.get(key, ""))
+            current = draft.get(key, "")
+            method = choose(f"{name} executable", ["Discover automatically", "Select executable path"],
+                            "Select executable path" if current else "Discover automatically")
+            path = required(f"{name} executable path", current).strip('"') if method == "Select executable path" else ""
             draft[key] = str(Path(path).expanduser().resolve()) if path else ""
             if path and not Path(draft[key]).is_file():
                 raise FirewallError("Selected harness executable does not exist.")
@@ -126,8 +120,11 @@ def reviewer_step(draft):
         draft["supervisor_url"] = url.rstrip("/")
         models = local_models(url)
         if models:
-            print("Installed models: " + ", ".join(models))
-        model = required("Reviewer model (select a name explicitly)", draft.get("supervisor_model", ""))
+            model = choose("Reviewer model", [*models, "Enter another model"], draft.get("supervisor_model"))
+        else:
+            model = "Enter another model"
+        if model == "Enter another model":
+            model = required("Reviewer model name", draft.get("supervisor_model", ""))
         draft["supervisor_model"] = model
         if model not in models:
             print(f"Download with ollama pull {model}. Download size depends on the selected tag.")

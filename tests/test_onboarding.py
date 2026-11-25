@@ -26,6 +26,20 @@ def isolated_settings(tmp_path, monkeypatch):
 def answers(monkeypatch, values):
     pending = iter(values)
     monkeypatch.setattr("builtins.input", lambda prompt: next(pending))
+    def select(label, options, default=None):
+        value = next(pending)
+        if not value:
+            return default if default in options else options[0]
+        return options[int(value) - 1] if value.isdigit() else value
+    def harnesses(current):
+        value = next(pending)
+        return value.split(",") if value else current
+    def confirm(label, default=False):
+        value = next(pending)
+        return value.upper() == "Y" if value else default
+    monkeypatch.setattr(onboarding, "choose", select)
+    monkeypatch.setattr(onboarding, "choose_harnesses", harnesses)
+    monkeypatch.setattr(onboarding, "yes", confirm)
     return pending
 
 
@@ -259,3 +273,42 @@ def test_unavailable_credential_store_offers_environment_before_key_entry(monkey
     assert onboarding.wizard() == 0
     assert list(pending) == []
     assert settings.load_settings()["supervisor_key_env"] == "MISTRAL_API_KEY"
+
+
+def test_arrow_keys_change_provider_and_enter_accepts():
+    from prompt_toolkit.application import create_app_session
+    from prompt_toolkit.input import create_pipe_input
+    from prompt_toolkit.output import DummyOutput
+    with create_pipe_input() as pipe, create_app_session(input=pipe, output=DummyOutput()):
+        pipe.send_text("\x1b[B\r")
+        assert onboarding.choose("Provider", ["ollama", "mistral"], "ollama") == "mistral"
+
+
+def test_harness_checkbox_space_arrows_and_retained_selection():
+    from prompt_toolkit.application import create_app_session
+    from prompt_toolkit.input import create_pipe_input
+    from prompt_toolkit.output import DummyOutput
+    with create_pipe_input() as pipe, create_app_session(input=pipe, output=DummyOutput()):
+        pipe.send_text("\x1b[B \r")
+        assert onboarding.choose_harnesses(["claude"]) == ["claude", "codex"]
+
+
+def test_arrow_confirmation_and_control_c_cancellation():
+    from prompt_toolkit.application import create_app_session
+    from prompt_toolkit.input import create_pipe_input
+    from prompt_toolkit.output import DummyOutput
+    with create_pipe_input() as pipe, create_app_session(input=pipe, output=DummyOutput()):
+        pipe.send_text("\x1b[A\r")
+        assert onboarding.yes("Save", default=False)
+        pipe.send_text("\x03")
+        with pytest.raises(KeyboardInterrupt):
+            onboarding.choose("Provider", ["ollama", "mistral"])
+
+
+def test_codex_executable_discovery_needs_no_typed_path(monkeypatch):
+    monkeypatch.setattr(onboarding, "choose_harnesses", lambda current: ["codex"])
+    monkeypatch.setattr(onboarding, "choose", lambda *args, **kw: "Discover automatically")
+    monkeypatch.setattr(onboarding, "required", lambda *args, **kw: pytest.fail("Unexpected path prompt"))
+    draft = {}
+    onboarding.harness_step(draft)
+    assert draft["codex_path"] == ""

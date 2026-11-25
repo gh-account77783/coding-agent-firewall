@@ -8,7 +8,10 @@ coding-agent-firewall setup
 
 Each setup reviews these choices in order.
 
-1. Select `claude`, `codex`, `opencode`, or a comma-separated selection. Optional executable paths handle installations outside PATH.
+Menus use arrow keys and Enter. Harness selection also uses Space to toggle choices.
+Text entry is used for custom values such as endpoints, model IDs and file paths.
+
+1. Use arrow keys to move between `claude`, `codex` and `opencode`, Space to toggle each harness, then Enter to continue. Executable discovery is the default; select a custom path for installations outside PATH.
 2. Select a local Ollama reviewer or a supported hosted provider. Explicitly choose the model. Local discovery lists downloaded models without loading them. An optional download asks for consent and may require several GB of disk and network capacity. Hosted setup asks for the endpoint, model, response format and provider-specific region where needed.
 3. Preview the starter `policy.md`, edit a temporary draft in your editor, or select an existing policy file.
 4. Review standing permissions. The initial ALLOW, ASK and DENY lists are empty. The editor can add, edit, remove and try rules against a sample action without executing it.
