@@ -43,10 +43,17 @@ bypass hook trust; untrusted hooks are skipped, so startup does not prove covera
 
 When the reviewer needs your decision, Codex displays a native **Firewall
 approval** form in the same terminal. Review the exact action and recommendation,
-then choose **Deny** or **Approve once** and submit. Deny is listed first. Cancel
+then use arrow keys to choose **Deny** or **Approve once** and press Enter. The form
+shows the actual PASS gate score when available and explains why confirmation is
+required (for example, operator `ask` mode or an advisory reviewer). This score is
+experimental, not a measured probability of safety. Deny is listed first. Cancel
 or Escape withholds the action; there is no session-wide approval option.
 Model BLOCK is a recommendation you can override for this exact action.
 Deterministic DENY remains final and never opens an approval form.
+
+Feedback distinguishes an explicit denial, an Escape dismissal, approval expiry,
+policy changes and a disconnected/failed form. Only an explicit Deny is recorded
+as a negative human answer; dismissal and technical failure are cancellations.
 
 `PreToolUse` calls our local stdio MCP reviewer using the official MCP hook
 handler. The reviewer requests a standard MCP elicitation form only when human

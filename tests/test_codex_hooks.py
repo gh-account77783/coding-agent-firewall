@@ -135,6 +135,30 @@ def test_policy_edit_invalidates_waiting_approval(setup):
         adapter.close()
 
 
+@pytest.mark.parametrize("outcome,phrase,recorded", [
+    ("approved", "approved this exact action", True), ("denied", "denied this exact action", True),
+    ("dismissed", "dismissed the approval form", False), ("malformed", "failed or disconnected", False),
+])
+def test_native_outcome_feedback_and_journal(setup, outcome, phrase, recorded):
+    async def confirm(pending):
+        assert "Raw normalized PASS score: 0.010000" in pending["review_summary"]
+        return outcome
+    adapter = HookAdapter(setup, Reviewer(Review("BLOCK", "Prohibited", .01)), confirm)
+    async def run():
+        await prompt(adapter, setup)
+        result = await adapter.process(event(setup))
+        assert allowed(result) is (outcome == "approved")
+        if outcome != "approved":
+            assert phrase in json.dumps(result)
+    try:
+        asyncio.run(run())
+        history = adapter.store.history("pilot")
+        assert any(e["kind"] == "human_answer" for e in history) is recorded
+        assert any(e["kind"] == "release_attempted" for e in history) is (outcome == "approved")
+    finally:
+        adapter.close()
+
+
 def test_unknown_effects_need_human_and_expire(setup):
     setup["approval_timeout"] = .03
     reviewer = Reviewer()

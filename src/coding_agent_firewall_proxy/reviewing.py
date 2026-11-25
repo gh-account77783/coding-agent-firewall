@@ -1,6 +1,26 @@
 """Transport-independent preparation, scoring and audit of proposed actions."""
-from .contracts import FirewallError
+from .contracts import FirewallError, PASS_THRESHOLD
 from .supervisor import messages_for
+
+
+def approval_feedback(review):
+    """Truthful native-form presentation using the actual gate inputs."""
+    score = review.approval_score
+    if review.approval_note and "Operator settings require confirmation" in review.approval_note:
+        cause = "Your settings require confirmation after every model review."
+    elif review.recommendation == "BLOCK":
+        cause = "The reviewer recommends BLOCK. You can deny or approve this exact action once."
+    elif review.auto_approval_eligible is not True:
+        cause = "This reviewer is advisory; automatic approval is unavailable for this profile."
+    elif review.recommendation is None or score is None:
+        cause = "A usable automatic decision/score is unavailable. Review the explanation below."
+    else:
+        cause = f"Automatic PASS requires a score strictly greater than {PASS_THRESHOLD:.2f}."
+    label = "Experimental calibrated PASS score" if review.calibration_id else "Raw normalized PASS score"
+    score_text = f"{label}: {score:.6f} (gate > {PASS_THRESHOLD:.2f})" if score is not None else "PASS score: unavailable"
+    summary = (f"Supervisor recommendation: {review.recommendation or 'UNAVAILABLE'}\n"
+               + score_text + "\nConfirmation required: " + cause)
+    return {"review_summary": summary, "confirmation_cause": cause}
 
 
 class ReviewService:

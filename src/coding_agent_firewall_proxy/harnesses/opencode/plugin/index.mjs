@@ -98,7 +98,7 @@ export async function setup(ctx, config, send = data => bridge(config, data)) {
         let settled = false, failure, answer;
         const prompt = {
           header: "Firewall approval",
-          question: `Firewall approval ${batch}. Workspace: ${config.workspace}\nSupervisor recommendation: ${result.recommendation ?? "uncertain"}\n${result.reason}\nExact pending action (JSON):\n${resource}\nRelease only this action once? Native permissions still apply. Chat Y/N does not answer this form.`,
+          question: `Firewall approval ${batch}. Workspace: ${config.workspace}\n${result.review_summary ?? "Supervisor recommendation: " + (result.recommendation ?? "uncertain")}\n${result.reason}\nExact pending action (JSON):\n${resource}\nUse arrow keys to choose Deny or Approve once, then Enter to submit. Esc dismisses without execution. Native permissions still apply. Chat Y/N does not answer this form.`,
           options: [{ label: "Deny", description: "Withhold this exact action" },
                     { label: "Approve once", description: "Release this exact action once" }],
           multiple: false,
@@ -111,7 +111,7 @@ export async function setup(ctx, config, send = data => bridge(config, data)) {
         activity("native_form_open", event.id);
         try {
           while (!settled) {
-            if (Date.now() / 1000 >= result.deadline) throw new Error("Native firewall approval expired");
+            if (Date.now() / 1000 >= result.deadline) throw Object.assign(new Error("Native firewall approval expired"), { code: "expired" });
             const check = await emit("check", event, { batch, action });
             if (check.effect !== "ask") throw new Error(check.reason);
             await sleep(150);
@@ -119,6 +119,8 @@ export async function setup(ctx, config, send = data => bridge(config, data)) {
           if (failure) throw failure;
           const values = answer?.output?.answers;
           const approved = equal(values, [["Approve once"]]);
+          if (!approved && !equal(values, [["Deny"]]))
+            throw Object.assign(new Error("Native approval returned an invalid answer"), { code: "invalid" });
           activity(approved ? "native_form_approved" : "native_form_declined", event.id);
           result = await emit("answer", event, { batch, action, reply: approved ? "once" : "reject" });
           if (result.effect !== "allow") throw new Error(result.reason);
@@ -129,7 +131,10 @@ export async function setup(ctx, config, send = data => bridge(config, data)) {
       }
       if (!equal(action.input, event.input) || action.tool !== event.tool) throw new Error("Tool input changed during firewall review");
     } catch (error) {
-      if (batch) await emit("cancel", event, { batch }).catch(() => {});
+      if (batch) {
+        const canceled = await emit("cancel", event, { batch, cause: error.code ?? "unavailable" }).catch(() => undefined);
+        if (["dismissed", "expired", "invalid"].includes(error.code) && canceled?.reason) throw new Error(canceled.reason);
+      }
       throw error;
     } finally {
       clearTimeout(queueTimer);

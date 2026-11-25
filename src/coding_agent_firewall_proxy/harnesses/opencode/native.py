@@ -7,7 +7,7 @@ import uuid
 from pathlib import Path
 
 from ...contracts import Action, FirewallError, Review, digest, dumps
-from ...reviewing import ReviewService
+from ...reviewing import ReviewService, approval_feedback
 from ...rules import Policy
 from ...state import Store
 from ...tool_effects import contract_for
@@ -71,10 +71,12 @@ class NativeAdapter:
         user = self.latest()
         if (not pending or pending["id"] != event.get("batch")
                 or pending["binding"] != digest(event.get("action"))
-                or pending["submission"] != (user["seq"] if user else None)
-                or pending["policy"] != self.policy().version
-                or pending["deadline"] <= time.time()):
-            raise FirewallError("Firewall approval expired or changed; no action released.")
+                or pending["submission"] != (user["seq"] if user else None)):
+            raise FirewallError("Firewall approval identity or current instruction changed; no action released.")
+        if pending["policy"] != self.policy().version:
+            raise FirewallError("Operator policy changed while awaiting approval; no action released.")
+        if pending["deadline"] <= time.time():
+            raise FirewallError("Firewall approval expired; no action released.")
         return pending
 
     def release(self, batch, source):
@@ -118,21 +120,28 @@ class NativeAdapter:
                         self.release(pending, "human")
                     else:
                         self.store.event(self.session, "canceled", {"batch": pending["id"], "reason": "native approval declined"})
-                    return {"effect": "allow" if approved else "deny", "reason": "Native operator decision for this exact action."}
-            except FirewallError:
+                    return {"effect": "allow" if approved else "deny", "reason":
+                            "You approved this exact action once; native permissions still apply." if approved else
+                            "You denied this exact action. It was not executed."}
+            except FirewallError as error:
                 # The failed validation transaction rolled back. Persist the
                 # cancellation separately, so expired approvals cannot linger.
                 with self.store.transaction():
                     pending = self.store.pending(self.session)
                     if pending and pending["id"] == event.get("batch"):
-                        self.cancel("stale approval, deadline or policy change")
+                        self.cancel(str(error))
                 raise
         if operation == "cancel":
+            reasons = {"dismissed": "You dismissed the approval form. The action was not executed.",
+                       "expired": "Firewall approval expired. No action was executed.",
+                       "unavailable": "Native approval failed or disconnected. No action was executed.",
+                       "invalid": "Native approval returned an invalid answer. No action was executed."}
+            reason = reasons.get(event.get("cause"), reasons["unavailable"])
             with self.store.transaction():
                 pending = self.store.pending(self.session)
                 if pending and pending["id"] == event.get("batch"):
-                    self.cancel("native approval canceled or unavailable")
-            return {"effect": "deny"}
+                    self.cancel(reason)
+            return {"effect": "deny", "reason": reason}
         if operation == "result":
             action = action_for(event)
             released = any(e["kind"] == "release_attempted" and action.record() in e["data"]["actions"]
@@ -193,11 +202,13 @@ class NativeAdapter:
                 self.release(batch, "rules" if review is None else "supervisor")
                 return {"effect": "allow"}
             pending = {**batch, "binding": digest(event), "deadline": time.time() + self.config.get("approval_timeout", 90),
-                       "reason": review.confirmation_reason, "recommendation": review.recommendation}
+                       "reason": review.confirmation_reason, "recommendation": review.recommendation,
+                       **approval_feedback(review)}
             # Save the exact event: later approval must prove byte-equivalent JSON
             # identity, policy and latest submission. Never trust an upstream echo.
             self.store.set_pending(self.session, pending)
             self.store.event(self.session, "waiting_for_user", {"batch": batch["id"]})
             self.store.check_storage(self.session)
             return {"effect": "ask", "batch": batch["id"], "reason": review.confirmation_reason,
-                    "recommendation": review.recommendation, "deadline": pending["deadline"]}
+                    "recommendation": review.recommendation, "deadline": pending["deadline"],
+                    "review_summary": pending["review_summary"]}

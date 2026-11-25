@@ -28,15 +28,22 @@ async def confirm_action(ctx, saved):
     actions = [{key: value for key, value in action.items() if key != "original"} for action in saved["actions"]]
     message = (f"Firewall approval {saved['id']}\n"
         "Workspace: " + dumps(saved.get("workspace")) + "\n"
-        f"Supervisor recommendation: {saved.get('recommendation') or 'UNAVAILABLE'}\n"
+        + saved.get("review_summary", f"Supervisor recommendation: {saved.get('recommendation') or 'UNAVAILABLE'}") + "\n"
         "Reason: " + dumps(saved.get("reason", "")) + "\n"
         "Exact pending action (JSON):\n" + dumps(actions) + "\n"
         "Approve once releases only this action; native sandbox permissions still apply. "
-        "Deny or cancel withholds it. Chat Y/N does not answer this form.")
+        "Use arrow keys to choose Deny or Approve once, then Enter to submit. "
+        "Esc dismisses without execution. Chat Y/N does not answer this form.")
     if len(message) > MAX_APPROVAL_TEXT:
         raise FirewallError("Exact action exceeds the native approval display limit; no action approved.")
     result = await ctx.session.elicit_form(message, CONFIRMATION_SCHEMA, related_request_id=ctx.request_id)
-    return result.action == "accept" and result.content == {"decision": "Approve once"}
+    if result.action == "cancel":
+        return "dismissed"
+    if result.action == "decline" or result.content == {"decision": "Deny"}:
+        return "denied"
+    if result.action == "accept" and result.content == {"decision": "Approve once"}:
+        return "approved"
+    raise FirewallError("Native approval returned an invalid answer; no action released.")
 
 
 async def review_event(config, event, ctx):

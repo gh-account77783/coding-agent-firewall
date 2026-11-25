@@ -12,7 +12,7 @@ import time
 import uuid
 
 from ...contracts import Action, FirewallError, LockBusy, Review, digest, dumps
-from ...reviewing import ReviewService
+from ...reviewing import ReviewService, approval_feedback
 from ...rules import Policy
 from ...state import Store
 from ...supervisor import current_instruction
@@ -261,7 +261,8 @@ class HookAdapter:
                        ("session_id", "turn_id", "tool_use_id", "tool_name", "tool_input", "cwd")}),
                        "reason": review.confirmation_reason, "recommendation": review.recommendation,
                        "deadline": time.time() + self.config.get("approval_timeout", 90), "guarded": True,
-                       "approval_transport": "mcp_elicitation", "workspace": data["cwd"]}
+                       "approval_transport": "mcp_elicitation", "workspace": data["cwd"],
+                       **approval_feedback(review)}
             self.store.set_pending(self.session, pending)
             self.store.event(self.session, "waiting_for_user", {"batch": batch["id"]})
             self.store.check_storage(self.session)
@@ -289,28 +290,38 @@ class HookAdapter:
                     fields = ("id", "binding", "actions", "policy", "submission")
                     if not pending or any(pending.get(k) != expected.get(k) for k in fields):
                         return decision("PreToolUse", False, "Pending action was canceled or replaced; no tool released.")
-                    if self.policy().version != pending["policy"] or time.time() >= pending["deadline"]:
-                        self.cancel_pending("approval deadline" if time.time() >= pending["deadline"] else "policy changed")
-                        return decision("PreToolUse", False, "Approval expired or operator policy changed; submit a new task. No tool released.")
+                    if self.policy().version != pending["policy"]:
+                        self.cancel_pending("policy changed")
+                        return decision("PreToolUse", False, "Operator policy changed while awaiting approval; submit a new task. No tool released.")
+                    if time.time() >= pending["deadline"]:
+                        self.cancel_pending("approval deadline")
+                        return decision("PreToolUse", False, "Firewall approval expired; submit a new task. No tool released.")
                     if question.done():
-                        unavailable = False
                         try:
-                            approved = question.result() is True
+                            answer = question.result()
+                            # Preserve existing callback callers using bools.
+                            outcome = "approved" if answer is True else "denied" if answer is False else answer
+                            if outcome not in ("approved", "denied", "dismissed"):
+                                raise FirewallError("Invalid native approval outcome.")
+                            approved = outcome == "approved"
                         except (Exception, asyncio.CancelledError) as exc:
                             approved = False
-                            unavailable = True
+                            outcome = "unavailable"
                             self.activity("approval_unavailable", error=type(exc).__name__)
                         self.store.set_pending(self.session, None)
-                        if not unavailable:
+                        if outcome in ("approved", "denied"):
                             self.store.event(self.session, "human_answer", {"batch": pending["id"],
                                 "answer": "Y" if approved else "N", "transport": "mcp_elicitation"})
                         if approved:
                             self.release(pending, "human")
                         else:
-                            self.store.event(self.session, "canceled", {"batch": pending["id"], "reason": "native approval declined or unavailable"})
+                            self.store.event(self.session, "canceled", {"batch": pending["id"], "reason": "native approval " + outcome})
                         self.store.check_storage(self.session)
-                        return decision("PreToolUse", approved, "Native approval unavailable; no tool released." if unavailable
-                                        else "Native operator decision for this exact tool.")
+                        feedback = {"approved": "You approved this exact action once; native permissions still apply.",
+                                    "denied": "You denied this exact action. It was not executed.",
+                                    "dismissed": "You dismissed the approval form. The action was not executed.",
+                                    "unavailable": "Native approval failed or disconnected. No tool was released."}
+                        return decision("PreToolUse", approved, feedback[outcome])
                 await asyncio.sleep(.05)
         finally:
             question.cancel()

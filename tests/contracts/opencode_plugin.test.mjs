@@ -48,7 +48,7 @@ for (const options of [{ effect: "allow" }, { effect: "deny" }, { reply: "once" 
       if (options.effect === "deny" || ["reject", "cancel", "custom"].includes(options.reply) || options.auto || options.fail) await assert.rejects(run);
       else await run;
       const answers = f.calls.filter(x => x.operation === "answer");
-      assert.equal(answers.length, ["once", "reject", "custom"].includes(options.reply) ? 1 : 0);
+      assert.equal(answers.length, ["once", "reject"].includes(options.reply) ? 1 : 0);
       assert.deepEqual(proposed.input, { path: "fixture.txt" });
     } finally { await cleanup(); }
   });

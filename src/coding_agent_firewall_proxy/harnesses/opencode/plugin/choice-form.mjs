@@ -33,9 +33,9 @@ export async function choiceForms(ctx) {
             form.title === item.form.title && isDeepStrictEqual(form.fields, item.form.fields);
           if (!item.created) item.reject(new Error("Native firewall form changed; action withheld"));
         } else if (event.data.sessionID === item.form.sessionID) {
-          if (event.type === "form.cancelled") item.reject(new Error("Native firewall form dismissed"));
+          if (event.type === "form.cancelled") item.reject(Object.assign(new Error("Native firewall form dismissed"), { code: "dismissed" }));
           else if (item.created) item.resolve({ output: {
-            answers: [[event.data.answer?.decision ?? "Deny"]],
+            answers: [[event.data.answer?.decision]],
           } });
         }
       }

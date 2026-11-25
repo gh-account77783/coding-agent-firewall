@@ -76,6 +76,21 @@ def test_native_human_answer_once(adapter, reply, effect):
     assert adapter.policy().rules == DEFAULT_RULES
 
 
+@pytest.mark.parametrize("cause,phrase", [("dismissed", "dismissed"), ("expired", "expired"),
+    ("unavailable", "failed or disconnected"), ("invalid", "invalid answer"), ("unexpected", "failed or disconnected")])
+def test_cancel_preserves_cause_without_fabricating_human_denial(adapter, cause, phrase):
+    prompt(adapter)
+    adapter.reviewer.supervisor.review.return_value = Review("BLOCK", "Fixture", .01)
+    pending = run(adapter, action())
+    assert "Raw normalized PASS score: 0.010000" in pending["review_summary"]
+    result = run(adapter, {"operation": "cancel", "batch": pending["batch"], "cause": cause})
+    assert result["effect"] == "deny" and phrase in result["reason"]
+    assert adapter.store.pending(adapter.session) is None
+    history = adapter.store.history(adapter.session)
+    assert phrase in history[-1]["data"]["reason"]
+    assert not any(e["kind"] in {"human_answer", "release_attempted"} for e in history)
+
+
 @pytest.mark.parametrize("change", ["action", "policy", "submission", "expired"])
 def test_stale_approval_never_releases(adapter, change):
     prompt(adapter)

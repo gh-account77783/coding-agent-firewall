@@ -19,14 +19,14 @@ from codex_approval_helpers import Dialog
 from test_codex_hooks import Reviewer, event, prompt, rule, setup
 
 
-@pytest.mark.parametrize("action,content,approved", [
-    ("accept", {"decision": "Approve once"}, True),
-    ("accept", {"decision": "Deny"}, False),
-    ("decline", None, False), ("cancel", None, False),
-    ("accept", None, False), ("accept", {"decision": True}, False),
-    ("accept", {"decision": "Approve once", "other": "extra"}, False),
+@pytest.mark.parametrize("action,content,outcome", [
+    ("accept", {"decision": "Approve once"}, "approved"),
+    ("accept", {"decision": "Deny"}, "denied"),
+    ("decline", None, "denied"), ("cancel", None, "dismissed"),
+    ("accept", None, "invalid"), ("accept", {"decision": True}, "invalid"),
+    ("accept", {"decision": "Approve once", "other": "extra"}, "invalid"),
 ])
-def test_native_form_accepts_only_exact_affirmative_response(action, content, approved):
+def test_native_form_accepts_only_exact_affirmative_response(action, content, outcome):
     captured = {}
     async def elicit(message, schema, **kwargs):
         captured.update(message=message, schema=schema, **kwargs)
@@ -34,7 +34,11 @@ def test_native_form_accepts_only_exact_affirmative_response(action, content, ap
     ctx = SimpleNamespace(session=SimpleNamespace(elicit_form=elicit), request_id=42)
     saved = {"id": "exact-batch", "actions": [{"command": "echo exact\u001b[31m"}],
              "recommendation": "BLOCK", "reason": "Needs explicit permission"}
-    assert asyncio.run(mcp_approval.confirm_action(ctx, saved)) is approved
+    if outcome == "invalid":
+        with pytest.raises(FirewallError, match="invalid answer"):
+            asyncio.run(mcp_approval.confirm_action(ctx, saved))
+    else:
+        assert asyncio.run(mcp_approval.confirm_action(ctx, saved)) == outcome
     assert captured["related_request_id"] == 42
     assert "BLOCK" in captured["message"] and "exact-batch" in captured["message"]
     assert "\u001b" not in captured["message"] and "\\u001b" in captured["message"]
@@ -56,7 +60,7 @@ def test_exact_arguments_are_displayed_once_with_workspace():
     ctx = SimpleNamespace(session=SimpleNamespace(elicit_form=elicit), request_id=1)
     saved = {"id": "batch", "workspace": "fixture-workspace", "actions": [{"name": "Write",
         "arguments": {"content": "EXACT_CONTENT_CANARY"}, "original": {"content": "EXACT_CONTENT_CANARY"}}]}
-    assert not asyncio.run(mcp_approval.confirm_action(ctx, saved))
+    assert asyncio.run(mcp_approval.confirm_action(ctx, saved)) == "dismissed"
     assert captured[0].count("EXACT_CONTENT_CANARY") == 1
     assert "fixture-workspace" in captured[0]
 
