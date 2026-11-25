@@ -1,0 +1,107 @@
+"""Operator-owned settings shared by onboarding and every launch path."""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+
+from .contracts import FirewallError, loads
+from .rules import read_small
+
+
+REVIEW_FIELDS = ("provider", "url", "model", "env_file", "key_env", "region", "format",
+                 "credential_ref", "approval_mode", "calibration")
+FIELDS = {"rules": "FIREWALL_RULES", "policy": "FIREWALL_POLICY",
+          **{"supervisor_" + field: "SUPERVISOR_" + field.upper() for field in REVIEW_FIELDS}}
+
+
+def config_directory():
+    if os.getenv("CODING_AGENT_FIREWALL_CONFIG_DIR"):
+        return Path(os.environ["CODING_AGENT_FIREWALL_CONFIG_DIR"]).expanduser().resolve()
+    if sys.platform == "win32":
+        return Path(os.getenv("LOCALAPPDATA", Path.home() / "AppData" / "Local")) / "CodingAgentFirewall" / "config"
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "CodingAgentFirewall" / "config"
+    return Path(os.getenv("XDG_CONFIG_HOME", Path.home() / ".config")) / "coding-agent-firewall"
+
+
+def load_settings():
+    path = config_directory() / "settings.json"
+    if not path.exists():
+        return {}
+    data = loads(read_small(path, label="saved firewall settings"))
+    validate_settings(data)
+    return data
+
+
+def validate_settings(data):
+    if (not isinstance(data, dict) or data.get("version") != 1 or type(data.get("version")) is not int
+            or set(data) - {"version", "harnesses", "codex_path", "opencode_path", *FIELDS}):
+        raise FirewallError("Invalid saved settings. Repair or move the operator settings.json file before running setup.")
+    if any(not isinstance(value, str) for key, value in data.items() if key not in {"version", "harnesses"}):
+        raise FirewallError("Saved settings require string values.")
+    harnesses = data.get("harnesses", [])
+    if not isinstance(harnesses, list) or any(h not in ("claude", "codex", "opencode") for h in harnesses):
+        raise FirewallError("Invalid saved harness selection.")
+    for key in ("rules", "policy", "supervisor_env_file", "codex_path", "opencode_path"):
+        if data.get(key) and not Path(data[key]).is_absolute():
+            raise FirewallError("Saved file paths must be absolute.")
+    if data.get("supervisor_approval_mode", "auto") not in ("ask", "auto"):
+        raise FirewallError("Approval mode must be ask or auto.")
+
+
+def atomic_write(path, content):
+    path = Path(path)
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    descriptor, temporary = tempfile.mkstemp(prefix=".firewall-", dir=path.parent)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as stream:
+            stream.write(content)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+
+
+def save_settings(data):
+    validate_settings(data)
+    atomic_write(config_directory() / "settings.json", json.dumps(data, indent=2) + "\n")
+
+
+def launch_defaults(args, previous=None, *, env=None):
+    """Resolve explicit flags > session snapshot > process environment > user defaults.
+
+    Never consult workspace files. A provider change resets destination-specific
+    model, credential and calibration choices before filling missing fields.
+    """
+    env = os.environ if env is None else env
+    saved = load_settings()
+    previous = previous or {}
+    baseline = {**saved, **previous}
+    provider = (getattr(args, "supervisor_provider", None) or previous.get("supervisor_provider")
+                or env.get("SUPERVISOR_PROVIDER") or saved.get("supervisor_provider", "ollama"))
+    changed = provider != baseline.get("supervisor_provider", "ollama")
+    for field, variable in FIELDS.items():
+        if getattr(args, field, None) is not None:
+            continue
+        if field in previous and not (changed and field.startswith("supervisor_") and field != "supervisor_approval_mode"):
+            value = previous[field]
+        elif variable in env:
+            value = env[variable]
+        elif changed and field.startswith("supervisor_") and field not in ("supervisor_provider", "supervisor_approval_mode"):
+            value = ""
+        else:
+            value = baseline.get(field)
+        if value is not None:
+            setattr(args, field, value)
+    # An explicit credential environment/file override takes precedence over a
+    # saved OS credential, and an endpoint override cannot redirect that secret.
+    if getattr(args, "supervisor_key_env", None) or getattr(args, "supervisor_env_file", None):
+        args.supervisor_credential_ref = ""
+    for field in ("codex_path", "opencode_path"):
+        if hasattr(args, field) and getattr(args, field) is None and saved.get(field):
+            setattr(args, field, saved[field])
+    return args

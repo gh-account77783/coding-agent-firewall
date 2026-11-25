@@ -13,7 +13,7 @@ from .hosted import HostedSupervisor, PROVIDERS
 from .advisory import CompatibilityError
 
 
-EXTRA_FIELDS = ("provider", "env_file", "key_env", "region", "format")
+EXTRA_FIELDS = ("provider", "env_file", "key_env", "region", "format", "credential_ref", "approval_mode")
 
 
 def add_arguments(parser):
@@ -22,6 +22,8 @@ def add_arguments(parser):
     parser.add_argument("--supervisor-key-env", help="reviewer key environment-variable name, never the key itself")
     parser.add_argument("--supervisor-region", help="Bedrock region (default us-east-1)")
     parser.add_argument("--supervisor-format", choices=("json_schema", "json_object", "text"), help="hosted output mode; no automatic format retries")
+    parser.add_argument("--supervisor-credential-ref", help="OS credential reference created by setup; never an API key")
+    parser.add_argument("--supervisor-approval-mode", choices=("ask", "auto"), help="ask after every model review, or use the qualified >0.95 gate; standing rules still apply")
 
 
 def extra_settings(args, previous=None, env=None):
@@ -33,7 +35,7 @@ def extra_settings(args, previous=None, env=None):
         key = "supervisor_" + field
         value = getattr(args, key, None)
         if value is None:
-            if changed and field in ("key_env", "format"):
+            if changed and field in ("env_file", "key_env", "format", "credential_ref", "region"):
                 value = env.get("SUPERVISOR_" + field.upper(), "") if env.get("SUPERVISOR_PROVIDER") == provider else ""
             else:
                 value = previous.get(key, env.get("SUPERVISOR_" + field.upper(), ""))
@@ -68,6 +70,9 @@ def environment_settings(env=None):
 
 
 def key_reader(config, provider, env):
+    if config.get("supervisor_credential_ref"):
+        from ..credentials import read
+        return lambda: read(config)
     default = {"mistral": "MISTRAL_API_KEY", "bedrock": "AMAZON_BEDROCK_API_KEY", "openai-compatible": "SUPERVISOR_API_KEY"}[provider]
     name = config.get("supervisor_key_env") or default
     if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,127}", name):
@@ -85,7 +90,39 @@ def key_reader(config, provider, env):
     return read
 
 
+class ConfirmedReviewer:
+    """Preserve model metadata and scores while requiring operator confirmation."""
+    def __init__(self, reviewer):
+        self.reviewer = reviewer
+
+    def __getattr__(self, name):
+        return getattr(self.reviewer, name)
+
+    @property
+    def deployment(self):
+        return {**self.reviewer.deployment, "operator_approval_mode": "ask", "auto_approval_eligible": False,
+                "status_reason": self.reviewer.deployment.get("status_reason", "")
+                + " Operator settings require confirmation after model review."}
+
+    async def review(self, messages):
+        from dataclasses import replace
+        result = await self.reviewer.review(messages)
+        note = "Operator settings require confirmation after model review."
+        return replace(result, auto_approval_eligible=False,
+                       approval_note=" ".join(filter(None, (result.approval_note, note))))
+
+
 def create_reviewer(client, config=None, *, env=None):
+    env = os.environ if env is None else env
+    config = environment_settings(env) if config is None else config
+    mode = config.get("supervisor_approval_mode") or "auto"
+    if mode not in ("ask", "auto"):
+        raise CompatibilityError("Reviewer approval mode must be ask or auto.")
+    reviewer = _create_reviewer(client, config, env=env)
+    return ConfirmedReviewer(reviewer) if mode == "ask" else reviewer
+
+
+def _create_reviewer(client, config=None, *, env=None):
     env = os.environ if env is None else env
     config = environment_settings(env) if config is None else config
     provider = config.get("supervisor_provider") or "ollama"
