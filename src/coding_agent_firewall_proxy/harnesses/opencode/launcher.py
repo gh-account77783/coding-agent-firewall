@@ -96,6 +96,10 @@ def launch(command, native, args, env):
     directory = Path(args.state_dir).expanduser().resolve() / "workspaces" / digest(str(workspace))[:24]
     path = directory / "native-config.json"
     previous = loads(path.read_bytes()) if path.exists() else {}
+    from ...settings import launch_defaults, load_settings
+    if load_settings() and not any(value == "--session" or value.startswith("--session=") for value in native):
+        previous = {}  # A fresh conversation uses the user's current guided configuration.
+    launch_defaults(args, previous, env=env)
     from ...reviewers.factory import base_settings, create_reviewer, extra_settings
     config = {"version": 1, "directory": str(directory), "workspace": str(workspace), "path": str(path),
               "python": sys.executable, **base_settings(args, previous, env),
@@ -220,8 +224,11 @@ def main(argv):
             if len(native) < 2 or native[1].startswith("-"):
                 raise FirewallError("Use opencode resume SESSION_ID (the native OpenCode session ID).")
             native = ["--session", native[1], *native[2:]]
-        command = command_for(args.opencode_path, state_dir=args.state_dir)
         env = os.environ.copy()  # Credentials stay owned by OpenCode; never parsed here.
+        if args.firewall != "off" and args.opencode_path is None:
+            from ...settings import load_settings
+            args.opencode_path = load_settings().get("opencode_path") or None
+        command = command_for(args.opencode_path, state_dir=args.state_dir)
         if args.firewall == "off":
             print("Firewall OFF: unchanged native OpenCode invocation.", file=sys.stderr)
             return subprocess.call(command + native, cwd=Path(args.workspace).resolve(), env=env)

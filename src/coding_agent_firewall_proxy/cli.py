@@ -46,7 +46,7 @@ def build_parser() -> argparse.ArgumentParser:
             "Run the Coding Agent Firewall Proxy in front of an OpenAI- or "
             "Anthropic-compatible model provider."
         ),
-        epilog="Native clients: codex --help or opencode --help. Reviewer metadata: reviewer check. Local proxy sessions: session --help.",
+        epilog="Guided configuration: setup or configure. Diagnostics: doctor. Native clients: codex --help or opencode --help. Reviewer metadata: reviewer check.",
     )
     parser.add_argument(
         "--host",
@@ -95,6 +95,9 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> None:
     """Run the firewall proxy using Uvicorn."""
     actual = list(argv) if argv is not None else sys.argv[1:]
+    if actual and actual[0] in ("setup", "configure", "doctor"):
+        from .onboarding import main as onboarding_main
+        raise SystemExit(onboarding_main(actual))
     if actual and actual[0] == "opencode":
         from .harnesses.opencode.launcher import main as opencode_main
         raise SystemExit(opencode_main(actual[1:]))
@@ -112,6 +115,8 @@ def main(argv: Sequence[str] | None = None) -> None:
         return
     parser = build_parser()
     args = parser.parse_args(actual)
+    from .settings import launch_defaults
+    launch_defaults(args)
     if not _is_loopback_host(args.host) and not args.allow_remote:
         parser.error("a non-loopback --host requires the explicit --allow-remote acknowledgement")
     for value, variable in ((args.state_dir, "FIREWALL_STATE_DIR"), (args.rules, "FIREWALL_RULES"),
@@ -119,13 +124,13 @@ def main(argv: Sequence[str] | None = None) -> None:
                             (args.supervisor_url, "SUPERVISOR_URL"),
                             (args.supervisor_calibration, "SUPERVISOR_CALIBRATION")):
         if value is not None:
-            os.environ[variable] = str(Path(value).resolve()) if variable not in ("SUPERVISOR_MODEL", "SUPERVISOR_URL") else value
+            os.environ[variable] = str(Path(value).resolve()) if value and variable not in ("SUPERVISOR_MODEL", "SUPERVISOR_URL") else value
 
     from .reviewers.factory import EXTRA_FIELDS
     for field in EXTRA_FIELDS:
         value = getattr(args, "supervisor_" + field)
         if value is not None:
-            os.environ["SUPERVISOR_" + field.upper()] = str(Path(value).expanduser().resolve()) if field == "env_file" else value
+            os.environ["SUPERVISOR_" + field.upper()] = str(Path(value).expanduser().resolve()) if value and field == "env_file" else value
     if os.getenv("SUPERVISOR_PROVIDER", "ollama") != "ollama":
         print("Hosted reviewer selected: operator policy, session history and exact tool arguments leave this PC. Human confirmation is required.", file=sys.stderr)
 

@@ -143,6 +143,18 @@ adaptations are separated under `harnesses/`; enforcement and API parsers remain
 shared. See [code ownership](documentation/harnesses.md). Reinstall the editable
 package after updating from a checkout with the former root package layout.
 
+Run the full guided configuration after installation.
+
+```powershell
+coding-agent-firewall setup
+```
+
+Choose your harnesses, local or hosted reviewer, model, credentials, starter policy,
+standing permissions and approval behavior. Run `coding-agent-firewall configure`
+to review every setting again, or `coding-agent-firewall doctor` for metadata and
+availability checks. See the [setup guide](documentation/setup.md) for policy
+editing, credentials, configuration precedence and launch commands.
+
 For development and tests:
 
 ```powershell

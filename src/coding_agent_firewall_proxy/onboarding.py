@@ -1,0 +1,433 @@
+"""Full terminal setup, reconfiguration and diagnostics using shared contracts."""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import copy
+import getpass
+from importlib.resources import files
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+import uuid
+
+import httpx
+
+from . import credentials
+from .contracts import FirewallError, dumps
+from .reviewers.factory import add_arguments, create_reviewer
+from .reviewers.hosted import PROVIDERS
+from .rules import DEFAULT_RULES, Policy, read_small, validate_rules
+from .settings import FIELDS, atomic_write, config_directory, launch_defaults, load_settings, save_settings
+
+
+def ask(label, default=""):
+    value = input(label + (f" [{default}]" if default else "") + ": ").strip()
+    return value or default
+
+
+def choose(label, options, default=None):
+    print("\n" + label)
+    for index, option in enumerate(options, 1):
+        print(f"  {index}. {option}")
+    selected = options.index(default) + 1 if default in options else 1
+    while True:
+        value = ask("Choose", str(selected))
+        if value.isdigit() and 1 <= int(value) <= len(options):
+            return options[int(value) - 1]
+        print("Enter a listed number.")
+
+
+def yes(label, default=False):
+    while True:
+        value = ask(label + " (Y/N)", "Y" if default else "N").lower()
+        if value in ("y", "n"):
+            return value == "y"
+        print("Enter Y or N.")
+
+
+def required(label, default=""):
+    while True:
+        value = ask(label, default)
+        if value:
+            return value
+        print("A value is required.")
+
+
+def edit_draft(text, suffix):
+    with tempfile.TemporaryDirectory(prefix="firewall-edit-") as directory:
+        path = Path(directory) / ("draft" + suffix)
+        path.write_text(text, encoding="utf-8")
+        editor = os.getenv("VISUAL") or os.getenv("EDITOR")
+        if editor:
+            command = shlex.split(editor, posix=os.name != "nt")
+            command = [part.strip('"') for part in command]
+        else:
+            command = ["notepad.exe" if os.name == "nt" else "vi"]
+        if subprocess.call(command + [str(path)]) != 0:
+            raise FirewallError("Editor did not finish successfully; settings were not saved.")
+        return read_small(path, label="policy draft")
+
+
+def harness_step(draft):
+    current = ",".join(draft.get("harnesses", []))
+    print("\nSelect harnesses with comma-separated names: claude, codex, opencode.")
+    while True:
+        values = list(dict.fromkeys(required("Harnesses", current).lower().replace(" ", "").split(",")))
+        if values and all(value in ("claude", "codex", "opencode") for value in values):
+            break
+        print("Use claude, codex or opencode.")
+    draft["harnesses"] = values
+    for name in values:
+        found = shutil.which(name)
+        if name in ("codex", "opencode"):
+            key = name + "_path"
+            path = ask(f"{name} executable (empty uses discovery)", draft.get(key, ""))
+            draft[key] = str(Path(path).expanduser().resolve()) if path else ""
+            if path and not Path(draft[key]).is_file():
+                raise FirewallError("Selected harness executable does not exist.")
+        print(f"{name}: " + ("found" if found or draft.get(name + "_path") else "install/login may be needed; doctor will check"))
+
+
+def local_models(url):
+    from .reviewers.http import read_json
+    async def discover():
+        async with httpx.AsyncClient() as client:
+            return await read_json(client, "GET", url.rstrip("/") + "/api/tags", limit=1024 * 1024, timeout=3)
+    try:
+        data = asyncio.run(discover())
+        return [row["name"] for row in data.get("models", [])
+                if isinstance(row, dict) and isinstance(row.get("name"), str)]
+    except (ValueError, OSError, httpx.HTTPError):
+        print("Ollama discovery unavailable. Start Ollama and download the chosen model before use.")
+        return []
+
+
+def reviewer_step(draft):
+    previous = dict(draft)
+    provider = choose("Reviewer provider", list(PROVIDERS), draft.get("supervisor_provider"))
+    if provider != draft.get("supervisor_provider"):
+        for field in FIELDS:
+            if field.startswith("supervisor_") and field != "supervisor_approval_mode":
+                draft.pop(field, None)
+    draft["supervisor_provider"] = provider
+    secret = None
+    if provider == "ollama":
+        url = required("Ollama URL", draft.get("supervisor_url") or "http://127.0.0.1:11434")
+        parsed = httpx.URL(url)
+        if parsed.scheme not in ("http", "https") or not parsed.host or parsed.userinfo or parsed.query or parsed.fragment:
+            raise FirewallError("Ollama URL requires HTTP(S) without credentials, query or fragment.")
+        draft["supervisor_url"] = url.rstrip("/")
+        models = local_models(url)
+        if models:
+            print("Installed models: " + ", ".join(models))
+        model = required("Reviewer model (select a name explicitly)", draft.get("supervisor_model", ""))
+        draft["supervisor_model"] = model
+        if model not in models:
+            print(f"Download with ollama pull {model}. Download size depends on the selected tag.")
+            if shutil.which("ollama") and yes("Download now? This may use several GB of disk and network"):
+                environment = {**os.environ, "OLLAMA_HOST": draft["supervisor_url"]}
+                if subprocess.call([shutil.which("ollama"), "pull", model], env=environment) != 0:
+                    raise FirewallError("Model download failed or was interrupted. Settings were not saved.")
+        for field in ("env_file", "key_env", "credential_ref", "region", "format", "calibration"):
+            draft["supervisor_" + field] = ""
+    else:
+        print("Hosted review sends operator policy, retained session history and exact tool arguments to the selected endpoint.")
+        if not yes("Use a hosted reviewer"):
+            raise KeyboardInterrupt
+        draft["supervisor_region"] = required("AWS region", draft.get("supervisor_region") or "us-east-1") if provider == "bedrock" else ""
+        from .reviewers.hosted import endpoint
+        default_url = draft.get("supervisor_url") or (endpoint(provider, None, draft["supervisor_region"] or "us-east-1") if provider != "openai-compatible" else "")
+        draft["supervisor_url"] = required("Reviewer HTTPS base URL", default_url)
+        draft["supervisor_model"] = required("Hosted model ID", draft.get("supervisor_model", ""))
+        draft["supervisor_format"] = choose("Response format", ["json_schema", "json_object", "text"],
+            draft.get("supervisor_format") or ("json_schema" if provider == "mistral" else "json_object"))
+        draft["supervisor_calibration"] = ""
+        endpoint(provider, draft["supervisor_url"], draft["supervisor_region"] or "us-east-1")
+        choices = ["Environment variable", "OS credential store"]
+        # A retained credential is valid only for the same provider and endpoint.
+        same_destination = (previous.get("supervisor_provider") == provider
+                            and previous.get("supervisor_url") == draft["supervisor_url"]
+                            and previous.get("supervisor_region", "") == draft["supervisor_region"])
+        if same_destination and any(previous.get("supervisor_" + key) for key in ("key_env", "env_file", "credential_ref")):
+            choices.insert(0, "Keep existing credential")
+        method = choose("Reviewer credential", choices)
+        if method == "OS credential store":
+            try:
+                credentials.backend()
+            except FirewallError as error:
+                print(str(error))
+                method = choose("Credential storage unavailable", ["Environment variable", "Cancel"])
+                if method == "Cancel":
+                    raise KeyboardInterrupt
+        if method != "Keep existing credential":
+            draft.update(supervisor_env_file="", supervisor_key_env="", supervisor_credential_ref="")
+            if method == "Environment variable":
+                name = required("Environment-variable name (enter the name only)", {
+                    "mistral": "MISTRAL_API_KEY", "bedrock": "AMAZON_BEDROCK_API_KEY",
+                    "openai-compatible": "SUPERVISOR_API_KEY"}[provider])
+                if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,127}", name):
+                    raise FirewallError("Invalid environment-variable name.")
+                draft["supervisor_key_env"] = name
+                if not os.getenv(name):
+                    print("That variable is not set in this terminal. Set it before launching the firewall.")
+            else:
+                secret = getpass.getpass("Reviewer API key (hidden): ")
+                if not secret.strip() or "\n" in secret or "\r" in secret:
+                    raise FirewallError("API key must be a nonempty single line.")
+                draft["supervisor_credential_ref"] = uuid.uuid4().hex
+    create_reviewer(None, draft)  # Static destination/model validation, no inference.
+    return secret
+
+
+def policy_step(draft):
+    path = Path(draft["policy"]) if draft.get("policy") else None
+    text = read_small(path, label="operator policy") if path else files("coding_agent_firewall_proxy").joinpath("templates/starter-policy.md").read_text(encoding="utf-8")
+    print("\nOperator policy\n" + text)
+    print("Policy Markdown guides review. Standing ALLOW skips review; matching DENY prevents release.")
+    options = ["Keep this policy", "Edit policy draft", "Select existing policy file"]
+    option = choose("Policy", options)
+    if option == "Select existing policy file":
+        path = Path(required("Policy file path")).expanduser().resolve()
+        text = read_small(path, label="operator policy")
+        print(text)
+    elif option == "Edit policy draft":
+        text = edit_draft(text, ".md")
+        path = None
+    draft["policy"] = str(path) if path else ""
+    return text if path is None else None
+
+
+def rule_step(draft):
+    path = Path(draft["rules"]) if draft.get("rules") else None
+    rules = json.loads(read_small(path)) if path else copy.deepcopy(DEFAULT_RULES)
+    validate_rules(rules)
+    print("\nRules match exact tool identities and supported argument values. Precedence is DENY, ASK, ALLOW.")
+    print("ASK and unmatched calls go to model review. A rule applies only to the matching harness tool identity.")
+    changed = path is None
+    while True:
+        print(json.dumps(rules, indent=2))
+        option = choose("Permissions", ["Continue", "Add rule", "Edit rule", "Remove rule", "Select existing rules file", "Try sample action"])
+        if option == "Continue":
+            draft["rules"] = "" if changed else str(path)
+            return json.dumps(rules, indent=2) + "\n" if changed else None
+        if option == "Select existing rules file":
+            path = Path(required("Permissions JSON path")).expanduser().resolve()
+            rules = json.loads(read_small(path))
+            validate_rules(rules)
+            changed = False
+            continue
+        if option == "Try sample action":
+            from .contracts import Action
+            tool = required("Exact tool name")
+            arguments = json.loads(required("Arguments JSON (object for function, string for custom)"))
+            kind = "function" if isinstance(arguments, dict) else "custom"
+            action = Action("sample", tool, kind, arguments, {})
+            action.validate()
+            print("Result: " + Policy(rules, "", "sample").decide(action))
+            continue
+        bucket = choose("Rule list", ["allow", "ask", "deny"])
+        index = None
+        if option in ("Edit rule", "Remove rule"):
+            if not rules[bucket]:
+                print("This list is empty.")
+                continue
+            selected = choose("Select rule", [str(i + 1) + ". " + dumps(rule) for i, rule in enumerate(rules[bucket])])
+            index = int(selected.split(".", 1)[0]) - 1
+        if option == "Remove rule":
+            del rules[bucket][index]
+        else:
+            old = rules[bucket][index] if index is not None else {}
+            tool = required("Exact tool name (for example Bash, PowerShell, shell)", old.get("tool", ""))
+            kind = choose("Tool kind", ["function", "custom"], old.get("kind", "function"))
+            match = choose("Match scope", ["Command equals", "Exact arguments JSON", "Field constraints JSON", "Entire tool"])
+            rule = {"tool": tool, "kind": kind}
+            if match == "Command equals":
+                rule["constraints"] = {"command": {"equals": required("Exact command")}}
+            elif match == "Exact arguments JSON":
+                rule["arguments"] = json.loads(required("Arguments JSON", dumps(old["arguments"]) if "arguments" in old else ""))
+            elif match == "Field constraints JSON":
+                rule["constraints"] = json.loads(required('Constraints JSON, e.g. {"path":{"equals":"notes.txt"}}'))
+            elif not yes("This matches every call to this exact tool, regardless of task. Save this scope"):
+                continue
+            candidate = copy.deepcopy(rules)
+            if index is None:
+                candidate[bucket].append(rule)
+            else:
+                candidate[bucket][index] = rule
+            try:
+                validate_rules(candidate)
+            except FirewallError as error:
+                print(str(error))
+                continue
+            rules = candidate
+        changed = True
+
+
+def summary(draft):
+    print("\nConfiguration preview")
+    for key, value in draft.items():
+        if key not in ("version", "supervisor_credential_ref"):
+            print(f"  {key} = {value}")
+    if draft.get("supervisor_credential_ref"):
+        print("  credential = OS credential reference")
+    for field, variable in FIELDS.items():
+        if variable in os.environ:
+            print(f"  Override active: {variable} overrides saved {field} on fresh launches.")
+    print("Explicit flags > saved session > process environment > saved defaults. Existing sessions retain their bindings.")
+
+
+def wizard():
+    original = load_settings()
+    draft = {"version": 1, **original}
+    harness_step(draft)
+    secret = reviewer_step(draft)
+    policy_text = policy_step(draft)
+    rules_text = rule_step(draft)
+    print("\nStanding ALLOW skips review; deterministic DENY cannot be overridden in chat.")
+    draft["supervisor_approval_mode"] = choose("Reviewed actions", ["ask", "auto"], draft.get("supervisor_approval_mode", "ask"))
+    print("ask requires human confirmation after review. auto uses >0.95 only for a qualified local profile.")
+    print("Other models remain advisory in auto mode; BLOCK and uncertain verdicts request confirmation.")
+    staged_files = []
+    for field, text, suffix in (("policy", policy_text, ".md"), ("rules", rules_text, ".json")):
+        if text is not None:
+            name = "policy" if field == "policy" else "permissions"
+            path = config_directory() / (name + suffix)
+            if path.exists():
+                path = config_directory() / (name + "-" + uuid.uuid4().hex + suffix)
+            draft[field] = str(path.resolve())
+            staged_files.append((path, text))
+    summary(draft)
+    if not yes("Save this configuration"):
+        print("Configuration canceled.")
+        return 0
+    commit_configuration(draft, original, staged_files, secret)
+    print("\nSaved settings: " + str(config_directory() / "settings.json"))
+    print("Policy: " + draft["policy"] + "\nPermissions: " + draft["rules"])
+    print("Policy/rules edits are checked live. Relaunch to apply reviewer and approval settings.")
+    for harness in draft["harnesses"]:
+        print("Launch: coding-agent-firewall" + ("" if harness == "claude" else " " + harness))
+        if harness == "claude":
+            print("In the Claude Code terminal set ANTHROPIC_BASE_URL=http://127.0.0.1:8080, then run claude with your configured upstream model.")
+        else:
+            print("Activity: coding-agent-firewall " + harness + (" hooks" if harness == "codex" else "") + " status --watch")
+    print("Run coding-agent-firewall doctor to check availability. Run configure to revisit every setting.")
+    return 0
+
+
+def commit_configuration(draft, original, staged_files, secret):
+    from .harnesses.components.locking import run_lock
+    with run_lock(config_directory(), name="setup.lock"):
+        if load_settings() != original:
+            raise FirewallError("Another setup changed the settings. Run configure again.")
+        created = []
+        key_saved = False
+        try:
+            for path, text in staged_files:
+                if path.exists():
+                    raise FirewallError("A draft destination appeared during setup. Run configure again.")
+                atomic_write(path, text)
+                created.append(path)
+            Policy.load(Path(draft["rules"]), Path(draft["policy"]))
+            if secret is not None:
+                credentials.write(draft, secret)
+                key_saved = True
+            save_settings(draft)
+        except BaseException:
+            if key_saved:
+                credentials.delete(draft)
+            for path in created:
+                path.unlink(missing_ok=True)
+            raise
+
+
+def doctor(args):
+    launch_defaults(args)
+    draft = {field: getattr(args, field) for field in FIELDS if getattr(args, field, None) is not None}
+    saved = load_settings()
+    print("Settings file: " + str(config_directory() / "settings.json"))
+    if not saved:
+        print("No saved setup. Run coding-agent-firewall setup.")
+    summary(draft)
+    failures = 0
+    try:
+        Policy.load(Path(draft["rules"]) if draft.get("rules") else None,
+                    Path(draft["policy"]) if draft.get("policy") else None)
+        print("Policy and permissions: valid")
+    except (FirewallError, OSError, ValueError):
+        failures += 1
+        print("Policy or permissions invalid/unreadable. Run configure.")
+    for harness in saved.get("harnesses", []):
+        try:
+            if harness == "codex":
+                from .harnesses.codex.launcher import command_for, native_info
+                info = native_info(command_for(saved.get("codex_path") or None), dict(os.environ))
+                valid = info["login"] == "chatgpt" and info["version"] == "codex-cli 0.166.0" and info["no_daemon"]
+                print(f"Codex CLI/login: {'ready' if valid else 'check version or run codex login'}")
+            elif harness == "opencode":
+                from .harnesses.opencode.launcher import command_for, verify_version
+                verify_version(command_for(saved.get("opencode_path") or None))
+                valid = True
+                print("OpenCode: supported executable found; provider login remains managed by OpenCode")
+            else:
+                valid = bool(shutil.which("claude"))
+                print("Claude Code: " + ("found; configure its upstream separately" if valid else "not found on PATH"))
+            failures += int(not valid)
+        except (FirewallError, OSError, subprocess.TimeoutExpired):
+            failures += 1
+            print(harness + ": unavailable or unsupported; check installation and executable path")
+    async def check():
+        async with httpx.AsyncClient() as client:
+            reviewer = create_reviewer(client, draft)
+            counter = await reviewer.context_counter()
+            from .supervisor import status_text, messages_for
+            print(status_text(reviewer.deployment))
+            if args.live:
+                print("Sending a synthetic review to the selected model. Hosted inference may incur charges.")
+                messages = messages_for("doctor", Policy.load(None, None), [], {}, counter=counter)
+                result = await reviewer.review(messages)
+                print("Live response: " + (result.recommendation or "unavailable"))
+                return result.recommendation is not None
+            return counter is not None
+    try:
+        failures += int(not asyncio.run(check()))
+    except (FirewallError, ValueError, OSError, httpx.HTTPError):
+        failures += 1
+        print("Reviewer unavailable. Check model, endpoint and credential selection with configure.")
+    print("Checks do not qualify model quality or verify native tool coverage.")
+    return 1 if failures else 0
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(prog="coding-agent-firewall")
+    parser.add_argument("command", choices=("setup", "configure", "doctor"))
+    parser.add_argument("--live", action="store_true", help="doctor only: consent to one synthetic model review, potentially billable")
+    parser.add_argument("--supervisor-url")
+    parser.add_argument("--supervisor-model")
+    parser.add_argument("--rules")
+    parser.add_argument("--policy")
+    add_arguments(parser)
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "doctor":
+            return doctor(args)
+        if args.live or any(getattr(args, field, None) is not None for field in FIELDS):
+            parser.error("Setup/configure uses the full wizard. Use reviewer overrides with doctor or a launcher.")
+        if not sys.stdin.isatty() or not sys.stdout.isatty():
+            parser.error("Setup/configure needs an interactive terminal. Existing launcher flags/environment variables support automation.")
+        print("Full firewall configuration. Ctrl+C cancels before saving. Existing values are shown in brackets.")
+        return wizard()
+    except (KeyboardInterrupt, EOFError):
+        print("\nConfiguration canceled.")
+        return 130
+    except (FirewallError, ValueError, OSError, httpx.HTTPError) as error:
+        reason = str(error) if isinstance(error, FirewallError) else "Check paths, JSON, endpoint/model and OS credential availability."
+        print("Configuration failed. " + reason, file=sys.stderr)
+        print("Settings file: " + str(config_directory() / "settings.json"), file=sys.stderr)
+        return 1

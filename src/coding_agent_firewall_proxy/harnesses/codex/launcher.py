@@ -174,6 +174,13 @@ def stop_owned(process):
 def settings_for(args, manifest, env):
     """Resume keeps operator restrictions even when flags are omitted."""
     settings = dict(manifest.get("settings", {}))
+    from ...settings import launch_defaults
+    previous_defaults = {**manifest.get("reviewer", {}),
+                         **{"supervisor_" + key.removeprefix("SUPERVISOR_").lower(): value
+                            for key, value in settings.items() if key.startswith("SUPERVISOR_")},
+                         "rules": settings.get("FIREWALL_RULES"), "policy": settings.get("FIREWALL_POLICY")}
+    previous_defaults = {key: value for key, value in previous_defaults.items() if value is not None}
+    launch_defaults(args, previous_defaults, env=env)
     for value, variable in ((args.rules, "FIREWALL_RULES"), (args.policy, "FIREWALL_POLICY"),
                             (args.supervisor_url, "SUPERVISOR_URL"), (args.supervisor_model, "SUPERVISOR_MODEL")):
         value = value if value is not None else settings.get(variable, env.get(variable, ""))
@@ -238,11 +245,16 @@ def main(argv):
                 return 0
             args.firewall_session = row["session"]
             native_args = ["-C", row["workspace"], "resume", row["native_session"]] + native_args
+        if args.codex_path is None:
+            from ...settings import load_settings
+            args.codex_path = load_settings().get("codex_path") or None
         command = command_for(args.codex_path)
         validate_args(native_args)
         info = native_info(command, env)
         print(f"Codex: {command[-1]} ({info['version']}); native login={info['login']}", file=sys.stderr)
         if args.check:
+            from ...settings import launch_defaults
+            launch_defaults(args, env=env)
             print("Native Codex hooks: callbacks can fail open on crash/timeout/malformed output.")
             # Only metadata; this does not load the model or generate a response.
             import asyncio

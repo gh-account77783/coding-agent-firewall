@@ -14,11 +14,13 @@ from .factory import add_arguments, create_reviewer, extra_settings
 def main(argv):
     parser = argparse.ArgumentParser(prog="coding-agent-firewall reviewer")
     parser.add_argument("command", choices=("check",))
-    parser.add_argument("--supervisor-url", default=os.getenv("SUPERVISOR_URL", "http://127.0.0.1:11434"))
-    parser.add_argument("--supervisor-model", default=os.getenv("SUPERVISOR_MODEL", "gemma4:e4b"))
+    parser.add_argument("--supervisor-url")
+    parser.add_argument("--supervisor-model")
     parser.add_argument("--json", action="store_true", help="print bounded model/capability metadata as JSON")
     add_arguments(parser)
     args = parser.parse_args(argv)
+    from ..settings import launch_defaults
+    launch_defaults(args)
 
     async def check():
         async with httpx.AsyncClient() as client:

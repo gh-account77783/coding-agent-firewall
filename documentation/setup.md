@@ -1,0 +1,61 @@
+# Guided configuration
+
+After installing the Python package, run the full setup in an interactive terminal.
+
+```powershell
+coding-agent-firewall setup
+```
+
+Each setup reviews these choices in order.
+
+1. Select `claude`, `codex`, `opencode`, or a comma-separated selection. Optional executable paths handle installations outside PATH.
+2. Select a local Ollama reviewer or a supported hosted provider. Explicitly choose the model. Local discovery lists downloaded models without loading them. An optional download asks for consent and may require several GB of disk and network capacity. Hosted setup asks for the endpoint, model, response format and provider-specific region where needed.
+3. Preview the starter `policy.md`, edit a temporary draft in your editor, or select an existing policy file.
+4. Review standing permissions. The initial ALLOW, ASK and DENY lists are empty. The editor can add, edit, remove and try rules against a sample action without executing it.
+5. Choose `ask` or `auto` for reviewed actions. `ask` requires human confirmation after model review. `auto` permits a qualified local model's PASS strictly above 0.95. Other local models and hosted reviewers remain advisory and require confirmation. BLOCK and uncertain results request confirmation.
+6. Preview the complete configuration, including active environment overrides, and confirm Save.
+
+Standing ALLOW rules skip model review and grant permission regardless of the current task. Deterministic DENY rules withhold the action and cannot be overridden through chat. ASK routes to review. Matching precedence is DENY, then ASK, then ALLOW. A whole-tool rule covers every call to that exact tool. Argument constraints support exact `equals` and `one_of` values. Tool identities can differ between harnesses, so review each rule's exact name and arguments.
+
+The Markdown policy guides the reviewer. For example, “Ask before publishing” gives the reviewer an instruction. A deterministic DENY rule for an exact publishing action prevents its release. The rule editor shows the stored JSON and can test sample matches. Shell patterns and wildcard path rules are outside this rule format.
+
+## Reconfiguration
+
+```powershell
+coding-agent-firewall configure
+```
+
+This runs the entire wizard again, showing the saved choices. Press Enter to keep a displayed value. Switching reviewers preserves the policy and permissions and asks for the new model and credentials. Choosing an existing file uses that file as the source. Editing a policy draft or modifying rules saves a new managed file so the original remains available. Ctrl+C cancels before Save. A failed save rolls back newly generated files and a newly created credential entry. The previous settings remain usable.
+
+Edit the active policy or permissions file directly for live changes. Pending approvals are revalidated against the changed policy. Relaunch for reviewer and approval-mode changes. Existing resumed conversations retain their recorded configuration; a fresh launch uses the saved defaults. Explicit launcher flags can override a resumed configuration.
+
+## Credentials and saved files
+
+Hosted review sends operator policy, retained history and exact tool arguments to the selected endpoint. Hosted setup requires confirmation of this choice.
+
+Select an environment-variable name or enter a key with hidden input for the OS credential store. Secure storage uses `keyring==25.7.0` through its Windows, macOS, Secret Service or KWallet backend. Settings contain only a credential reference bound to the provider and endpoint. When an OS store is unavailable, choose an environment variable. An API key is never saved in `settings.json`.
+
+Changing credentials creates a new entry. Previous entries are retained for existing conversations. Review and remove obsolete entries using your OS credential manager when they are no longer needed.
+
+Setup prints the exact settings, policy and permissions paths. The default settings directory is `%LOCALAPPDATA%\CodingAgentFirewall\config` on Windows, `~/Library/Application Support/CodingAgentFirewall/config` on macOS and `$XDG_CONFIG_HOME/coding-agent-firewall` or `~/.config/coding-agent-firewall` on Linux. `CODING_AGENT_FIREWALL_CONFIG_DIR` selects a different operator-owned directory.
+
+Resolution follows explicit launcher flags, saved conversation configuration, process environment, then saved user defaults. A fresh launch has no saved conversation configuration. Codex and OpenCode launchers do not load a coding workspace's `.env`. The provider proxy retains its existing `.env` loading behavior, so its effective environment can override saved defaults.
+
+## Diagnostics and launch
+
+```powershell
+coding-agent-firewall doctor
+```
+
+Doctor shows effective settings, active environment overrides, policy/rule validity, reviewer metadata or credential availability, and selected harness checks. It performs no model generation. For an explicitly requested synthetic review, use `coding-agent-firewall doctor --live`. This can load a local model or incur hosted charges. These diagnostics do not qualify reviewer accuracy or verify native hook coverage.
+
+Start the selected harness after setup.
+
+```powershell
+coding-agent-firewall codex
+coding-agent-firewall opencode
+```
+
+Keep using the harness's existing login and coding-model configuration. OpenCode requires the supported executable described in its guide. Codex requires the supported CLI version and ChatGPT login described in its guide. For Claude Code, start `coding-agent-firewall`, set `ANTHROPIC_BASE_URL=http://127.0.0.1:8080` in the Claude terminal and launch Claude with its existing model configuration. The proxy's upstream endpoint is configured separately with `UPSTREAM_ANTHROPIC_URL`.
+
+See the [Codex guide](codex.md), [OpenCode guide](opencode.md), and [reviewer modes](reviewers.md). Windows credential storage and installed-package flows have been exercised. macOS/Linux credential integration still needs native platform validation.
