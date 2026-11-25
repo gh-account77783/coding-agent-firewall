@@ -7,7 +7,7 @@ deterministic rules, journal and approval contracts.
 | Mode | When used | REVIEW calls |
 | --- | --- | --- |
 | `automatic_profile` | Existing qualified Gemma artifact/runtime/template | May release only a valid PASS with score strictly above 0.95 and supported tool effects |
-| `advisory` | Another local text-generation model on Ollama 0.40.13 | Shows PASS/BLOCK and an explanation; always asks for human confirmation |
+| `advisory` | Another local text-generation model on Ollama 0.40.16 (0.40.13 also retained) | Shows PASS/BLOCK and an explanation; always asks for human confirmation |
 | `advisory` | Explicit hosted Bedrock, Mistral or OpenAI-compatible reviewer | Sends review context to the provider; always asks for human confirmation |
 | `unavailable` | Missing/incompatible model, remote-backed tag or unsupported runtime | No model recommendation; valid actions use the existing human-confirmation path |
 
@@ -15,6 +15,21 @@ ALLOW and DENY remain deterministic and skip reviewer inference in every mode.
 Advisory PASS does not grant permission. A high probability, a model-generated
 confidence number or a calibration file cannot promote an advisory model.
 Gemma remains the default; no other model is automatically selected or downloaded.
+
+## Release runtime baseline
+
+Use **Ollama 0.40.16** for this release. This is a fixed compatibility target;
+installing a newer upstream release does not change the firewall's qualified
+profile. Earlier explicitly validated runtimes retain compatibility. An unknown
+runtime requests human confirmation and explains the required version.
+
+The 0.40.16 qualification covers the existing Gemma artifact/tokenizer/template,
+first-label PASS/BLOCK log probabilities, no-truncation input accounting through
+16,384 tokens, the 16,896-token context and prefix-cache reuse. It does not qualify
+a different model or change the strict >0.95 approval gate. `doctor` checks your
+installed version and model. Obtain this fixed version from the official
+[Ollama v0.40.16 release](https://github.com/ollama/ollama/releases/tag/v0.40.16).
+The firewall does not change Ollama's updater settings or install upgrades.
 
 ## Setup and selection
 

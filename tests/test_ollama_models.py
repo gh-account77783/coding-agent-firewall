@@ -58,8 +58,10 @@ def run_review(fixture, inspect=None):
 
 
 @pytest.mark.parametrize("label", ["PASS", "BLOCK"])
-def test_native_local_model_preserves_advice_without_score(label):
+@pytest.mark.parametrize("version", ["0.40.13", "0.40.16"])
+def test_native_local_model_preserves_advice_without_score(label, version):
     fixture = LocalModel();fixture.result = answer(label)
+    fixture.version = version
     def inspect(supervisor, review, messages):
         assert supervisor.deployment["mode"] == "advisory"
         assert supervisor.deployment["metadata_verified"] and not supervisor.deployment["verified"]

@@ -5,7 +5,7 @@ from ..token_count import OLLAMA_VERSION
 from .advisory import (ADVISORY_NOTE, ADVISORY_SCHEMA, TEXT_OUTPUT, ByteBudget, CompatibilityError,
                        advisory_messages, parse_advisory)
 
-ADVISORY_VERSIONS = frozenset({OLLAMA_VERSION})
+ADVISORY_VERSIONS = frozenset({"0.40.13", OLLAMA_VERSION})
 
 
 def is_remote_model(model: dict, info: dict) -> bool:
@@ -14,7 +14,7 @@ def is_remote_model(model: dict, info: dict) -> bool:
 
 def advisory_profile(version: str, info: dict) -> tuple[dict, ByteBudget]:
     if version not in ADVISORY_VERSIONS:
-        raise CompatibilityError("Selected Ollama runtime has not been checked for native no-truncation review.")
+        raise CompatibilityError(f"This release targets Ollama {OLLAMA_VERSION}. Use that version, or a previously validated runtime; this runtime has not been qualified for no-truncation review.")
     caps = info.get("capabilities")
     if not isinstance(caps, list) or "completion" not in caps or any(not isinstance(c, str) for c in caps):
         raise CompatibilityError("Selected Ollama model does not advertise text completion.")

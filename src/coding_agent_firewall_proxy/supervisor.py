@@ -204,7 +204,8 @@ class OllamaSupervisor:
             return
         if version["version"] not in VALIDATED_OLLAMA_VERSIONS:
             self.counter = None
-            raise CompatibilityError("Ollama version is outside the validated probability/tokenizer profile.")
+            from .token_count import OLLAMA_VERSION
+            raise CompatibilityError(f"This release targets Ollama {OLLAMA_VERSION}. The installed runtime is outside the validated probability/tokenizer profile.")
         if not contexts or max(contexts) < INPUT_TOKEN_LIMIT + OUTPUT_RESERVE:
             raise CompatibilityError("Selected local model's advertised context is insufficient.")
         if self.counter is None:

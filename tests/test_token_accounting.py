@@ -262,7 +262,7 @@ def test_metadata_failure_preserves_conservative_fallback():
     asyncio.run(run())
 
 
-@pytest.mark.parametrize("version", ["0.33.2", "0.33.3", "0.40.13"])
+@pytest.mark.parametrize("version", ["0.33.2", "0.33.3", "0.40.13", "0.40.16"])
 def test_explicitly_validated_versions_use_exact_accounting(version):
     import asyncio
     async def run():
