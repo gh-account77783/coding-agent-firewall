@@ -1,6 +1,7 @@
 # OpenCode native integration
 
-The default interactive profile uses **OpenCode V2 2.2.5 full TUI**, its official
+The default interactive profile uses **OpenCode V2 full TUI** (reference-tested on
+**2.2.5**), its official
 server/TUI plugin APIs and its native question forms. The coding provider and login
 remain owned by OpenCode. Model traffic does not pass through the firewall HTTP
 proxy. OpenCode V1's provider-proxy profile is retired under
@@ -19,7 +20,7 @@ coding-agent-firewall opencode --rules permissions.example.json --policy policy.
 
 The setup command installs `@opencode/cli@2.2.5` locally, without changing your
 global CLI or PATH. Setup reuses an existing private managed installation. To
-register another existing exact-version executable once, without downloading it:
+register another existing V2 executable once, without downloading it:
 
 ```powershell
 coding-agent-firewall opencode setup --opencode-path "C:\path\to\opencode.exe"
@@ -40,8 +41,9 @@ selection. Use your usual native provider, not the retired `firewall/...` provid
 example. The local reviewer defaults to `gemma4:e4b` at
 `http://127.0.0.1:11434`; use `--supervisor-model` or `--supervisor-url` to select it.
 This launcher does not load a workspace `.env` to choose its operator configuration.
-Other compatible local Ollama text models provide advisory recommendations with
-human confirmation. Check the selected mode with `coding-agent-firewall reviewer
+Compatible local/hosted reviewers can supply the fixed automatic score; missing
+probabilities require human confirmation. Older/newer V2 installations must register
+the required native interfaces and pass the nonce/workspace/runtime readiness handshake. Check the selected mode with `coding-agent-firewall reviewer
 check --supervisor-model MODEL`; see [reviewer selection](reviewers.md).
 
 Rules use exact native names and arguments. For example, this standing permission

@@ -65,6 +65,8 @@ def test_auth_errors_throttle_server_failure_and_redirect_never_retry(status):
     result = evaluate(fixture)
     assert result.recommendation is None and not result.auto_pass
     assert len(fixture.requests) == 1
+    assert str(status) in result.reason
+    assert "review-only-key" not in result.reason
 
 
 @pytest.mark.parametrize("mutation", [

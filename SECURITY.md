@@ -66,10 +66,12 @@ malware.
 
 ## Local state and authorization boundary
 
-Selectable local Ollama models outside the qualified Gemma profile provide
-advisory recommendations only. They cannot automatically release REVIEW actions,
-even if they return PASS or a high score. Deterministic ALLOW/DENY retain their
-usual meaning. Model transport compatibility does not establish guard accuracy.
+Compatible local and explicitly selected hosted reviewers may supply automatic
+PASS under the fixed raw two-label score strictly above 0.95. Models are not
+restricted by an evaluation allowlist. Missing/invalid probabilities require human
+confirmation; model-written confidence never substitutes for them. Deterministic
+ALLOW/DENY retain their usual meaning. Transport compatibility does not establish
+guard accuracy. Startup/doctor do not run model-quality tests or synthetic inference.
 Remote-backed Ollama tags are refused. Explicit hosted reviewer selection permits
 sending policy/history/exact arguments to Bedrock, Mistral or an operator-selected
 HTTPS Chat Completions endpoint. Separate per-request Bearer credentials, no
@@ -115,7 +117,7 @@ score cannot enable their automatic release. Explicit ALLOW rules still grant
 standing permission, including for unknown tools. A malicious harness can lie
 about a familiar tool's implementation. Current-instruction selection clarifies
 recency for the model but does not deterministically prove natural-language scope.
-OpenCode's pinned V2 native plugin receives exact before-tool inputs, applies the
+OpenCode's V2 native plugin receives exact before-tool inputs, applies the
 shared rules/reviewer and uses a native question form for human decisions. Native
 session IDs and actions are journaled separately; they are not human authentication.
 The launcher checks registration and starts a private server. Registered callback

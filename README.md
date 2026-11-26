@@ -26,7 +26,7 @@ supervisor. Uncertain or BLOCK recommendations ask the user for approval.
 | OpenAI-compatible `/v1/chat/completions` | Non-streaming responses and buffered OpenAI SSE streams |
 | OpenAI `/v1/responses` | Experimental HTTP JSON/SSE adapter, function/custom client tools, proxy-owned continuation IDs |
 | Codex with existing ChatGPT login | Default [official native hooks](documentation/codex.md), existing CLI/login, ON/OFF; known hook failure behavior documented above |
-| Supervisor backend | Local Ollama by default; optional Bedrock, Mistral and OpenAI-compatible API-key reviewers. Hosted/other local models are advisory |
+| Supervisor backend | Local Ollama by default; optional Bedrock, Mistral and OpenAI-compatible API-key reviewers. Automatic review requires usable PASS/BLOCK probabilities; missing data requires confirmation |
 | Tool-call handling | Shared rules/reviewer; proxy batches release atomically, Codex hooks approve individual native calls |
 | Sessions | Local SQLite journal; proxy chat Y/N or native Codex confirmation forms; reported result correlation |
 | Default proxy network binding | Loopback only: `127.0.0.1:8080`; Codex hooks need no gateway listener |
@@ -45,7 +45,7 @@ pending approvals, native model-request outcomes and local reviewer HTTP status.
 Codex firewall approvals appear as native forms in the same terminal; select
 **Deny** or **Approve once**. Chat Y/N is not an approval. The launch routes native
 approvals to the user rather than native automatic review; saved settings remain unchanged.
-OpenCode uses pinned V2 2.2.5 native tool hooks and same-terminal question forms.
+OpenCode uses V2 native tool hooks (reference-tested on 2.2.5) and same-terminal question forms.
 Run `coding-agent-firewall opencode setup`, then `coding-agent-firewall opencode`.
 The default is its full TUI, with official plugins showing choice-only native
 approval forms. Setup remembers the executable; `mini` remains optional.
@@ -123,11 +123,11 @@ Requirements:
 - A reachable OpenAI- or Anthropic-compatible upstream model provider.
 - Either local Ollama or an explicitly selected [hosted API-key reviewer](documentation/reviewers.md#optional-hosted-api-key-review).
   Local review needs an installed text-generation model suitable for your hardware.
-  This release targets Ollama **0.40.16** for qualified automatic review with the validated `gemma4:e4b` artifact and
-  enough memory for the configured 16,896-token context. Model identity and token
-  accounting are pinned; see [the deployment profile](RUNTIME.md#validated-local-deployment).
-  Other local text models can provide advisory review on Ollama 0.40.16; additional
-  versions/models require qualification before automatic model approval. See
+  Compatible older/newer Ollama versions are accepted through metadata and actual-response checks;
+  **0.40.16** is the detailed reference environment, not a required downgrade.
+  Local review needs enough memory for the configured context (at most 16,896 tokens).
+  Automatic review requires valid PASS/BLOCK probabilities and PASS strictly above 0.95.
+  No runtime quality tests or synthetic model-loading probes run. See
   [reviewer selection, checks and modes](documentation/reviewers.md).
 
 Create a virtual environment and install the package:

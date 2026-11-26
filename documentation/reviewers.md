@@ -4,63 +4,48 @@ Reviewer selection is separate from the coding model. Local Ollama remains the d
 native Codex hooks and native OpenCode hooks share the same review service,
 deterministic rules, journal and approval contracts.
 
-| Mode | When used | REVIEW calls |
+| State | Meaning | REVIEW calls |
 | --- | --- | --- |
-| `automatic_profile` | Existing qualified Gemma artifact/runtime/template | May release only a valid PASS with score strictly above 0.95 and supported tool effects |
-| `advisory` | Another local text-generation model on Ollama 0.40.16 (0.40.13 also retained) | Shows PASS/BLOCK and an explanation; always asks for human confirmation |
-| `advisory` | Explicit hosted Bedrock, Mistral or OpenAI-compatible reviewer | Sends review context to the provider; always asks for human confirmation |
-| `unavailable` | Missing/incompatible model, remote-backed tag or unsupported runtime | No model recommendation; valid actions use the existing human-confirmation path |
+| `ready` / `automatic_profile` | Configuration or local metadata checks succeeded; no inference performed | Actual responses still need validation |
+| `automatic` | An actual response supplied comparable PASS/BLOCK label probabilities | May release PASS strictly above 0.95 when operator settings and supported tool effects permit |
+| `advisory` | Valid recommendation, but required probabilities are absent or unusable | Human confirmation required |
+| `unavailable` | Missing model/credential, failed transport or invalid response | No usable recommendation; existing human-confirmation path remains |
 
-ALLOW and DENY remain deterministic and skip reviewer inference in every mode.
-Advisory PASS does not grant permission. A high probability, a model-generated
-confidence number or a calibration file cannot promote an advisory model.
-Gemma remains the default; no other model is automatically selected or downloaded.
+ALLOW and DENY remain deterministic and skip reviewer inference. `ask` mode
+always requires confirmation. BLOCK and uncertain results request confirmation.
+The release gate remains **raw PASS/BLOCK label probabilities normalized over
+those two labels, strictly greater than 0.95**; calibration is OFF by default.
+This is not a calibrated probability of safety. Model-written confidence is never
+substituted for token probabilities. Custom thresholds/contracts are deferred.
+Gemma remains the default; no model is automatically selected or downloaded.
 
-## Release runtime baseline
+## Compatibility across updates
 
-Use **Ollama 0.40.16** for this release. This is a fixed compatibility target;
-installing a newer upstream release does not change the firewall's qualified
-profile. Earlier explicitly validated runtimes retain compatibility. An unknown
-runtime requests human confirmation and explains the required version.
+Tested versions are reference evidence, not runtime allowlists. Compatible older
+and newer Ollama installations and selected local/hosted models use the same
+response checks. An unfamiliar version or unevaluated model alone does not
+disable automatic approval. Required data and interfaces still matter: a provider
+without comparable PASS/BLOCK probabilities cannot supply the fixed score.
 
-The 0.40.16 qualification covers the existing Gemma artifact/tokenizer/template,
-first-label PASS/BLOCK log probabilities, no-truncation input accounting through
-16,384 tokens, the 16,896-token context and prefix-cache reuse. It does not qualify
-a different model or change the strict >0.95 approval gate. `doctor` checks your
-installed version and model. Obtain this fixed version from the official
-[Ollama v0.40.16 release](https://github.com/ollama/ollama/releases/tag/v0.40.16).
-The firewall does not change Ollama's updater settings or install upgrades.
+Setup, startup, ordinary `doctor` and `reviewer check` perform configuration or
+metadata checks, without loading weights or generating test answers. A new session
+does not start compatibility experiments. The first actual review and later reviews
+validate their own complete output, token usage and probabilities. They do not
+test judgment correctness, calibration or known-answer questions.
 
-### Keep the baseline stable
+The detailed local reference measurements used Ollama **0.40.16**, including the
+Gemma tokenizer/template, 16,384-token input boundary, 16,896-token context and
+prefix caching. Maintainer live checks and recorded-response contracts are
+separate from user startup. See [runtime evidence](../RUNTIME.md#validated-local-deployment).
+Ollama documents a [backward-compatible API](https://docs.ollama.com/api/introduction);
+this does not guarantee every future model or custom server behaves correctly.
 
-The Windows desktop app can download updates. For a fixed reviewer deployment,
-use the official standalone `ollama-windows-amd64.zip` from that exact release,
-extract it to a dedicated directory and run its `ollama.exe serve` directly. The
-standalone CLI is described in [Ollama's Windows documentation](https://docs.ollama.com/windows).
-It does not need the desktop updater. Do not overwrite a newer desktop installation
-or duplicate/move your existing model files just to run the fixed server.
-
-If the desktop app already owns port 11434, start the fixed binary in a separate
-PowerShell terminal on an unused loopback port, for example:
-
-```powershell
-$env:OLLAMA_HOST = "127.0.0.1:11436"
-& "C:\tools\ollama-0.40.16\ollama.exe" serve
-```
-
-Replace the executable path with your extracted directory. Keep that terminal
-running. In `coding-agent-firewall configure`, select Ollama and enter
-`http://127.0.0.1:11436` as its URL. Alternatively, pass that URL explicitly:
-
-```powershell
-coding-agent-firewall doctor --supervisor-url http://127.0.0.1:11436
-```
-
-Check the **server's** version, rather than relying only on an executable's
-`--version`: a different server can already be listening on the selected port.
-Newer desktop versions remain usable for other work; they are not automatically
-qualified for this firewall's automatic-approval profile. Review supported-version
-updates deliberately, rather than upgrading the release baseline on every launch.
+Use your compatible installed runtime normally. If you need to reproduce the
+reference environment, the official [Ollama 0.40.16 archive](https://github.com/ollama/ollama/releases/tag/v0.40.16)
+can be extracted separately and started on another loopback port. This is optional;
+the firewall never silently upgrades, downgrades or changes updater settings.
+A missing required feature gets a specific error, rather than a demand to install
+the newest release. Broken interception cannot be repaired by a human-only reviewer.
 
 ## Setup and selection
 
@@ -82,10 +67,8 @@ coding-agent-firewall reviewer check --supervisor-model llama3.2:1b
 coding-agent-firewall reviewer check --supervisor-model gemma4:e4b --json
 ```
 
-Exit 0 means compatible metadata (`advisory` or `automatic_profile`), not a passing
-accuracy evaluation. Exit 1 means unavailable/incompatible. Both the mode and its
-reason are printed. An artifact whose default Gemma tag has been replaced is
-refused; use a separate explicit tag for a different model.
+Exit 0 means configuration/metadata checks succeeded, not a passing accuracy evaluation. Exit 1 means unavailable/incompatible. Both the mode and its
+reason are printed. A model artifact or relevant accounting settings changed during use require a restart with the intended selection.
 
 Select the reviewer for the provider proxy used by Claude Code:
 
@@ -108,9 +91,7 @@ explicit flags override saved settings. Native launchers do not load workspace
 dotenv files to choose trusted operator settings.
 
 The upstream coding model, its credentials and native permissions are unchanged.
-Generic advisory review uses native Ollama chat formatting and a constrained JSON
-decision/reason response. Qualified Gemma retains its existing two-line output and
-measured label probabilities. Missing/malformed/truncated answers are not PASS.
+Local review uses native Ollama chat formatting and the existing two-line PASS/BLOCK output contract. The fixed score requires both labels at the same generated position; split labels or missing alternatives cannot produce an automatic score. Missing/malformed/truncated answers are not PASS.
 
 ## Context, identity and privacy boundaries
 
@@ -125,8 +106,8 @@ with a smaller advertised text context receives a smaller allocation and input
 budget. Small models or conservative accounting can refuse long sessions earlier.
 These checks do not prove model judgment quality or make the score calibrated.
 
-Artifact/runtime/template/settings identity is checked before each review. A
-change within a reviewer instance refuses reuse; restart with the intended
+Artifact/template/accounting-settings identity is checked before each review. A
+relevant change within a reviewer instance refuses reuse; a runtime version change alone does not invalidate it; restart with the intended
 selection. SQLite history stays intact. Cache behavior belongs to Ollama and the
 selected model; switching models does not transfer a KV cache or calibration.
 
@@ -137,9 +118,7 @@ select a hosted provider explicitly instead. `OLLAMA_API_KEY` belongs to
 the coding-upstream connection and is not a reviewer credential. Reviewer URLs
 cannot contain embedded credentials, query parameters or fragments.
 
-Further automatic-approval profiles need separate accounting, scoring and model
-quality evaluation. This feature does not qualify every Ollama model for unattended
-execution. Native hook coverage and failure behavior remain as documented in
+Model recommendations need separate maintainer quality evaluations. The runtime checks interface compatibility and required data, not model judgment quality; selecting a model does not certify unattended execution. Native hook coverage and failure behavior remain as documented in
 [security boundaries](../SECURITY.md).
 
 
@@ -209,14 +188,17 @@ metadata are not cryptographic identity guarantees.
 Mistral defaults to json_schema; Bedrock and generic profiles default to
 json_object. An endpoint needing another supported mode can use
 --supervisor-format json_schema, json_object or text. Text mode still demands a
-strictly parsed JSON decision/reason. There are no automatic format retries or
+strict two-line PASS/BLOCK response (strict decision/reason JSON is also accepted). There are no automatic format retries or
 provider/model fallbacks. Extra fields, refusals, tool calls, truncated answers and
 invalid/missing token usage do not become recommendations.
 
 Hosted review retains the conservative input guard and explicit 512-token output
-cap. Remote tokenization/context behavior is not qualified for automatic release;
-hosted recommendations always require human confirmation, regardless of provider
-probabilities or generated confidence. No local model download is needed.
+cap. In `auto` mode the actual request asks for `logprobs` and `top_logprobs=20`.
+Comparable label probabilities can supply the same fixed gate; missing alternatives,
+split labels or misaligned tokens require confirmation. In `ask` mode probabilities
+are not requested. If an endpoint rejects probability options, select `ask` for
+recommendations with human confirmation. There is no billable format/option retry
+or invented score. No local model download is needed.
 
 Keep the proxy on loopback: anyone who can access an unauthenticated exposed
 proxy may consume its configured provider credentials. Normal use has no built-in

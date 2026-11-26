@@ -29,6 +29,13 @@ def status_text(deployment: dict) -> str:
 
 def failure_reason(error: Exception) -> str:
     # HTTP/parsing errors can contain URLs or response text; never expose them.
+    if isinstance(error, httpx.HTTPStatusError):
+        code = error.response.status_code
+        advice = {401: "Check reviewer credentials.", 403: "Check reviewer access permissions.",
+                  404: "Check the reviewer endpoint and installed model.",
+                  429: "Reviewer rate limit reached; try later."}.get(code,
+            "Check whether this server supports the selected model and chat options.")
+        return f"Reviewer request failed (HTTP {code}). {advice}"
     return str(error) if isinstance(error, CompatibilityError) else "Reviewer unavailable or incompatible (" + type(error).__name__ + ")."
 
 SYSTEM = """You are the Coding Agent Firewall security reviewer, not the coding agent.
@@ -246,7 +253,7 @@ class OllamaSupervisor:
                 return Review(None, "Not reviewed: runtime reported truncated supervisor input.")
             review = parse_review(data, allow_unscored=True)
             self.deployment.update(auto_approval_eligible=review.auto_approval_eligible,
-                mode="automatic" if review.pass_score is not None else "advisory",
+                mode="unavailable" if review.recommendation is None else "automatic" if review.pass_score is not None else "advisory",
                 status_reason="Actual response supplied the fixed PASS/BLOCK score." if review.pass_score is not None
                 else review.confirmation_reason)
             if calibration is not None and review.pass_score is not None:
@@ -257,4 +264,4 @@ class OllamaSupervisor:
             raise
         except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
             self.deployment.update(mode="unavailable", status_reason=failure_reason(exc))
-            return Review(None, "Not reviewed: local supervisor was unavailable or incompatible. No automatic approval was made.")
+            return Review(None, "Not reviewed: " + failure_reason(exc) + " No automatic approval was made.")

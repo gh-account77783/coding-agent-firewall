@@ -112,7 +112,7 @@ class HostedSupervisor:
             logprobs = choice.get("logprobs")
             result = parse_review({"done": choice.get("finish_reason") == "stop", "done_reason": choice.get("finish_reason"),
                 "message": message, "logprobs": logprobs.get("content") if isinstance(logprobs, dict) else None}, allow_unscored=True)
-            self.deployment.update(mode="automatic" if result.pass_score is not None else "advisory",
+            self.deployment.update(mode="unavailable" if result.recommendation is None else "automatic" if result.pass_score is not None else "advisory",
                 auto_approval_eligible=result.auto_approval_eligible,
                 status_reason="Actual response supplied the fixed PASS/BLOCK score." if result.pass_score is not None else result.confirmation_reason)
             return result
@@ -120,5 +120,12 @@ class HostedSupervisor:
             raise
         except (httpx.HTTPError, ValueError, OSError, TypeError, KeyError) as error:
             # Never log URLs, credentials, request bodies or provider error text.
-            self.deployment.update(mode="unavailable", status_reason="Hosted review failed (" + type(error).__name__ + "). No retry or provider fallback was made.")
+            reason = "Hosted review failed (" + type(error).__name__ + ")."
+            if isinstance(error, httpx.HTTPStatusError):
+                code = error.response.status_code
+                advice = {401: "Check the reviewer key.", 403: "Check model access and key permissions.",
+                    404: "Check endpoint and model name.", 429: "Rate limit reached; try later."}.get(code,
+                    "Check model/format/logprob support; operator ask mode requests no probabilities.")
+                reason = f"Hosted review failed (HTTP {code}). {advice}"
+            self.deployment.update(mode="unavailable", status_reason=reason + " No retry or provider fallback was made.")
             return Review(None, self.deployment["status_reason"], auto_approval_eligible=False)

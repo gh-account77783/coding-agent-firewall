@@ -116,7 +116,7 @@ Switching away cancels a pending approval permanently. Start a fresh harness
 conversation with a new firewall session; do not accidentally import old user
 history as a new task. Resuming a session requires its compatible transcript.
 
-The [OpenCode native profile](documentation/opencode.md) uses pinned V2 2.2.5
+The [OpenCode native profile](documentation/opencode.md) uses V2 (2.2.5 reference)
 before-tool hooks and native question forms in its full TUI or optional `mini` interface.
 Provider/login and execution stay native; no provider-proxy request interception
 is used. Full-TUI confirmations use choice-only native forms (`custom: false`)
@@ -419,65 +419,41 @@ future decisions requiring their own tests; approval rules and the 0.95 score
 threshold are unchanged. Restart the proxy to load the new constant; in-flight
 requests or another application's Ollama settings are not modified by editing it.
 
-## Selectable local reviewers
+## Selectable local and hosted reviewers
 
-`--supervisor-model` selects any compatible local text-generation model on Ollama
-0.40.13 for advisory review. Its native chat template and constrained JSON
-decision/reason output are used. Advisory recommendations always require human
-confirmation; raw or generated scores cannot enable automatic release. The
-existing qualified Gemma path and two-line scoring contract remain unchanged.
+All entry points share one reviewer service. Compatible local Ollama models and
+explicit Bedrock/Mistral/OpenAI-compatible selections use the fixed raw PASS/BLOCK
+score strictly above 0.95. Missing comparable label probabilities require human
+confirmation. Model-written confidence is not used. Calibration remains OFF by
+default. No evaluation allowlist or unfamiliar version alone disables automation.
+See [reviewer configuration and boundaries](documentation/reviewers.md).
 
-Run `coding-agent-firewall reviewer check --supervisor-model MODEL` for a
-metadata-only mode/capability check. Generic models use conservative byte-based
-preflight and checked native no-truncation requests, with smaller budgets for
-smaller advertised text contexts. They do not use Gemma token accounting.
-Remote-backed tags and unsupported runtimes cannot receive review context.
-See [reviewer setup and boundaries](documentation/reviewers.md).
-
-## Optional hosted review
-
-Explicit Bedrock/Mistral/OpenAI-compatible selection uses a shared bounded Chat
-Completions adapter and permits sending policy/session/exact arguments to the
-selected provider. Hosted recommendations are advisory only; qualified local
-Gemma remains the default automatic profile. Key values are not stored in launch
-settings or added to coding-model prompts. See [hosted setup, formats and privacy](documentation/reviewers.md#optional-hosted-api-key-review).
+Gemma's supported tokenizer/template retains exact input accounting. Other local
+models and hosted APIs use conservative byte-based preflight, with a bounded
+512-token output and checked reported token usage. No policy/history/action is
+silently shortened. Hosted review sends that context to the selected provider;
+saved settings contain credential references, not API-key values.
 
 ## Validated local deployment
 
-The initial profile is deliberately narrow:
+Historical reference measurements used Ollama 0.33.2, 0.33.3, 0.40.13 and 0.40.16,
+`gemma4:e4b` digest `c6eb396dbd5992bbe3f5cdb947e8bbc0ee413d7c17e2beaae69f5d569cf982eb`,
+the text-only template, local tokenizer fingerprint and temperature-zero label
+probabilities. Detailed 0.40.16 checks included exact accounting through 16,384
+input tokens, 16,896 context and prefix-cache reuse. Maintainer runner builds are
+recorded in `RUNNER_BUILDS` for reproducibility, not user runtime permission gates.
 
-- Ollama `0.33.2`, `0.33.3` or `0.40.13`, `gemma4:e4b` digest
-  `c6eb396dbd5992bbe3f5cdb947e8bbc0ee413d7c17e2beaae69f5d569cf982eb`.
-- Text-only system/user messages, proxy-owned ASCII JSON, `think: false`, no tools
-  attached to the reviewer, `temperature: 0`, `top_logprobs: 20`.
-- Installed tokenizer fingerprint checked against the validated profile;
-  `tokenizers==0.23.2` reproduces that tokenizer in-process. Model/version/template
-  identity is checked again for each review; the model's reported input count
-  must equal exact preflight before its answer can auto-approve anything.
-- The inspected native backends are pinned per version in `RUNNER_BUILDS`:
-  `b1-d222767c7`, `b1-0f3a71be1` and `b1-39febd2ad`, respectively. Their pre-sampling
-  log probabilities preserve both label alternatives even at temperature zero or
-  top-k one. These measurements do not establish calibration or model safety.
+Compatible older/newer versions are accepted based on required metadata/interfaces
+and each actual response. Setup, startup, ordinary doctor and new sessions run no
+synthetic inference or model-quality tests. First actual review is ordinary useful
+work. Compatible runtime version changes do not replace the model identity;
+changed model artifacts/templates/accounting settings still refuse in-process reuse.
+Metadata/response checks trust the selected server and are not remote attestation.
 
-An Ollama upgrade, retagged artifact or changed template needs a new profile
-validation. Unsupported profiles still permit deterministic routing and human
-approval of valid actions; they cannot supply automatic supervisor approval.
-The version/digest checks are compatibility checks, not attestation against a
-compromised local service or custom binary that reports the same version.
-
-Ollama 0.40.13 uses the same validated text renderer and tokenizer fingerprint.
-The exact-input boundary, same-position label probabilities and prompt reuse were
-checked on that pinned backend. The approval threshold and 16K input limit remain
-unchanged. Its optional `prompt_eval_cached_count` reports reused tokens separately;
-`prompt_eval_count` still represents total input and must equal exact preflight.
-An identical prompt can reuse cache, while appending history or editing policy
-can recompute the prompt. Cache reuse is a performance property, not authorization
-state or a guarantee of linear inference work. See the pinned
-[completion adapter](https://github.com/ollama/ollama/blob/v0.40.13/llm/llama_server.go)
-and [Gemma renderer](https://github.com/ollama/ollama/blob/v0.40.13/model/renderers/gemma4.go).
-The diagnostic's exact-size synthetic prompts use token padding; they test token
-capacity rather than natural-text reasoning quality. Restart the proxy after an
-update to load the new supported-version profile.
+Cache reuse belongs to the runtime and is a performance property, not authorization
+state. Appending history or editing policy can recompute the prompt. Maintainer
+synthetic capacity probes establish token capacity, not natural-text judgment
+quality; they never run automatically on a user's first review.
 
 Historical synthetic measurements on 2026-09-07, **before the limit change**, using
 the 100,512 configured context (16 GB RAM, RTX 4050 Laptop 6 GB VRAM):

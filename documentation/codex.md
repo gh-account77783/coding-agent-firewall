@@ -5,8 +5,9 @@ hooks with your installed, unmodified CLI and existing ChatGPT login. Coding-mod
 traffic uses Codex's native provider; our local reviewer receives lifecycle events
 without intercepting subscription HTTP or reading credentials. First-pass native
 validation used **Codex 0.166.0 on Windows**, with release follow-up checks on
-**0.167.0**. These are the accepted CLI versions; newer versions and other platforms
-need validation before being added to the supported profile.
+**0.167.0**. Compatible older/newer CLIs are accepted when they expose required
+native hooks, invocation isolation and MCP approval interfaces. A version number
+alone does not establish coverage; other-platform acceptance remains separate.
 
 ## Known limitation
 
@@ -35,7 +36,7 @@ actual rules/policy paths; absent configuration uses empty rules and no operator
 policy. Workspace `.env` files are not loaded. The local reviewer remains Gemma,
 while the coding model remains your normal Codex model.
 
-You can keep a newer global CLI and install an accepted official version in a
+For optional reproduction or rollback, you can install a reference official version in a
 separate directory using `npm install --prefix DIRECTORY @openai/codex@0.167.0`.
 Select its `DIRECTORY/node_modules/@openai/codex/bin/codex.js` entry point during
 setup or with `--codex-path`. This uses the official npm package and your existing
@@ -139,8 +140,8 @@ experimental threshold is unchanged; explanations and model scores can be wrong.
   arrive as `Bash`, and file patches as `apply_patch`.
 - Shared deterministic DENY withholds the action; ALLOW skips inference.
   Otherwise the existing reviewer uses the retained prompt, raw score strictly
-  greater than 0.95 and disabled calibration for qualified Gemma. Other compatible
-  local Ollama models provide [advisory review](reviewers.md) with human confirmation.
+  greater than 0.95 and disabled calibration. Compatible local or hosted models
+  may supply this fixed score; missing probabilities require [human confirmation](reviewers.md).
 - Model BLOCK, low confidence, unavailable review and unknown effects open a
   native MCP confirmation form. No unsupported `permissionDecision: "ask"` is emitted.
 - Approved pre-hooks return empty success without rewriting the tool. Native
