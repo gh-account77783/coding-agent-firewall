@@ -52,7 +52,7 @@ def test_shared_chat_transport_is_advisory_and_credential_isolated(provider):
         request = fixture.requests[0];payload = loads(request.content)
         assert request.headers["authorization"] == "Bearer review-only-key"
         assert payload["messages"][1:] == prompt[1:] and payload["max_tokens"] == 512
-        assert "tools" not in payload and "logprobs" not in payload and payload["stream"] is False
+        assert "tools" not in payload and payload["logprobs"] is True and payload["stream"] is False
         assert result.recommendation == "PASS" and not result.auto_pass
         assert not replace(result, pass_score=1, calibrated_score=1, calibration_id="made-up").auto_pass
         assert "review-only-key" not in str(reviewer.deployment) + str(result.record()) + request.content.decode()

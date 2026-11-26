@@ -66,9 +66,18 @@ test("startup recovers a pending form without an event; unrelated forms ignored"
   cleanup();
 });
 
-test("wrong native version or workspace cannot register the TUI adapter", async () => {
+test("missing interface or wrong workspace cannot register the TUI adapter", async () => {
   const f = fixture();
   await assert.rejects(setup(f.ctx, { workspace: "other" }));
-  f.ctx.app.version = "other";
+  delete f.ctx.data.session.form.sync;
   await assert.rejects(setup(f.ctx, { workspace: "fixture" }));
 });
+
+for (const version of ["2.0.1", "2.9.0"]) {
+  test(`compatible TUI interfaces accept observed version ${version}`, async () => {
+    const f = fixture([form]); f.ctx.app.version = version;
+    const cleanup = await setup(f.ctx, { workspace: "fixture" });
+    assert.deepEqual(f.cached, [form]);
+    cleanup();
+  });
+}

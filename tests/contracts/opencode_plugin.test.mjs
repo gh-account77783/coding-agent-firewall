@@ -36,6 +36,21 @@ function fixture({ effect = "ask", reply = "once", auto = false, fail = false } 
   return { ctx, hooks, calls, send };
 }
 
+for (const version of ["2.0.1", "2.9.0"]) {
+  test(`compatible server interfaces accept observed version ${version}`, async () => {
+    const f = fixture({ effect: "allow" });
+    f.ctx.app.version = version;
+    const cleanup = await setup(f.ctx, { workspace: "fixture" }, f.send);
+    await cleanup();
+  });
+}
+
+test("newer version cannot hide a missing tool interception interface", async () => {
+  const f = fixture(); f.ctx.app.version = "2.9.0";
+  delete f.ctx.tool.hook;
+  await assert.rejects(setup(f.ctx, { workspace: "fixture" }, f.send), /tool.hook/);
+});
+
 for (const options of [{ effect: "allow" }, { effect: "deny" }, { reply: "once" },
   { reply: "custom" }, { reply: "reject" }, { reply: "cancel" }, { auto: true }, { fail: true }]) {
   test(`native tool gate ${JSON.stringify(options)}`, async () => {

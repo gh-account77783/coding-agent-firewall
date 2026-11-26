@@ -16,6 +16,10 @@ from coding_agent_firewall_proxy.supervisor import OllamaSupervisor
 from test_ollama_models import LocalModel
 
 
+def confirmation_explained(text):
+    assert "probabilities" in text or "Operator settings require confirmation" in text
+
+
 async def proxy_flow(root, reviewer, approved, rules, monkeypatch):
     call = Action("call-one", "Bash", "function", {"command": "git status"},
                   {"type": "tool_use", "id": "call-one", "name": "Bash", "input": {"command": "git status"}})
@@ -34,7 +38,7 @@ async def proxy_flow(root, reviewer, approved, rules, monkeypatch):
                 assert response.status_code == 200, response.text
                 pending = store.pending("default")
                 if pending:
-                    assert "Advisory only" in pending["question"]
+                    confirmation_explained(pending["question"])
                     assert protocols.extract("anthropic", response.content, False)[0] == []
                     data["messages"] += [{"role": "assistant", "content": pending["question"]},
                                          {"role": "user", "content": "Y" if approved else "N"}]
@@ -53,7 +57,7 @@ async def native_flow(harness, root, reviewer, approved, rules, *, review_timeou
     if harness == "codex":
         store = Store(root / "sessions.sqlite3");store.select("fixture", create=True);store.close()
         async def confirm(pending):
-            assert "Advisory only" in pending["reason"]
+            confirmation_explained(pending["reason"])
             return approved
         adapter = HookAdapter(config, reviewer, confirm)
         event = {"hook_event_name": "PreToolUse", "session_id": "native-one", "turn_id": "turn-one",
@@ -72,7 +76,7 @@ async def native_flow(harness, root, reviewer, approved, rules, *, review_timeou
         event = {"operation": "review", "tool": "shell", "input": {"command": "git status"}, "id": "call-one"}
         output = await adapter.process(event)
         if output["effect"] == "ask":
-            assert "Advisory only" in output["reason"]
+            confirmation_explained(output["reason"])
             output = await adapter.process({"operation": "answer", "batch": output["batch"], "action": event,
                                             "reply": "once" if approved else "reject"})
         assert output["effect"] == ("allow" if approved else "deny")

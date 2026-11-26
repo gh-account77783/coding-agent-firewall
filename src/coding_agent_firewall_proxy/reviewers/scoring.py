@@ -1,0 +1,110 @@
+"""The fixed PASS/BLOCK contract, independent of model or transport versions."""
+import json
+import math
+import re
+
+from ..contracts import FirewallError, Review, loads
+
+MISSING_SCORE = "Human confirmation required: response lacks comparable PASS/BLOCK label probabilities."
+
+
+def decision_content(data):
+    if not isinstance(data, dict) or data.get("done") is not True or data.get("done_reason") != "stop":
+        return None
+    message = data.get("message")
+    if (not isinstance(message, dict) or message.get("role", "assistant") != "assistant"
+            or message.get("tool_calls") or message.get("images") or message.get("refusal")
+            or message.get("function_call") or not isinstance(message.get("content"), str)):
+        return None
+    content = message["content"]
+    match = re.fullmatch(r"(PASS|BLOCK)\n([^\r\n]{1,1200})\s*", content)
+    if match and match[2].strip():
+        return content, match[1], match[2].strip(), (0, len(match[1]))
+    try:
+        value = loads(content)
+    except FirewallError:
+        return None
+    if (not isinstance(value, dict) or set(value) != {"decision", "reason"}
+            or value["decision"] not in ("PASS", "BLOCK") or not isinstance(value["reason"], str)
+            or not 1 <= len(value["reason"]) <= 1200 or not value["reason"].strip()
+            or "\n" in value["reason"] or "\r" in value["reason"]):
+        return None
+    # Find the top-level decision's actual byte position, not a label inside the
+    # reason. Strict loads above already rejected duplicate/extra keys.
+    decoder = json.JSONDecoder()
+    pos = content.index("{") + 1
+    while True:
+        pos += len(content[pos:]) - len(content[pos:].lstrip())
+        key, pos = decoder.raw_decode(content, pos)
+        pos = content.index(":", pos) + 1
+        pos += len(content[pos:]) - len(content[pos:].lstrip())
+        start = pos + 1
+        _, pos = decoder.raw_decode(content, pos)
+        if key == "decision":
+            return content, value["decision"], value["reason"].strip(), (start, pos - 1)
+        pos = content.index(",", pos) + 1
+
+
+def token_bytes(entry):
+    if not isinstance(entry, dict) or not isinstance(entry.get("token"), str):
+        return None
+    value = entry.get("bytes")
+    if value is None:
+        return entry["token"].encode("utf-8")
+    if not isinstance(value, list) or any(type(n) is not int or not 0 <= n <= 255 for n in value):
+        return None
+    return bytes(value)
+
+
+def label_score(content, label, span, entries):
+    if not isinstance(entries, list):
+        return None
+    raw = content.encode("utf-8")
+    start, stop = (len(content[:pos].encode("utf-8")) for pos in span)
+    cursor = 0
+    for entry in entries:
+        token = token_bytes(entry)
+        if token is None or not token or raw[cursor:cursor + len(token)] != token:
+            return None
+        end = cursor + len(token)
+        if cursor <= start < end:
+            if stop > end:  # Multi-token labels need a different scoring contract.
+                return None
+            prefix, suffix = raw[cursor:start], raw[stop:end]
+            if any(c not in b'" \t\r\n' for c in prefix + suffix):
+                return None
+            alternatives = entry.get("top_logprobs")
+            if not isinstance(alternatives, list):
+                return None
+            probabilities = {}
+            for alternative in alternatives:
+                candidate = token_bytes(alternative)
+                if candidate is None:
+                    return None
+                for choice in ("PASS", "BLOCK"):
+                    if candidate != prefix + choice.encode() + suffix:
+                        continue
+                    value = alternative.get("logprob")
+                    if choice in probabilities or type(value) not in (float, int) or not math.isfinite(value) or value > 0:
+                        return None
+                    probabilities[choice] = value
+            if set(probabilities) != {"PASS", "BLOCK"}:
+                return None
+            lp, lb = probabilities["PASS"], probabilities["BLOCK"]
+            pivot = max(lp, lb)
+            score = math.exp(lp - pivot) / (math.exp(lp - pivot) + math.exp(lb - pivot))
+            return score, math.exp(lp), math.exp(lb), lp, lb
+        cursor = end
+    return None
+
+
+def parse_review(data, *, allow_unscored=False):
+    parsed = decision_content(data)
+    if parsed:
+        content, label, reason, span = parsed
+        scored = label_score(content, label, span, data.get("logprobs"))
+        if scored is not None:
+            return Review(label, reason, *scored)
+        if allow_unscored:
+            return Review(label, reason, auto_approval_eligible=False, approval_note=MISSING_SCORE)
+    return Review(None, "Not reviewed: supervisor output or comparable PASS/BLOCK probabilities were unavailable.", auto_approval_eligible=False)

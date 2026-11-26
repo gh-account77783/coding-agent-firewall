@@ -58,7 +58,7 @@ def run_review(fixture, inspect=None):
 
 
 @pytest.mark.parametrize("label", ["PASS", "BLOCK"])
-@pytest.mark.parametrize("version", ["0.40.13", "0.40.16"])
+@pytest.mark.parametrize("version", ["0.33.1", "0.40.13", "0.40.16", "0.40.18", "0.99.0"])
 def test_native_local_model_preserves_advice_without_score(label, version):
     fixture = LocalModel();fixture.result = answer(label)
     fixture.version = version
@@ -68,18 +68,18 @@ def test_native_local_model_preserves_advice_without_score(label, version):
         payload = loads(fixture.requests[-1].content)
         assert payload["messages"][1:] == messages[1:]
         assert payload["messages"][0]["content"].startswith("You are the Coding Agent Firewall security reviewer")
-        assert "JSON object" in payload["messages"][0]["content"]
-        assert payload["format"]["additionalProperties"] is False
+        assert "first PASS or BLOCK" in payload["messages"][0]["content"]
+        assert "format" not in payload and payload["logprobs"] is True
         assert payload["truncate"] is False and payload["shift"] is False
-        assert "think" not in payload and "logprobs" not in payload and "tools" not in payload
+        assert "think" not in payload and "tools" not in payload
         assert payload["options"]["num_ctx"] == 16896
         assert review.recommendation == label and review.pass_score is None
-        assert not review.auto_pass and "Advisory only" in review.confirmation_reason
+        assert not review.auto_pass and "probabilities" in review.confirmation_reason
         assert review.record()["auto_approval_eligible"] is False
     run_review(fixture, inspect)
 
 
-def test_even_perfect_probability_cannot_promote_generic_model():
+def test_misaligned_json_probability_cannot_authorize():
     fixture = LocalModel()
     fixture.result = answer(logprobs=[{"token": "PASS", "top_logprobs": [
         {"token": "PASS", "logprob": 0}, {"token": "BLOCK", "logprob": -100}]}])
@@ -104,7 +104,6 @@ def test_native_thinking_control_is_not_assumed(values, expected):
     lambda f:f.info.update(remote_model="remote-private-model"),
     lambda f:f.model.update(remote_host="https://cloud.example"),
     lambda f:f.info["model_info"].update({"llama.context_length": 512}),
-    lambda f:setattr(f, "version", "future-version"),
 ])
 def test_incompatible_metadata_never_sends_private_review(mutation):
     fixture = LocalModel();mutation(fixture)
@@ -199,5 +198,5 @@ def test_metadata_check_is_read_only_and_describes_advisory_mode(capsys):
     with patch("coding_agent_firewall_proxy.reviewers.cli.httpx.AsyncClient",
                side_effect=lambda: real(transport=httpx.MockTransport(fixture))):
         assert main(["check", "--supervisor-model", "llama3.2:1b"]) == 0
-    assert "advisory" in capsys.readouterr().out
+    assert "ready" in capsys.readouterr().out
     assert not any(r.url.path == "/api/chat" for r in fixture.requests)

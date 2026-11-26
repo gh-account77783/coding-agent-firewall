@@ -140,7 +140,7 @@ def reviewer_step(draft):
     secret = None
     if provider == "ollama":
         from .token_count import OLLAMA_VERSION
-        print(f"This release targets Ollama {OLLAMA_VERSION}. Model discovery performs no inference.")
+        print(f"Reference-tested Ollama: {OLLAMA_VERSION}. Compatible older/newer servers are accepted. Model discovery performs no inference.")
         url = required("Ollama URL", draft.get("supervisor_url") or "http://127.0.0.1:11434")
         parsed = httpx.URL(url)
         if parsed.scheme not in ("http", "https") or not parsed.host or parsed.userinfo or parsed.query or parsed.fragment:
@@ -309,8 +309,8 @@ def summary(draft):
 
 def approval_step(draft):
     print("\nStanding ALLOW skips review; deterministic DENY cannot be overridden in chat.")
-    print("ask requires human confirmation after review. auto uses >0.95 only for a qualified local profile.")
-    print("Other models remain advisory in auto mode; BLOCK and uncertain verdicts request confirmation.")
+    print("ask requires human confirmation after review. auto uses the fixed raw score strictly >0.95.")
+    print("Model evaluation is a recommendation, not a permission gate. Missing score data, BLOCK and uncertain verdicts request confirmation.")
     draft["supervisor_approval_mode"] = choose("Reviewed actions", ["ask", "auto"], draft.get("supervisor_approval_mode", "ask"))
 
 
@@ -430,15 +430,15 @@ def doctor(args):
     for harness in saved.get("harnesses", []):
         try:
             if harness == "codex":
-                from .harnesses.codex.launcher import SUPPORTED_VERSIONS, command_for, native_info
+                from .harnesses.codex.launcher import compatible, command_for, native_info
                 info = native_info(command_for(saved.get("codex_path") or None), dict(os.environ))
-                valid = info["login"] == "chatgpt" and info["version"] in SUPPORTED_VERSIONS and info["no_daemon"]
-                print(f"Codex CLI/login: {'ready' if valid else 'check version or run codex login'}")
+                valid = info["login"] == "chatgpt" and compatible(info)
+                print(f"Codex CLI/login: {'interfaces available; native hook trust is still required' if valid else 'missing native hooks/isolation or ChatGPT login; run codex --help and codex login status'}")
             elif harness == "opencode":
                 from .harnesses.opencode.launcher import command_for, verify_version
                 verify_version(command_for(saved.get("opencode_path") or None))
                 valid = True
-                print("OpenCode: supported executable found; provider login remains managed by OpenCode")
+                print("OpenCode: V2 CLI found; launch checks actual plugin registration. Provider login remains managed by OpenCode")
             else:
                 valid = bool(shutil.which("claude"))
                 print("Claude Code: " + ("found; configure its upstream separately" if valid else "not found on PATH"))

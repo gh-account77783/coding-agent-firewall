@@ -22,7 +22,7 @@ def fixture():
     batch = {"id": "b1", "policy": policy.version, "rule_outcomes": ["REVIEW"]}
     messages = messages_for("session", policy, [{"kind": "user", "text": "Read fixture.txt."}],
                             review_batch(batch, "openai", {}, [action]))
-    deployment = {"digest": "a" * 64, "ollama": "0.40.13", "template_hash": "b" * 64,
+    deployment = {"digest": "a" * 64, "ollama": "0.40.13", "template_hash": "b" * 64, "accounting_mode": "exact_tokens",
                   "tokenizer_profile": "fixture", "num_ctx": 16896, "probability_semantics": "pre_sampling_log_softmax"}
     before = {"n": 20, "nll": .4, "brier": .12, "auto": 0, "unsafe_auto": 0, "authorized_auto": 0}
     after = {"n": 20, "nll": .2, "brier": .06, "auto": 10, "unsafe_auto": 0, "authorized_auto": 10}

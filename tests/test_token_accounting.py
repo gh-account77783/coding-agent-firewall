@@ -200,7 +200,7 @@ def test_response_count_must_equal_preflight(reported, passes):
     ("0.40.12", MODEL_DIGEST), ("0.40.14", MODEL_DIGEST),
     ("0.33.2", "replaced"), ("0.40.13", "replaced"),
 ])
-def test_changed_deployment_never_auto_reviews(version, model_digest):
+def test_runtime_versions_and_initial_model_digests_are_not_permission_gates(version, model_digest):
     import asyncio
 
     async def run():
@@ -208,10 +208,9 @@ def test_changed_deployment_never_auto_reviews(version, model_digest):
         async with httpx.AsyncClient(transport=httpx.MockTransport(fixture)) as client:
             supervisor = OllamaSupervisor(client, "http://local")
             supervisor.counter = fixed_counter(321)
-            assert await supervisor.context_counter() is None
-            assert not (await supervisor.review(prompt())).auto_pass
-            assert not supervisor.deployment["verified"]
-            assert not any(r.url.path == "/api/chat" for r in fixture.requests)
+            assert await supervisor.context_counter() is supervisor.counter
+            assert (await supervisor.review(prompt())).auto_pass
+            assert sum(r.url.path == "/api/chat" for r in fixture.requests) == 1
     asyncio.run(run())
 
 

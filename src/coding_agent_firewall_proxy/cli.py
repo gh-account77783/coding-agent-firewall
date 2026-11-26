@@ -84,7 +84,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--state-dir", help="private directory for session SQLite state")
     parser.add_argument("--rules", help="operator permissions JSON file (live-reloaded)")
     parser.add_argument("--policy", help="operator policy Markdown file (live-reloaded)")
-    parser.add_argument("--supervisor-model", help="reviewer model; non-qualified local and hosted models provide advisory review")
+    parser.add_argument("--supervisor-model", help="local or hosted reviewer model; automatic review requires usable PASS/BLOCK probabilities")
     parser.add_argument("--supervisor-url", help="reviewer base URL (or SUPERVISOR_URL); hosted providers require explicit selection")
     parser.add_argument("--supervisor-calibration", help="opt-in validated experimental temperature-calibration JSON")
     from .reviewers.factory import add_arguments
@@ -135,7 +135,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         if value is not None:
             os.environ["SUPERVISOR_" + field.upper()] = str(Path(value).expanduser().resolve()) if value and field == "env_file" else value
     if os.getenv("SUPERVISOR_PROVIDER", "ollama") != "ollama":
-        print("Hosted reviewer selected: operator policy, session history and exact tool arguments leave this PC. Human confirmation is required.", file=sys.stderr)
+        print("Hosted reviewer selected: operator policy, session history and exact tool arguments leave this PC. Automatic review requires usable PASS/BLOCK probabilities and operator auto mode.", file=sys.stderr)
 
     import uvicorn
 

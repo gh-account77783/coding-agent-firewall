@@ -5,10 +5,14 @@
 import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { presentChoiceForms } from "./choice-form.mjs";
+import { requireSurface } from "./compatibility.mjs";
 
 export async function setup(ctx, config) {
-  if (ctx.app.version !== "2.2.5" || ctx.location?.directory !== config.workspace)
-    throw new Error("Firewall TUI requires OpenCode 2.2.5 in the configured workspace");
+  requireSurface(ctx, config, ["data.listen", "data.session.form.invalidate", "data.session.form.sync",
+    "client.form.list", "ui.toast.show"], "TUI");
+  if (config.native_choice_forms)
+    requireSurface(ctx, config, ["client.rpc", "client.session.form.get", "client.session.form.create",
+      "client.session.form.cancel"], "TUI approval forms");
   let disposed = false;
   const tracked = new Map(), refreshing = new Map();
   const log = phase => {

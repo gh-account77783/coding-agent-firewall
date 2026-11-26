@@ -1,4 +1,4 @@
-"""One OpenAI-compatible, advisory-only transport for explicitly selected providers."""
+"""One bounded OpenAI-compatible transport for operator-selected reviewers."""
 from __future__ import annotations
 
 import re
@@ -6,9 +6,10 @@ import re
 import httpx
 
 from ..contracts import ContextFull, INPUT_TOKEN_LIMIT, OUTPUT_RESERVE, Review, digest
-from .advisory import ADVISORY_SCHEMA, ByteBudget, advisory_messages, parse_advisory
+from .advisory import ADVISORY_SCHEMA, ByteBudget, advisory_messages
 from .http import read_json
 from .advisory import CompatibilityError
+from .scoring import parse_review
 
 
 PROVIDERS = ("ollama", "mistral", "bedrock", "openai-compatible")
@@ -42,12 +43,13 @@ def endpoint(provider, url, region):
 
 
 class HostedSupervisor:
-    def __init__(self, client, *, provider, model, url, region, key_reader, output_format=None, timeout=120):
+    def __init__(self, client, *, provider, model, url, region, key_reader, output_format=None, timeout=120, request_scores=True):
         if not isinstance(model, str) or not model.strip() or model == "gemma4:e4b":
             raise CompatibilityError("Select an explicit hosted reviewer model with --supervisor-model.")
         self.url = endpoint(provider, url, region)
         self.client, self.provider, self.model = client, provider, model
         self.key_reader, self.timeout = key_reader, timeout
+        self.request_scores = request_scores
         self.output_format = output_format or ("json_schema" if provider == "mistral" else "json_object")
         if self.output_format not in {"json_schema", "json_object", "text"}:
             raise CompatibilityError("Reviewer format must be json_schema, json_object or text.")
@@ -57,15 +59,15 @@ class HostedSupervisor:
                            "verified": False, "auto_approval_eligible": False,
                            "accounting_mode": "conservative_bytes", "tokenizer_profile": self.counter.profile,
                            "input_token_limit": INPUT_TOKEN_LIMIT, "output_reserve": OUTPUT_RESERVE,
-                           "output_contract": "json-advisory-v1", "response_format": self.output_format,
-                           "remote_review": True, "probability_semantics": "not_qualified"}
+                           "output_contract": "pass-block-logprobs-v1", "response_format": self.output_format,
+                           "remote_review": True, "probability_semantics": "provider_reported_logprobs"}
 
     async def context_counter(self):
         try:
             self.key_reader()  # Validate availability only; no paid/authentication request.
-            self.deployment.update(mode="advisory", configured=True,
-                status_reason="Hosted advisory review: policy, history and exact tool arguments leave this PC. "
-                              "Human confirmation is required; configuration only, authentication not probed.")
+            self.deployment.update(mode="ready", configured=True,
+                status_reason="Hosted review configured: policy, history and exact tool arguments leave this PC. "
+                              "No inference performed; authentication and required response data are checked on actual reviews.")
             return self.counter
         except (ValueError, OSError):
             self.deployment.update(mode="unavailable", configured=False,
@@ -76,10 +78,12 @@ class HostedSupervisor:
         try:
             if await self.context_counter() is None:
                 return Review(None, self.deployment["status_reason"], auto_approval_eligible=False)
-            projected = advisory_messages(messages)
+            projected = messages if self.output_format == "text" else advisory_messages(messages)
             self.deployment["preflight_count"] = self.counter.count(projected)
             payload = {"model": self.model, "messages": projected, "stream": False,
                        "max_tokens": OUTPUT_RESERVE, "temperature": 0}
+            if self.request_scores:
+                payload.update(logprobs=True, top_logprobs=20)
             if self.output_format != "text":
                 payload["response_format"] = ({"type": "json_schema", "json_schema": {
                     "name": "firewall_review", "strict": True, "schema": ADVISORY_SCHEMA}}
@@ -105,9 +109,13 @@ class HostedSupervisor:
             message = choice.get("message")
             if not isinstance(message, dict) or message.get("refusal") or message.get("function_call"):
                 return Review(None, "Not reviewed: hosted provider refused or returned a tool request.", auto_approval_eligible=False)
-            self.deployment.update(mode="advisory", status_reason="Hosted response received; no automatic-approval profile.")
-            return parse_advisory({"done": choice.get("finish_reason") == "stop", "done_reason": choice.get("finish_reason"),
-                                   "message": message})
+            logprobs = choice.get("logprobs")
+            result = parse_review({"done": choice.get("finish_reason") == "stop", "done_reason": choice.get("finish_reason"),
+                "message": message, "logprobs": logprobs.get("content") if isinstance(logprobs, dict) else None}, allow_unscored=True)
+            self.deployment.update(mode="automatic" if result.pass_score is not None else "advisory",
+                auto_approval_eligible=result.auto_approval_eligible,
+                status_reason="Actual response supplied the fixed PASS/BLOCK score." if result.pass_score is not None else result.confirmation_reason)
+            return result
         except ContextFull:
             raise
         except (httpx.HTTPError, ValueError, OSError, TypeError, KeyError) as error:

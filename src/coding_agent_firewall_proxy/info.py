@@ -49,7 +49,7 @@ def main(argv):
         if config["supervisor_provider"] == "bedrock":
             print("Reviewer region: " + (config.get("supervisor_region") or "us-east-1"))
         mode = config.get("supervisor_approval_mode") or "auto"
-        print("Reviewed actions: " + ("human confirmation" if mode == "ask" else "automatic PASS only for qualified local profiles above 0.95; otherwise human confirmation"))
+        print("Reviewed actions: " + ("human confirmation" if mode == "ask" else "automatic PASS only with usable raw PASS/BLOCK probabilities strictly above 0.95; otherwise human confirmation"))
         file_location("Operator policy", getattr(args, "policy", None))
         file_location("Standing permissions", getattr(args, "rules", None))
         print("Standing rules: DENY > ASK > ALLOW; unmatched calls go to review.")

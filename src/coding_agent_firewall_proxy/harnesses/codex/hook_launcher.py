@@ -68,7 +68,7 @@ def launch_hooks(command, args, native_args, env):
             store.close()
         save_manifest(directory, manifest)
         if config.get("supervisor_provider") not in ("", "ollama"):
-            print("Hosted reviewer selected: policy, session history and exact tool arguments leave this PC; confirmation is required.", file=sys.stderr)
+            print("Hosted reviewer selected: policy, session history and exact tool arguments leave this PC; automatic review requires usable PASS/BLOCK probabilities and operator auto mode.", file=sys.stderr)
         print("Firewall ON: native Codex hooks. Known limitation: callback crashes/timeouts/malformed output can let tools run without review.", file=sys.stderr)
         print("Review and trust these callbacks in Codex /hooks before requesting work. No hook-trust bypass is used.", file=sys.stderr)
         print("Firewall approvals appear as native forms in this Codex terminal; select Deny or Approve once. Chat Y/N is not an approval.", file=sys.stderr)

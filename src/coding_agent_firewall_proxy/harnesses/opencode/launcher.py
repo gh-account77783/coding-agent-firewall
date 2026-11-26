@@ -1,9 +1,10 @@
-"""Invocation-only launcher for pinned official OpenCode V2 native hooks."""
+"""Invocation-only launcher for official OpenCode V2 native hooks."""
 from __future__ import annotations
 
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -15,7 +16,7 @@ from ...contracts import FirewallError, digest, loads
 from ...rules import Policy
 from ..components.locking import run_lock
 
-VERSION = "2.2.5"
+VERSION = "2.2.5"  # Optional managed reference installation, not a launch allowlist.
 
 
 def default_state_dir():
@@ -40,7 +41,7 @@ def command_for(path=None, *, state_dir=None):
         if registration.exists():
             record = loads(registration.read_bytes())
             if (not isinstance(record, dict) or record.get("version") != 1
-                    or record.get("cli_version") != VERSION or not isinstance(record.get("executable"), str)):
+                    or not isinstance(record.get("cli_version"), str) or not isinstance(record.get("executable"), str)):
                 raise FirewallError("Invalid OpenCode tool registration. Run opencode setup again.")
             resolved = Path(record["executable"])
             if not resolved.is_absolute() or not resolved.is_file():
@@ -49,7 +50,7 @@ def command_for(path=None, *, state_dir=None):
         if resolved is None:
             resolved = local if local.is_file() else Path(shutil.which("opencode") or "__missing_opencode__")
     if not resolved.is_file():
-        raise FirewallError("OpenCode V2 was not found. Run opencode setup, or use --opencode-path with the pinned executable.")
+        raise FirewallError("OpenCode V2 was not found. Run opencode setup, or select your installed V2 CLI with --opencode-path.")
     if resolved.suffix.lower() in {".cmd", ".ps1", ".bat"}:
         resolved = resolved.parent / "node_modules" / "@opencode" / "cli" / "bin" / ("opencode.exe" if os.name == "nt" else "opencode")
         if not resolved.is_file():
@@ -59,13 +60,18 @@ def command_for(path=None, *, state_dir=None):
 
 def verify_version(command, env=None):
     version = subprocess.run(command + ["--version"], capture_output=True, text=True, timeout=15, env=env)
-    if version.returncode != 0 or version.stdout.strip().removeprefix("opencode v") != VERSION:
-        raise FirewallError("Native OpenCode version must be exactly " + VERSION + "; V1 is a separate CLI channel.")
+    match = re.fullmatch(r"(?:opencode v)?(\d+\.\d+\.\d+(?:[-+][\w.-]+)?)", version.stdout.strip())
+    if version.returncode != 0 or not match:
+        raise FirewallError("OpenCode CLI version could not be read. Select a working official V2 executable.")
+    observed = match[1]
+    if int(observed.split(".")[0]) < 2:
+        raise FirewallError("This CLI lacks the V2 plugin contract. Select OpenCode V2; V1 plugins use a different interface.")
+    return observed
 
 
-def register_tool(command, state_dir):
+def register_tool(command, state_dir, version=VERSION):
     save(Path(state_dir).expanduser().resolve() / "tool.json", {
-        "version": 1, "cli_version": VERSION, "executable": command[0],
+        "version": 1, "cli_version": version, "executable": command[0],
     })
 
 
@@ -90,8 +96,8 @@ def save(path, value):
 
 def launch(command, native, args, env):
     validate_args(native)
-    verify_version(command, env)
-    register_tool(command, args.state_dir)
+    observed_version = verify_version(command, env)
+    register_tool(command, args.state_dir, observed_version)
     workspace = Path(args.workspace).expanduser().resolve()
     directory = Path(args.state_dir).expanduser().resolve() / "workspaces" / digest(str(workspace))[:24]
     path = directory / "native-config.json"
@@ -128,12 +134,12 @@ def launch(command, native, args, env):
         probe = subprocess.run(command + ["api", "agent.list", "--standalone"], env=child_env,
                                cwd=workspace, capture_output=True, timeout=45)
         ready = Path(config["ready_path"])
-        expected = {"nonce": config["nonce"], "version": VERSION, "workspace": str(workspace)}
+        expected = {"nonce": config["nonce"], "version": observed_version, "workspace": str(workspace)}
         if probe.returncode != 0 or not ready.exists() or loads(ready.read_bytes()) != expected:
             raise FirewallError("OpenCode firewall plugin did not register successfully; coding launch withheld. Check native plugin policy/configuration.")
         if config.get("supervisor_provider") not in ("", "ollama"):
-            print("Hosted reviewer selected: policy, session history and exact tool arguments leave this PC; confirmation is required.", file=sys.stderr)
-        print(f"Firewall ON: OpenCode {VERSION}, official native tool/permission hooks.", file=sys.stderr)
+            print("Hosted reviewer selected: policy, session history and exact tool arguments leave this PC; automatic review requires usable PASS/BLOCK probabilities and operator auto mode.", file=sys.stderr)
+        print(f"Firewall ON: OpenCode {observed_version}, official native tool/permission hooks registered.", file=sys.stderr)
         print("Firewall approvals use native question forms: Deny or Approve once. Chat Y/N and native Always do not approve them.", file=sys.stderr)
         print(f"Backend log: {directory / 'backend.log'}", file=sys.stderr)
         print(f"Journal directory: {directory / 'sessions'}", file=sys.stderr)
@@ -155,7 +161,7 @@ def launch(command, native, args, env):
 
 def main(argv):
     parser = argparse.ArgumentParser(prog="coding-agent-firewall opencode")
-    parser.add_argument("--opencode-path", help="official pinned V2 native executable")
+    parser.add_argument("--opencode-path", help="official installed V2 native executable")
     parser.add_argument("--state-dir", default=str(default_state_dir()))
     parser.add_argument("--workspace", default=str(Path.cwd()))
     parser.add_argument("--rules")
@@ -182,9 +188,9 @@ def main(argv):
             installed = managed_executable(Path(args.state_dir).expanduser().resolve())
             if args.opencode_path or installed.is_file():
                 command = command_for(args.opencode_path or installed, state_dir=args.state_dir)
-                verify_version(command)
-                register_tool(command, args.state_dir)
-                print(f"Registered OpenCode {VERSION}: {command[0]}")
+                observed_version = verify_version(command)
+                register_tool(command, args.state_dir, observed_version)
+                print(f"Registered OpenCode {observed_version}: {command[0]}")
                 return 0
             tool_dir = Path(args.state_dir).expanduser().resolve() / "tools"
             npm = shutil.which("npm.cmd" if os.name == "nt" else "npm")

@@ -8,7 +8,7 @@ from __future__ import annotations
 from .contracts import digest
 
 MODEL_DIGEST = "c6eb396dbd5992bbe3f5cdb947e8bbc0ee413d7c17e2beaae69f5d569cf982eb"
-# Explicitly validated versions, not a permissive patch-version range.
+# Historical reference measurements only; these values are not runtime permission gates.
 OLLAMA_VERSION = "0.40.16"
 VALIDATED_OLLAMA_VERSIONS = frozenset({"0.33.2", "0.33.3", "0.40.13", OLLAMA_VERSION})
 RUNNER_BUILDS = {"0.33.2": "b1-d222767c7", "0.33.3": "b1-0f3a71be1", "0.40.13": "b1-39febd2ad",

@@ -1,16 +1,16 @@
-"""Shared advisory output and conservative admission; never automatic authorization."""
+"""Shared output formats, conservative admission and legacy advisory export."""
 from dataclasses import dataclass
 
-from ..contracts import ContextFull, FirewallError, Review, loads
+from ..contracts import ContextFull, Review
 from ..token_count import conservative_count
+from .scoring import MISSING_SCORE, parse_review
 
 
 class CompatibilityError(ValueError):
     """An operator-facing compatibility explanation with no response bodies."""
 
 
-ADVISORY_NOTE = ("Advisory only: this model has no qualified automatic-approval profile. "
-                 "Human confirmation is required regardless of its recommendation or score.")
+ADVISORY_NOTE = MISSING_SCORE
 TEXT_OUTPUT = ("Output exactly two lines: first PASS or BLOCK, then a short plain-text reason.\n"
                "Do not output JSON, markdown, a confidence estimate, or additional labels.")
 JSON_OUTPUT = ("Output exactly one JSON object with only decision and reason. "
@@ -32,24 +32,8 @@ def advisory_messages(messages: list[dict]) -> list[dict]:
 
 
 def parse_advisory(data: dict) -> Review:
-    unavailable = Review(None, "Not reviewed: advisory model did not return a complete decision and explanation.",
-                         auto_approval_eligible=False)
-    if not isinstance(data, dict) or data.get("done") is not True or data.get("done_reason") != "stop":
-        return unavailable
-    message = data.get("message")
-    if (not isinstance(message, dict) or message.get("tool_calls") or message.get("images")
-            or message.get("role", "assistant") != "assistant" or not isinstance(message.get("content"), str)):
-        return unavailable
-    try:
-        result = loads(message["content"])
-    except FirewallError:
-        return unavailable
-    if (not isinstance(result, dict) or set(result) != {"decision", "reason"}
-            or result["decision"] not in ("PASS", "BLOCK") or not isinstance(result["reason"], str)
-            or not 1 <= len(result["reason"]) <= 1200 or not result["reason"].strip()
-            or "\n" in result["reason"] or "\r" in result["reason"]):
-        return unavailable
-    return Review(result["decision"], result["reason"].strip(), auto_approval_eligible=False, approval_note=ADVISORY_NOTE)
+    """Compatibility entry point: deliberately ignore scores, reuse strict parsing."""
+    return parse_review({**data, "logprobs": None} if isinstance(data, dict) else data, allow_unscored=True)
 
 
 @dataclass(frozen=True)
@@ -64,5 +48,5 @@ class ByteBudget:
             raise ContextFull("Supervisor context budget refused: conservative byte fallback "
                               f"count={count:,} (UTF-8 message bytes + 1,024 reserve), limit={self.limit:,}. "
                               "This is NOT a measured token count. Reduce supplied context or select a "
-                              "qualified exact-accounting model. No history was truncated.")
+                              "supported exact-accounting model. No history was truncated.")
         return count

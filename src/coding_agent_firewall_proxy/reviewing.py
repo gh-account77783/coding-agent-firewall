@@ -11,7 +11,7 @@ def approval_feedback(review):
     elif review.recommendation == "BLOCK":
         cause = "The reviewer recommends BLOCK. You can deny or approve this exact action once."
     elif review.auto_approval_eligible is not True:
-        cause = "This reviewer is advisory; automatic approval is unavailable for this profile."
+        cause = "Usable comparable PASS/BLOCK probabilities are unavailable; human confirmation is required."
     elif review.recommendation is None or score is None:
         cause = "A usable automatic decision/score is unavailable. Review the explanation below."
     else:

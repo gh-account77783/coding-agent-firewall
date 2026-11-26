@@ -15,7 +15,7 @@ from coding_agent_firewall_proxy.tool_effects import contract_for
 def test_default_codex_launch_uses_hooks_without_starting_gateway(tmp_path):
     exe = tmp_path / "codex.exe"
     exe.touch()
-    with patch.object(launcher, "native_info", return_value={"version": "codex-cli 0.166.0", "login": "chatgpt", "no_daemon": True}), \
+    with patch.object(launcher, "native_info", return_value={"version": "codex-cli 0.166.0", "login": "chatgpt", "no_daemon": True, "hooks": True}), \
          patch.object(hook_launcher, "launch_hooks", return_value=3) as run:
         assert launcher.main(["--codex-path", str(exe), "--", "exec", "fixture prompt"]) == 3
         assert run.call_args.args[1].integration == "hooks"

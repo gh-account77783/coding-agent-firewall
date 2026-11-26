@@ -5,6 +5,7 @@ import { spawn } from "node:child_process";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { choiceForms } from "./choice-form.mjs";
+import { requireSurface } from "./compatibility.mjs";
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -37,8 +38,10 @@ export function bridge(config, data) {
 }
 
 export async function setup(ctx, config, send = data => bridge(config, data)) {
-  if (ctx.app.version !== "2.2.5" || ctx.location.directory !== config.workspace)
-    throw new Error("Firewall requires OpenCode 2.2.5 and the configured local workspace");
+  requireSurface(ctx, config, ["session.hook", "session.get", "permission.hook", "tool.hook"], "server");
+  if (config.native_choice_forms)
+    requireSurface(ctx, config, ["rpc.register", "event.subscribe", "permission.assert"], "approval forms");
+  else requireSurface(ctx, config, ["tool.list"], "question tools");
   let lane = Promise.resolve();
   const submissions = new Map();
   const waiting = new Map();

@@ -31,7 +31,7 @@ def test_shortcut_restores_firewall_and_original_workspace_and_policy(tmp_path):
     root = tmp_path / "state"
     directory, manifest = saved(root)
     with patch.object(launcher, "command_for", return_value=["codex.exe"]), \
-         patch.object(launcher, "native_info", return_value={"version": "codex-cli 0.166.0", "no_daemon": True, "login": "chatgpt"}), \
+         patch.object(launcher, "native_info", return_value={"version": "codex-cli 0.166.0", "no_daemon": True, "hooks": True, "login": "chatgpt"}), \
          patch.object(hook_launcher, "launch_hooks", return_value=0) as run:
         assert launcher.main(["resume", "native-one", "--state-dir", str(root)]) == 0
     args, native_args = run.call_args.args[1:3]

@@ -24,7 +24,7 @@ def add_arguments(parser):
     parser.add_argument("--supervisor-region", help="Bedrock region (default us-east-1)")
     parser.add_argument("--supervisor-format", choices=("json_schema", "json_object", "text"), help="hosted output mode; no automatic format retries")
     parser.add_argument("--supervisor-credential-ref", help="OS credential reference created by setup; never an API key")
-    parser.add_argument("--supervisor-approval-mode", choices=("ask", "auto"), help="ask after every model review, or use the qualified >0.95 gate; standing rules still apply")
+    parser.add_argument("--supervisor-approval-mode", choices=("ask", "auto"), help="ask after every model review, or use the fixed raw >0.95 gate when response data is available; standing rules still apply")
 
 
 def extra_settings(args, previous=None, env=None):
@@ -136,7 +136,8 @@ def _create_reviewer(client, config=None, *, env=None):
         return OllamaSupervisor(client, config.get("supervisor_url") or "http://127.0.0.1:11434",
                                 model or "gemma4:e4b", timeout, calibration_path=Path(calibration) if calibration else None)
     if calibration:
-        raise CompatibilityError("Hosted advisory reviewers cannot use a Gemma calibration profile.")
+        raise CompatibilityError("Hosted reviewers cannot use a local Gemma calibration profile.")
     return HostedSupervisor(client, provider=provider, model=model, url=config.get("supervisor_url"),
                             region=config.get("supervisor_region") or "us-east-1", timeout=timeout,
-                            key_reader=key_reader(config, provider, env), output_format=config.get("supervisor_format"))
+                            key_reader=key_reader(config, provider, env), output_format=config.get("supervisor_format"),
+                            request_scores=(config.get("supervisor_approval_mode") or "auto") == "auto")

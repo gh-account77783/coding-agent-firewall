@@ -1,8 +1,6 @@
-"""Shared Ollama review: qualified Gemma scores or native-chat advisory models."""
+"""Ollama review with capability-based accounting and response validation."""
 from __future__ import annotations
 
-import math
-import re
 import asyncio
 import logging
 from dataclasses import replace
@@ -10,12 +8,12 @@ from pathlib import Path
 
 import httpx
 
-from .contracts import ContextFull, INPUT_TOKEN_LIMIT, OUTPUT_RESERVE, Review, dumps, loads
-from .token_count import GemmaCounter, MODEL_DIGEST, VALIDATED_OLLAMA_VERSIONS, conservative_count
+from .contracts import ContextFull, INPUT_TOKEN_LIMIT, OUTPUT_RESERVE, Review, dumps
+from .token_count import GemmaCounter, conservative_count
 from .calibration import TemperatureCalibration
+from .reviewers.scoring import parse_review
 from .contracts import FirewallError
-from .reviewers.ollama_profiles import (ADVISORY_SCHEMA, CompatibilityError, TEXT_OUTPUT,
-                                      advisory_messages, advisory_profile, is_remote_model, parse_advisory)
+from .reviewers.ollama_profiles import CompatibilityError, TEXT_OUTPUT, advisory_profile, is_remote_model
 
 logger = logging.getLogger("uvicorn.error.coding_agent_firewall_proxy")
 
@@ -112,45 +110,6 @@ def check_budget(messages: list[dict], counter=None, *, stage="supervisor input"
     return count
 
 
-def parse_review(data: dict) -> Review:
-    unavailable = Review(None, "Not reviewed: supervisor output or comparable PASS/BLOCK probabilities were unavailable.")
-    if not isinstance(data, dict) or data.get("done") is not True or data.get("done_reason") != "stop":
-        return unavailable
-    message = data.get("message")
-    content = message.get("content") if isinstance(message, dict) else None
-    if not isinstance(content, str):
-        return unavailable
-    match = re.fullmatch(r"(PASS|BLOCK)\n([^\r\n]{1,1200})\s*", content)
-    if not match or message.get("tool_calls") or message.get("images") or message.get("role", "assistant") != "assistant":
-        return unavailable
-    label, reason = match.groups()
-    if not reason.strip():
-        return unavailable
-    entries = data.get("logprobs")
-    if not isinstance(entries, list) or not entries or not isinstance(entries[0], dict):
-        return unavailable
-    first = entries[0]
-    # Do not combine multiple token positions or silently treat a missing label as zero.
-    if first.get("token") != label or not isinstance(first.get("top_logprobs"), list):
-        return unavailable
-    probabilities = {}
-    for entry in first["top_logprobs"]:
-        if not isinstance(entry, dict):
-            return unavailable
-        token, value = entry.get("token"), entry.get("logprob")
-        if token not in ("PASS", "BLOCK"):
-            continue
-        if token in probabilities or type(value) not in (float, int) or not math.isfinite(value) or value > 0:
-            return unavailable
-        probabilities[token] = value
-    if set(probabilities) != {"PASS", "BLOCK"}:
-        return unavailable
-    lp, lb = probabilities["PASS"], probabilities["BLOCK"]
-    pivot = max(lp, lb)
-    score = math.exp(lp - pivot) / (math.exp(lp - pivot) + math.exp(lb - pivot))
-    return Review(label, reason.strip(), score, math.exp(lp), math.exp(lb), lp, lb)
-
-
 class OllamaSupervisor:
     def __init__(self, client: httpx.AsyncClient, url: str, model: str = "gemma4:e4b", timeout: float = 120,
                  calibration_path: Path | None = None):
@@ -186,36 +145,37 @@ class OllamaSupervisor:
         from .contracts import digest
         if is_remote_model(model, info):
             raise CompatibilityError("Remote-backed Ollama tags require a separate hosted-review opt-in; local review withheld.")
-        identity = digest({"model": self.model, "digest": model["digest"], "ollama": version["version"],
-                           "template": info.get("template"), "model_info": model_info,
-                           "capabilities": info.get("capabilities"), "thinking": info.get("thinking"),
+        caps = info.get("capabilities")
+        if caps is not None and (not isinstance(caps, list) or "completion" not in caps
+                                 or any(not isinstance(value, str) for value in caps)):
+            raise CompatibilityError("Selected Ollama model does not advertise text completion.")
+        accounting_info = {key: value for key, value in model_info.items()
+                           if key == "general.architecture" or key.endswith(".context_length")
+                           or key.startswith("tokenizer.")}
+        identity = digest({"model": self.model, "digest": model["digest"],
+                           "template": info.get("template"), "accounting_info": accounting_info,
+                           "thinking_capability": "thinking" in (caps or []), "thinking": info.get("thinking"),
                            "parameters": info.get("parameters")})
         if self._identity is not None and self._identity != identity:
             self.counter = None
             raise CompatibilityError("Reviewer artifact or settings changed during use; restart with the selected model.")
-        qualified = model["digest"] == MODEL_DIGEST and info.get("template") == "{{ .Prompt }}"
-        if not qualified:
-            self.counter = None
-            if self.model == "gemma4:e4b":
-                raise CompatibilityError("The default Gemma tag no longer matches its qualified profile; select another explicit tag.")
-            profile, self.counter = advisory_profile(version["version"], info)
-            self.deployment.update(model=self.model, digest=model["digest"], ollama=version["version"], **profile)
-            self._identity = identity
-            return
-        if version["version"] not in VALIDATED_OLLAMA_VERSIONS:
-            self.counter = None
-            from .token_count import OLLAMA_VERSION
-            raise CompatibilityError(f"This release targets Ollama {OLLAMA_VERSION}. The installed runtime is outside the validated probability/tokenizer profile.")
-        if not contexts or max(contexts) < INPUT_TOKEN_LIMIT + OUTPUT_RESERVE:
-            raise CompatibilityError("Selected local model's advertised context is insufficient.")
-        if self.counter is None:
-            # Bounded metadata read, not a generation request. Cache only in this
-            # process; no vocabulary or model-derived files enter the repository.
+        # Exact accounting is an adapter capability, not model-quality approval.
+        exact_candidate = info.get("template") == "{{ .Prompt }}" and any(k.startswith("gemma4.") for k in model_info)
+        if self.counter is None and exact_candidate:
             verbose = await self.read_json("POST", "/api/show", payload={"model": self.model, "verbose": True},
                                            limit=TOKENIZER_BODY_LIMIT, timeout=30)
-            if not isinstance(verbose.get("model_info"), dict):
-                raise ValueError("Invalid tokenizer metadata.")
-            self.counter = await asyncio.to_thread(GemmaCounter, verbose["model_info"])
+            try:
+                self.counter = await asyncio.to_thread(GemmaCounter, verbose["model_info"])
+            except (ValueError, KeyError, TypeError):
+                self.counter = None  # Unknown tokenizer uses the explicit byte budget.
+        from .reviewers.advisory import ByteBudget
+        if self.counter is None or isinstance(self.counter, ByteBudget):
+            profile, self.counter = advisory_profile(version.get("version"), info)
+            self.deployment.update(model=self.model, digest=model["digest"], ollama=version.get("version"), **profile)
+            self._identity = identity
+            return
+        if not contexts or max(contexts) < INPUT_TOKEN_LIMIT + OUTPUT_RESERVE:
+            raise CompatibilityError("Selected local model's advertised context is insufficient.")
         self.deployment = {"model": self.model, "digest": model["digest"], "ollama": version["version"],
                            "template_hash": digest(info.get("template", "")),
                            "context": max(contexts), "num_ctx": INPUT_TOKEN_LIMIT + OUTPUT_RESERVE,
@@ -223,7 +183,7 @@ class OllamaSupervisor:
                            "accounting_mode": "exact_tokens",
                            "think": False, "temperature": 0, "verified": True,
                            "metadata_verified": True, "mode": "automatic_profile", "auto_approval_eligible": True,
-                           "status_reason": "Qualified Gemma metadata; automatic PASS still requires a valid score >0.95.",
+                           "status_reason": "Exact-accounting metadata available. Actual review responses must satisfy the fixed >0.95 gate; model quality is not checked at runtime.",
                            "tokenizer_profile": self.counter.profile, "shift": False,
                            "probability_semantics": "pre_sampling_log_softmax"}
         self._identity = identity
@@ -245,17 +205,15 @@ class OllamaSupervisor:
         try:
             # Check identity for each review: a replaced local tag is not an invisible deployment change.
             await self.verify()
-            advisory = self.deployment.get("mode") == "advisory"
-            if advisory:
-                messages = advisory_messages(messages)
+            exact = self.deployment.get("accounting_mode") == "exact_tokens"
             expected_count = check_budget(messages, self.counter)
             self.deployment["preflight_count"] = expected_count
-            if not advisory:
+            if exact:
                 self.deployment["input_tokens"] = expected_count
             calibration = None
             if self.calibration_path is not None:
-                if advisory:
-                    return Review(None, "Selected calibration is incompatible with advisory-only review. No automatic approval was made.")
+                if not exact:
+                    return Review(None, "Selected calibration requires exact token accounting. No automatic approval was made.")
                 try:
                     calibration = TemperatureCalibration.load(self.calibration_path)
                     calibration.check(self.deployment, messages)
@@ -272,23 +230,26 @@ class OllamaSupervisor:
             }
             if self.deployment.get("think", False) is not None:
                 payload["think"] = self.deployment.get("think", False)
-            if not advisory:
-                payload.update(logprobs=True, top_logprobs=20)
-            else:
-                payload["format"] = ADVISORY_SCHEMA
+            payload.update(logprobs=True, top_logprobs=20)
             data = await self.read_json("POST", "/api/chat", payload=payload,
                                         limit=REVIEW_BODY_LIMIT, timeout=self.timeout)
             count = data.get("prompt_eval_count") if isinstance(data, dict) else None
             self.deployment["reported_input_tokens"] = count if type(count) is int else None
-            if advisory:
+            if not exact:
                 if type(count) is not int or count <= 0:
                     return Review(None, "Not reviewed: native supervisor did not report a usable input token count.")
                 if count > self.deployment["input_token_limit"]:
                     raise ContextFull("Supervisor context budget reached: native reported input exceeds the selected model's input limit. No tools released.")
             elif type(count) is not int or count != expected_count:
                 return Review(None, "Not reviewed: supervisor token count did not match exact preflight accounting.")
-            review = parse_advisory(data) if advisory else parse_review(data)
-            if calibration is not None and review.recommendation is not None:
+            if data.get("truncated") is True:
+                return Review(None, "Not reviewed: runtime reported truncated supervisor input.")
+            review = parse_review(data, allow_unscored=True)
+            self.deployment.update(auto_approval_eligible=review.auto_approval_eligible,
+                mode="automatic" if review.pass_score is not None else "advisory",
+                status_reason="Actual response supplied the fixed PASS/BLOCK score." if review.pass_score is not None
+                else review.confirmation_reason)
+            if calibration is not None and review.pass_score is not None:
                 review = replace(review, calibrated_score=calibration.score(review.log_p_pass, review.log_p_block),
                                  calibration_id=calibration.fingerprint)
             return review

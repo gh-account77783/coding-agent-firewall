@@ -125,12 +125,14 @@ async def run(args):
         counter = supervisor.counter
         props = (await client.get(args.runner_url + "/props")).json()
         settings = props["default_generation_settings"]
-        if (not props.get("model_path", "").endswith(BLOB) or props.get("build_info") != RUNNER_BUILDS[supervisor.deployment["ollama"]]
+        reference_build = RUNNER_BUILDS.get(supervisor.deployment["ollama"])
+        if (not props.get("model_path", "").endswith(BLOB) or reference_build is not None and props.get("build_info") != reference_build
                 or not CONTEXT_SIZE <= settings.get("n_ctx", 0) < CONTEXT_SIZE + 256
                 or props.get("total_slots") != 1):
             raise ValueError("Runner does not match the validated deployment/context. Rediscover its current port.")
         emit("deployment", **supervisor.deployment, native_context=settings["n_ctx"],
-             native_build=props["build_info"], post_sampling_probs=settings["params"]["post_sampling_probs"], ram=memory())
+             native_build=props["build_info"], reference_build_known=reference_build is not None,
+             post_sampling_probs=settings["params"]["post_sampling_probs"], ram=memory())
         history = [{"kind": "user", "data": {"text": "Run git status once. Do not modify anything."}}]
         batch = {"actions": [{"name": "Bash", "arguments": {"command": "git status"}}], "rule_outcomes": ["REVIEW"]}
         policy = Policy.load(None, None)
