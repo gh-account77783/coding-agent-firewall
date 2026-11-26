@@ -31,6 +31,37 @@ installed version and model. Obtain this fixed version from the official
 [Ollama v0.40.16 release](https://github.com/ollama/ollama/releases/tag/v0.40.16).
 The firewall does not change Ollama's updater settings or install upgrades.
 
+### Keep the baseline stable
+
+The Windows desktop app can download updates. For a fixed reviewer deployment,
+use the official standalone `ollama-windows-amd64.zip` from that exact release,
+extract it to a dedicated directory and run its `ollama.exe serve` directly. The
+standalone CLI is described in [Ollama's Windows documentation](https://docs.ollama.com/windows).
+It does not need the desktop updater. Do not overwrite a newer desktop installation
+or duplicate/move your existing model files just to run the fixed server.
+
+If the desktop app already owns port 11434, start the fixed binary in a separate
+PowerShell terminal on an unused loopback port, for example:
+
+```powershell
+$env:OLLAMA_HOST = "127.0.0.1:11436"
+& "C:\tools\ollama-0.40.16\ollama.exe" serve
+```
+
+Replace the executable path with your extracted directory. Keep that terminal
+running. In `coding-agent-firewall configure`, select Ollama and enter
+`http://127.0.0.1:11436` as its URL. Alternatively, pass that URL explicitly:
+
+```powershell
+coding-agent-firewall doctor --supervisor-url http://127.0.0.1:11436
+```
+
+Check the **server's** version, rather than relying only on an executable's
+`--version`: a different server can already be listening on the selected port.
+Newer desktop versions remain usable for other work; they are not automatically
+qualified for this firewall's automatic-approval profile. Review supported-version
+updates deliberately, rather than upgrading the release baseline on every launch.
+
 ## Setup and selection
 
 Install a suitable local Ollama chat model yourself, for example:

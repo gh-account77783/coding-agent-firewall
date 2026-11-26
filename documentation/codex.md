@@ -4,7 +4,9 @@ The default `coding-agent-firewall codex` integration uses official native
 hooks with your installed, unmodified CLI and existing ChatGPT login. Coding-model
 traffic uses Codex's native provider; our local reviewer receives lifecycle events
 without intercepting subscription HTTP or reading credentials. First-pass native
-validation used **Codex 0.166.0 on Windows**. Other versions/platforms need validation.
+validation used **Codex 0.166.0 on Windows**, with release follow-up checks on
+**0.167.0**. These are the accepted CLI versions; newer versions and other platforms
+need validation before being added to the supported profile.
 
 ## Known limitation
 
@@ -33,6 +35,13 @@ actual rules/policy paths; absent configuration uses empty rules and no operator
 policy. Workspace `.env` files are not loaded. The local reviewer remains Gemma,
 while the coding model remains your normal Codex model.
 
+You can keep a newer global CLI and install an accepted official version in a
+separate directory using `npm install --prefix DIRECTORY @openai/codex@0.167.0`.
+Select its `DIRECTORY/node_modules/@openai/codex/bin/codex.js` entry point during
+setup or with `--codex-path`. This uses the official npm package and your existing
+native login; it does not patch Codex or downgrade the global installation. Skip
+the native update offer when exercising this fixed release profile.
+
 Only arguments after `--` go to Codex. Login, coding model and sandbox remain
 native. Hosted web search is disabled for this invocation because it bypasses
 local tool hooks. No owner configuration file is edited. Review and trust the
@@ -54,6 +63,9 @@ Deterministic DENY remains final and never opens an approval form.
 Feedback distinguishes an explicit denial, an Escape dismissal, approval expiry,
 policy changes and a disconnected/failed form. Only an explicit Deny is recorded
 as a negative human answer; dismissal and technical failure are cancellations.
+In the accepted native CLI, an already-open form can remain visible after policy
+invalidation or expiry. Close that stale form with Escape to continue. Its display
+does not keep the approval valid; the journal checks still withhold the action.
 
 `PreToolUse` calls our local stdio MCP reviewer using the official MCP hook
 handler. The reviewer requests a standard MCP elicitation form only when human
