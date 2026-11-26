@@ -9,6 +9,11 @@ validation used **Codex 0.166.0 on Windows**, with release follow-up checks on
 native hooks, invocation isolation and MCP approval interfaces. A version number
 alone does not establish coverage; other-platform acceptance remains separate.
 
+A bounded Windows smoke check also used **0.172.0** with the existing subscription
+login and controlled loopback reviewer responses: automatic release, deterministic
+denial and native Approve once produced the expected journal and filesystem results.
+This verifies those integration paths, not classifier quality or all tool coverage.
+
 ## Known limitation
 
 > **Tools may execute without firewall review if a hook crashes, times out,

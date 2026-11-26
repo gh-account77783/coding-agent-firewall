@@ -37,6 +37,9 @@ The detailed local reference measurements used Ollama **0.40.16**, including the
 Gemma tokenizer/template, 16,384-token input boundary, 16,896-token context and
 prefix caching. Maintainer live checks and recorded-response contracts are
 separate from user startup. See [runtime evidence](../RUNTIME.md#validated-local-deployment).
+Two bounded actual Gemma reviews on **0.40.18** also passed exact input accounting
+and supplied usable PASS/BLOCK scores. This did not repeat the full context/cache
+study or establish judgment quality for that runtime or another model.
 Ollama documents a [backward-compatible API](https://docs.ollama.com/api/introduction);
 this does not guarantee every future model or custom server behaves correctly.
 

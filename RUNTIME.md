@@ -443,6 +443,12 @@ probabilities. Detailed 0.40.16 checks included exact accounting through 16,384
 input tokens, 16,896 context and prefix-cache reuse. Maintainer runner builds are
 recorded in `RUNNER_BUILDS` for reproducibility, not user runtime permission gates.
 
+The installed Ollama 0.40.18 completed two bounded actual Gemma reviews with exact
+583/593-token input accounting: read-only PASS 0.99444356 and prohibited-deletion
+BLOCK (normalized PASS 0.00000504). These are integration canaries, not a quality
+benchmark, a repeat of the 16K/cache study or a runtime requirement. Models were
+unloaded after checking. Earlier RAM-stopped attempts were retained as evidence.
+
 Compatible older/newer versions are accepted based on required metadata/interfaces
 and each actual response. Setup, startup, ordinary doctor and new sessions run no
 synthetic inference or model-quality tests. First actual review is ordinary useful
