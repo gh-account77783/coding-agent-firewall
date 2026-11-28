@@ -190,7 +190,7 @@ def reviewer_step(draft):
                 print(str(error))
                 method = choose("Credential storage unavailable", ["Environment variable", "Cancel"])
                 if method == "Cancel":
-                    raise KeyboardInterrupt
+                    raise KeyboardInterrupt from None
         if method != "Keep existing credential":
             draft.update(supervisor_env_file="", supervisor_key_env="", supervisor_credential_ref="")
             if method == "Environment variable":
@@ -335,7 +335,7 @@ def wizard():
                 message = str(error) if isinstance(error, FirewallError) else "Check the entered path, JSON or endpoint."
                 print("This step could not be completed. " + message)
                 if choose("Continue setup", ["Retry this step", "Cancel setup"]) == "Cancel setup":
-                    raise KeyboardInterrupt
+                    raise KeyboardInterrupt from None
                 continue
             draft.clear()
             draft.update(candidate)

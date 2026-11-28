@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import copy
-import json
 import re
 import time
 import uuid
@@ -13,9 +12,10 @@ from .contracts import Action, FirewallError, digest, dumps, loads, validate_bat
 # Compatibility exports; native recognition has one owner under harnesses.
 from .harnesses.components.messages import ANTHROPIC_CACHE_MARKERS, text_content
 from .harnesses.claude_code.adapter import (
-    CLAUDE_SUGGESTION_PREFIX, CLAUDE_SUGGESTION_FORMAT, CLAUDE_SUGGESTION_SUFFIX,
-    CLAUDE_RECAP_PROMPT, claude_auxiliary_text, claude_suggestion_text,
-    claude_system_context, conversation_tail,
+    # Compatibility exports: tests and older imports use protocols.* names.
+    CLAUDE_SUGGESTION_PREFIX, CLAUDE_SUGGESTION_FORMAT, CLAUDE_SUGGESTION_SUFFIX,  # noqa: F401
+    CLAUDE_RECAP_PROMPT, claude_auxiliary_text, claude_suggestion_text,  # noqa: F401
+    claude_system_context, conversation_tail,  # noqa: F401
 )
 
 
@@ -240,7 +240,7 @@ def responses_stream_document(chunks: list[dict]) -> dict:
 
 
 def extract(provider: str, raw: bytes, stream: bool) -> tuple[list[Action], dict | None]:
-    from . import middleware as old
+    from . import provider_protocol as old
     actions = []
     document = None
     if provider == "responses":
@@ -352,7 +352,7 @@ def sse(event: dict, *, named: bool = True) -> str:
 def render(provider: str, document: dict, stream: bool) -> bytes:
     if not stream:
         return dumps(document).encode()
-    from .middleware import get_mock_openai_stream
+    from .mock_upstream import get_mock_openai_stream
     if provider == "openai":
         return get_mock_openai_stream(document)
     chunks = []

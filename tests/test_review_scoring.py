@@ -1,5 +1,4 @@
 """Fixed score extraction, independent of model identity, API version or quality."""
-import json
 import math
 
 import pytest

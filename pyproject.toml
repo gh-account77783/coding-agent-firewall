@@ -48,6 +48,7 @@ Issues = "https://github.com/gh-account77783/coding-agent-firewall-proxy/issues"
 [project.optional-dependencies]
 dev = [
     "pytest>=8,<9",
+    "ruff==0.17.5",
 ]
 
 [project.scripts]
@@ -66,3 +67,17 @@ include = ["coding_agent_firewall_proxy*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 120
+extend-exclude = ["legacy", "train-model", "docs", ".cache", "build"]
+
+[tool.ruff.lint]
+# Correctness-focused: pyflakes, pycodestyle errors and bugbear. Style rules (import
+# order, one statement per line) are deferred to a separate formatting change.
+select = ["E4", "E9", "F", "B"]
+
+[tool.ruff.lint.per-file-ignores]
+# pytest fixtures are injected by parameter name; frozen dataclass defaults are safe.
+"tests/*" = ["F811", "B008"]

@@ -58,7 +58,7 @@ class GemmaCounter:
         self.tokenizer.pre_tokenizer = pre_tokenizers.Split(Regex(r"[^\n]+|[\n]+"), "isolated")
         self.tokenizer.add_special_tokens([
             AddedToken(piece, normalized=False, special=True)
-            for piece, kind in zip(tokens, types) if kind in (3, 4)
+            for piece, kind in zip(tokens, types, strict=True) if kind in (3, 4)
         ])
 
     def count(self, messages: list[dict]) -> int:

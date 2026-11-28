@@ -5,7 +5,7 @@ import json
 import httpx
 import pytest
 
-from coding_agent_firewall_proxy import middleware, protocols
+from coding_agent_firewall_proxy import middleware, protocols, upstream_http
 from coding_agent_firewall_proxy.contracts import Action
 from coding_agent_firewall_proxy.harnesses.codex.hook_adapter import HookAdapter
 from coding_agent_firewall_proxy.harnesses.opencode.native import NativeAdapter
@@ -28,7 +28,7 @@ async def proxy_flow(root, reviewer, approved, rules, monkeypatch):
     async with httpx.AsyncClient(transport=httpx.MockTransport(upstream)) as provider:
         store = Store(root / "state.db")
         firewall = Firewall(provider, store=store, supervisor=reviewer, rules_path=rules)
-        monkeypatch.setattr(middleware, "MOCK_UPSTREAM", False)
+        monkeypatch.setattr(upstream_http, "MOCK_UPSTREAM", False)
         monkeypatch.setattr(middleware.app.state, "firewall", firewall, raising=False)
         data = {"model": "fixture", "tools": [{"name": "Bash", "input_schema": {"type": "object"}}],
                 "messages": [{"role": "user", "content": "Run git status exactly once."}]}

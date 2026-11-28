@@ -123,7 +123,7 @@ def workspace_for(args):
 
 
 # Compatibility export; locking has one shared owner.
-from ..components.locking import run_lock
+from ..components.locking import run_lock  # noqa: E402,F401 - compatibility export
 
 
 def session_directory(root, name, native_args):

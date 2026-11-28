@@ -12,14 +12,16 @@ from pathlib import Path
 from fastapi import HTTPException, Request
 from fastapi.responses import Response
 
-from . import protocols
+from . import protocols, upstream_http
+from .mock_upstream import get_mock_anthropic_response, get_mock_openai_response
+from .provider_protocol import (UpstreamProtocolError, _protocol_error_response, _read_request_json,
+                                _request_headers, _validate_request)
 from .contracts import Action, FirewallError, MAX_BODY, Review, digest, dumps, validate_batch
 from .rules import Policy
 from .state import Store, state_path
 from .reviewers.factory import create_reviewer
 from .reviewing import ReviewService
 from .tool_effects import review_batch
-from .config import positive_float_from_env
 from .harnesses.opencode.profile import reject_retired_provider
 from .harnesses.claude_code import adapter as claude
 
@@ -98,15 +100,14 @@ class Firewall:
                 self.lock.release()
 
     async def handle(self, provider: str, request: Request) -> Response:
-        from . import middleware as old
         try:
             async with self.request_slot(request):
                 try:
-                    data = await asyncio.wait_for(old._read_request_json(request), 30)
+                    data = await asyncio.wait_for(_read_request_json(request), 30)
                 except asyncio.TimeoutError as exc:
                     raise HTTPException(408, "Request body exceeded the 30-second read deadline.") from exc
                 if provider != "responses":
-                    old._validate_request(data, provider)
+                    _validate_request(data, provider)
                 else:
                     self.validate_responses_request(data)
                 protocols.validate_tools(provider, data)
@@ -132,7 +133,7 @@ class Firewall:
         except sqlite3.Error as exc:
             logger.error("Firewall journal unavailable (%s)", type(exc).__name__)
             raise HTTPException(503, "Authoritative journal unavailable; no tool calls released.") from exc
-        except (old.UpstreamProtocolError, UnicodeError, KeyError, TypeError, RecursionError) as exc:
+        except (UpstreamProtocolError, UnicodeError, KeyError, TypeError, RecursionError) as exc:
             # Report the raise site, not exception text derived from private or
             # attacker-controlled provider payloads.
             cause = exc.__cause__ or exc
@@ -143,7 +144,7 @@ class Firewall:
                         if trace is not None else "unknown")
             logger.warning("Firewall rejected an uninspectable protocol payload (%s; cause=%s; location=%s)",
                            type(exc).__name__, type(cause).__name__, location)
-            return old._protocol_error_response("Anthropic" if provider == "anthropic" else "OpenAI")
+            return _protocol_error_response("Anthropic" if provider == "anthropic" else "OpenAI")
 
     @staticmethod
     def text_only_claude_request(provider, data, request):
@@ -167,12 +168,12 @@ class Firewall:
             return Response(protocols.render(provider, protocols.replacement(provider, data["model"], text=text),
                                              data.get("stream", False)),
                             media_type="text/event-stream" if data.get("stream", False) else "application/json")
-        from . import middleware as old
         logger.info("%s: isolated from guarded session history", label)
         from .upstream_view import approval_view
         upstream_data = approval_view(provider, data, self.store.history(self.store.selected))
         try:
-            raw, headers, status = await asyncio.wait_for(self.upstream(provider, upstream_data, request), old.UPSTREAM_TIMEOUT_SECONDS)
+            raw, headers, status = await asyncio.wait_for(self.upstream(provider, upstream_data, request),
+                                                    upstream_http.UPSTREAM_TIMEOUT_SECONDS)
         except asyncio.TimeoutError as exc:
             raise HTTPException(504, "Upstream exceeded the total response deadline; no tool calls released.") from exc
         if status < 200 or status >= 300:
@@ -180,9 +181,9 @@ class Firewall:
         try:
             actions, document = protocols.extract(provider, raw, data.get("stream", False))
         except FirewallError as exc:
-            raise old.UpstreamProtocolError("Invalid auxiliary response") from exc
+            raise UpstreamProtocolError("Invalid auxiliary response") from exc
         if actions:
-            raise old.UpstreamProtocolError("Auxiliary response attempted to return tools")
+            raise UpstreamProtocolError("Auxiliary response attempted to return tools")
         if protocols.imitates_approval(provider, document, raw):
             return Response(protocols.render(provider, protocols.replacement(provider, data["model"], text=IMITATION_NOTICE),
                                              data.get("stream", False)),
@@ -281,11 +282,11 @@ class Firewall:
             raise FirewallError("No fresh user submission or tool result; replay was not executed.")
         store.db.execute("UPDATE sessions SET last_request=? WHERE id=?", (request_hash, session))
         await self.context_messages(session, policy, store.supervisor_compact_history(session), {}, stage="before upstream")
-        from .middleware import UPSTREAM_TIMEOUT_SECONDS
         from .upstream_view import approval_view
         upstream_data = approval_view(provider, data, store.history(session))
         try:
-            raw, headers, status = await asyncio.wait_for(self.upstream(provider, upstream_data, request), UPSTREAM_TIMEOUT_SECONDS)
+            raw, headers, status = await asyncio.wait_for(self.upstream(provider, upstream_data, request),
+                                                    upstream_http.UPSTREAM_TIMEOUT_SECONDS)
         except asyncio.TimeoutError as exc:
             raise HTTPException(504, "Upstream exceeded the total response deadline; no tool calls released.") from exc
         if status < 200 or status >= 300:
@@ -295,7 +296,6 @@ class Firewall:
         try:
             actions, document = protocols.extract(provider, raw, data.get("stream", False))
         except FirewallError as exc:
-            from .middleware import UpstreamProtocolError
             raise UpstreamProtocolError("Invalid upstream response") from exc
         if protocols.imitates_approval(provider, document, raw):
             logger.warning("Withheld upstream imitation of a firewall approval notice")
@@ -402,15 +402,13 @@ class Firewall:
         return Response(body, media_type="text/event-stream" if data.get("stream", False) else "application/json")
 
     async def upstream(self, provider, data, request):
-        from . import middleware as old
-        if old.MOCK_UPSTREAM:
+        if upstream_http.MOCK_UPSTREAM:
             if provider == "responses":
                 raise FirewallError("MOCK_UPSTREAM does not implement Responses; use an explicit test transport.")
-            document = (old.get_mock_anthropic_response if provider == "anthropic" else old.get_mock_openai_response)(data["model"], data["messages"])
+            document = (get_mock_anthropic_response if provider == "anthropic" else get_mock_openai_response)(data["model"], data["messages"])
             return protocols.render(provider, document, data.get("stream", False)), {"content-type": "text/event-stream" if data.get("stream") else "application/json"}, 200
         path = {"anthropic": "/v1/messages", "openai": "/v1/chat/completions", "responses": "/v1/responses"}[provider]
-        base = old.UPSTREAM_ANTHROPIC_URL if provider == "anthropic" else old.UPSTREAM_OPENAI_URL
-        from .upstream_http import buffered_request
-        return await buffered_request(self.client, "POST", old._join_provider_url(base, path), json=data,
-                                      headers=old._request_headers(request, "anthropic" if provider == "anthropic" else "openai"),
-                                      params=list(request.query_params.multi_items()), timeout=old.UPSTREAM_TIMEOUT_SECONDS, limit=MAX_BODY)
+        base = upstream_http.UPSTREAM_ANTHROPIC_URL if provider == "anthropic" else upstream_http.UPSTREAM_OPENAI_URL
+        return await upstream_http.buffered_request(self.client, "POST", upstream_http._join_provider_url(base, path), json=data,
+                                      headers=_request_headers(request, "anthropic" if provider == "anthropic" else "openai"),
+                                      params=list(request.query_params.multi_items()), timeout=upstream_http.UPSTREAM_TIMEOUT_SECONDS, limit=MAX_BODY)

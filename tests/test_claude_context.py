@@ -6,7 +6,7 @@ import pytest
 
 from coding_agent_firewall_proxy import protocols
 from coding_agent_firewall_proxy.claude_context import request_views, user_view
-from coding_agent_firewall_proxy.contracts import FirewallError, digest, loads
+from coding_agent_firewall_proxy.contracts import FirewallError, digest
 from coding_agent_firewall_proxy.state import Store
 
 

@@ -1,8 +1,8 @@
 """Native-chat capabilities and conservative accounting for selected local models."""
 from ..contracts import INPUT_TOKEN_LIMIT, OUTPUT_RESERVE, digest
 # Thin exports preserve the original public imports; implementation has one owner.
-from .advisory import (ADVISORY_NOTE, ADVISORY_SCHEMA, TEXT_OUTPUT, ByteBudget, CompatibilityError,
-                       advisory_messages, parse_advisory)
+from .advisory import (ADVISORY_NOTE, ADVISORY_SCHEMA, TEXT_OUTPUT, ByteBudget, CompatibilityError,  # noqa: F401
+                       advisory_messages, parse_advisory)  # noqa: F401
 
 def is_remote_model(model: dict, info: dict) -> bool:
     return any(item.get(key) for item in (model, info) for key in ("remote_model", "remote_host"))

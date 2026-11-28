@@ -679,7 +679,7 @@ class StatefulEndpointTests(unittest.IsolatedAsyncioTestCase):
             response = await self.client.post("/v1/messages", headers={"x-claude-code-session-id": "client"},
                                               json={"model": "test", "stream": True, "messages": [{"role": "user", "content": "hello"}]})
         self.assertEqual(response.status_code, 502)
-        self.assertIn("location=middleware.py:", " ".join(logs.output))
+        self.assertIn("location=provider_protocol.py:", " ".join(logs.output))
         self.assertNotIn("PRIVATE_CONTROL_TEXT", " ".join(logs.output))
         self.assertEqual(self.store.history("default"), [])
 
@@ -693,7 +693,7 @@ class StatefulEndpointTests(unittest.IsolatedAsyncioTestCase):
                     qualified_rule = {"tool": "dangerous.run", "kind": a.kind}
                     buckets = {"allow": [{"tool": "run", "kind": a.kind}]}
                     buckets.setdefault(verdict, []).append(qualified_rule)
-                    self.firewall.policy = lambda: policy(**buckets)
+                    self.firewall.policy = lambda buckets=buckets: policy(**buckets)
                     before = self.review.await_count
                     response = await self.propose("responses", stream, [a])
                     self.assertEqual(response.status_code, 200, response.text)

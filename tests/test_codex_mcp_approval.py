@@ -16,7 +16,7 @@ from coding_agent_firewall_proxy.harnesses.codex.hooks import callback, hook_ove
 from coding_agent_firewall_proxy.harnesses.codex import mcp_approval
 from coding_agent_firewall_proxy.state import Store
 from codex_approval_helpers import Dialog
-from test_codex_hooks import Reviewer, event, prompt, rule, setup
+from test_codex_hooks import Reviewer, event, prompt, rule, setup  # noqa: F401 - pytest fixture
 
 
 @pytest.mark.parametrize("action,content,outcome", [

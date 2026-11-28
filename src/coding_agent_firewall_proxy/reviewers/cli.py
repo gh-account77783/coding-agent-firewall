@@ -1,7 +1,6 @@
 """Metadata-only reviewer check, shared by the proxy and native harness setups."""
 import argparse
 import asyncio
-import os
 
 import httpx
 

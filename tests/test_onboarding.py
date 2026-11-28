@@ -5,7 +5,6 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
-import httpx
 import pytest
 
 from coding_agent_firewall_proxy import credentials, onboarding, settings

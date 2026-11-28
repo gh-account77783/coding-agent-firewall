@@ -126,7 +126,6 @@ def test_policy_edit_invalidates_waiting_approval(setup):
         task = asyncio.create_task(adapter.process(event(setup)))
         while adapter.store.pending("pilot") is None:
             await asyncio.sleep(.01)
-        pending = adapter.store.pending("pilot")
         rule(setup, "deny")
         assert not allowed(await task)
     try:

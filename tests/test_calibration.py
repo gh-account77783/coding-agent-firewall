@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from coding_agent_firewall_proxy.calibration import (TemperatureCalibration, deployment_binding,
-    input_scope, temperature_score, validation_acceptable)
+    input_scope, temperature_score)
 from coding_agent_firewall_proxy.contracts import Action, FirewallError, Review
 from coding_agent_firewall_proxy.rules import DEFAULT_RULES, Policy
 from coding_agent_firewall_proxy.supervisor import messages_for
@@ -108,7 +108,7 @@ def synthetic_rows(prefix):
 def test_fitter_improves_synthetic_validation_and_rejects_leakage(tmp_path):
     fit, validation = synthetic_rows("fit"), synthetic_rows("validation")
     paths = [tmp_path / "fit.jsonl", tmp_path / "validation.jsonl"]
-    for path, rows in zip(paths, (fit, validation)):
+    for path, rows in zip(paths, (fit, validation), strict=True):
         path.write_text("\n".join(json.dumps(r) for r in rows))
     profile = fit_profile(*paths)
     assert profile["validated"]

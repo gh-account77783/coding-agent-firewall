@@ -6,7 +6,7 @@ from .contracts import FirewallError, digest
 
 def backend():
     try:
-        import keyring
+        import keyring  # noqa: F401 - fail early when keyring is not installed
         from keyring.backend import get_all_keyring
         allowed = {"keyring.backends.Windows", "keyring.backends.macOS",
                    "keyring.backends.SecretService", "keyring.backends.kwallet"}

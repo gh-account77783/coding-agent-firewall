@@ -122,7 +122,7 @@ class HookAdapter:
                         self.activity("queued")
                         queued = True
                     if time.monotonic() >= deadline:
-                        raise FirewallError("Bounded tool review queue expired; submit a new task.")
+                        raise FirewallError("Bounded tool review queue expired; submit a new task.") from None
                     await asyncio.sleep(.1)
             yield
 
