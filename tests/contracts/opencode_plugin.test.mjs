@@ -93,7 +93,8 @@ test("a timed-out waiter cannot let later tools overtake a live review", async t
       return await f.send(data);
     } finally { active--; }
   };
-  const cleanup = await setup(f.ctx, { workspace: "fixture" }, send);
+  // A finite approval timeout keeps the bounded queue.
+  const cleanup = await setup(f.ctx, { workspace: "fixture", approval_timeout: 90 }, send);
   try {
     await f.hooks.prompt({ sessionID: "s", messageID: "u", prompt: { text: "Read fixture.txt" } });
     const event = id => ({ sessionID: "s", messageID: "m", id, tool: "read", input: { path: "fixture.txt" } });
@@ -109,6 +110,35 @@ test("a timed-out waiter cannot let later tools overtake a live review", async t
     await Promise.all([first, third]);
     assert.deepEqual(seen, ["first", "third"]);
     assert.equal(peak, 1);
+  } finally { release(); await cleanup(); }
+});
+
+test("unlimited approval waits: queued tools do not expire and a null deadline never expires", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const f = fixture({ effect: "allow" });
+  let release, started;
+  const entered = new Promise(resolve => { started = resolve; });
+  const held = new Promise(resolve => { release = resolve; });
+  const seen = [];
+  const send = async data => {
+    if (data.operation !== "review") return f.send(data);
+    seen.push(data.id);
+    if (data.id === "first") { started(); await held; }
+    return { ...(await f.send(data)), deadline: null };
+  };
+  const cleanup = await setup(f.ctx, { workspace: "fixture", approval_timeout: null }, send);
+  try {
+    await f.hooks.prompt({ sessionID: "s", messageID: "u", prompt: { text: "Read fixture.txt" } });
+    const event = id => ({ sessionID: "s", messageID: "m", id, tool: "read", input: { path: "fixture.txt" } });
+    const first = f.hooks["execute.before"](event("first"));
+    await entered;
+    const queued = f.hooks["execute.before"](event("queued"));
+    t.mock.timers.tick(10 * 215000);  // Far beyond the bounded queue limit.
+    await Promise.resolve(); await Promise.resolve();
+    assert.deepEqual(seen, ["first"]);
+    release();
+    await Promise.all([first, queued]);
+    assert.deepEqual(seen, ["first", "queued"]);
   } finally { release(); await cleanup(); }
 });
 

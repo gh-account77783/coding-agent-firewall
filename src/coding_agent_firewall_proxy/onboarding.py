@@ -95,6 +95,8 @@ def edit_draft(text, suffix):
 
 
 def harness_step(draft):
+    from .harnesses.components.messages import SUBAGENT_NOTICE
+    print(SUBAGENT_NOTICE)
     values = choose_harnesses(draft.get("harnesses", []))
     draft["harnesses"] = values
     for name in values:

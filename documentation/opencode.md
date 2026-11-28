@@ -70,6 +70,10 @@ changed policy or a newer user task withholds it. Chat Y/N does not approve tool
 Native permission checks still run separately; native Always permissions do not
 answer the firewall form.
 
+The form waits until you answer; no tool runs while it is open, and other tool
+calls queue behind it. Subagents are not supported yet: delegation tools and
+delegated sessions are refused with an explanation.
+
 Use arrow keys to highlight a choice and Enter to submit; Esc dismisses. Feedback
 distinguishes explicit denial, dismissal, expiry, policy changes and form failure.
 Dismissal and technical failure are cancellations, rather than fabricated human

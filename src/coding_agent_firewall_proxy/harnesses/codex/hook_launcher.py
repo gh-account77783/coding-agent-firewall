@@ -49,7 +49,7 @@ def launch_hooks(command, args, native_args, env):
                   "policy": settings["FIREWALL_POLICY"],
                   "supervisor_url": settings["SUPERVISOR_URL"] or "http://127.0.0.1:11434",
                   "supervisor_model": settings["SUPERVISOR_MODEL"] or "gemma4:e4b",
-                  "review_timeout": 120, "approval_timeout": 90, **reviewer_settings}
+                  "review_timeout": 120, "approval_timeout": None, **reviewer_settings}
         create_reviewer(None, config)  # Static configuration validation only.
         # Use the same atomic writer/permissions as the launch manifest.
         import json
@@ -72,6 +72,9 @@ def launch_hooks(command, args, native_args, env):
         print("Firewall ON: native Codex hooks. Known limitation: callback crashes/timeouts/malformed output can let tools run without review.", file=sys.stderr)
         print("Review and trust these callbacks in Codex /hooks before requesting work. No hook-trust bypass is used.", file=sys.stderr)
         print("Firewall approvals appear as native forms in this Codex terminal; select Deny or Approve once. Chat Y/N is not an approval.", file=sys.stderr)
+        print("Approvals wait until you answer (up to about 24 hours, then they are denied).", file=sys.stderr)
+        from ..components.messages import SUBAGENT_NOTICE
+        print(SUBAGENT_NOTICE, file=sys.stderr)
         print("This launch routes native approvals to you (approvals_reviewer=user); saved settings and sandbox permissions are unchanged.", file=sys.stderr)
         print(f"Read-only activity config: {path}", file=sys.stderr)
         print("Backend activity: coding-agent-firewall codex hooks status --watch (add the same --state-dir if customized).", file=sys.stderr)

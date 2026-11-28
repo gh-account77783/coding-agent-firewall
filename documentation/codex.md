@@ -129,9 +129,12 @@ activity view does not approve/cancel a tool. Pending output contains private
 arguments. Keep state outside the coding workspace, as the default does.
 
 Answers bind the native session, turn, tool ID, exact input, workspace and policy
-version. Approval expires after 90 seconds, cannot be reused, is invalidated by a
-policy edit and is canceled on a new instruction, native interrupt or launcher
-exit. An expired/canceled callback cannot leave a live approval blocking the next
+version. Approval waits until you answer. Because Codex lets a tool run when a
+hook times out, the launch sets a 24-hour native hook timeout and the firewall
+denies an unanswered approval shortly before it (after about 23.8 hours). This
+long timeout is configured but not yet verified against every Codex release. An
+approval cannot be reused, is invalidated by a policy edit and is canceled on a
+new instruction, native interrupt or launcher exit. An expired/canceled callback cannot leave a live approval blocking the next
 task. After expiry, automatic REVIEW retries are withheld until a new instruction;
 they do not repeatedly create fresh questions. Native permissions still apply.
 

@@ -14,7 +14,7 @@ import time
 
 import httpx
 
-from .hook_adapter import EVENTS, HookAdapter, decision
+from .hook_adapter import APPROVAL_LIMIT, CALLBACK_LIMIT, EVENTS, HOOK_TIMEOUT, HookAdapter, decision
 from ...contracts import FirewallError, MAX_BODY, dumps, loads
 from ...rules import read_small
 from ...state import Store
@@ -28,8 +28,10 @@ def load_config(path):
             or any(not isinstance(config.get(k), str) or not config[k]
                    for k in ("directory", "session", "workspace", "supervisor_url", "supervisor_model"))):
         raise FirewallError("Invalid operator hook configuration.")
-    for key, maximum in (("approval_timeout", 90), ("review_timeout", 120)):
+    for key, maximum in (("approval_timeout", APPROVAL_LIMIT), ("review_timeout", 120)):
         value = config.get(key, maximum)
+        if key == "approval_timeout" and value is None:
+            continue  # Wait until answered, bounded only by the native hook budget.
         if type(value) not in (int, float) or not math.isfinite(value) or not 0 < value <= maximum:
             raise FirewallError("Hook deadline is outside the bounded supported range.")
     return config
@@ -51,7 +53,7 @@ def hook_overrides(config_path):
             hooks[event] = [{"hooks": [{"type": "mcp_tool", "server": "coding_agent_firewall", "tool": "review",
                 "input": {"event": {"hook_event_name": event, **{key: "${" + key + "}" for key in
                     ("session_id", "turn_id", "cwd", "tool_name", "tool_use_id", "tool_input")}}},
-                "timeout": 240, "statusMessage": "Firewall: reviewing; answer the native approval form if asked"}]}]
+                "timeout": HOOK_TIMEOUT, "statusMessage": "Firewall: reviewing; answer the native approval form if asked"}]}]
             continue
         parts = [sys.executable, "-m", "coding_agent_firewall_proxy.harnesses.codex.hooks",
                  "callback", "--config", str(Path(config_path).resolve()), "--event", event]
@@ -71,7 +73,7 @@ def hook_overrides(config_path):
     # Use the complete source shape exercised by the native pilot.
     server = {"command": sys.executable, "args": ["-m", "coding_agent_firewall_proxy.harnesses.codex.mcp_approval",
         "--config", str(Path(config_path).resolve())], "required": True, "startup_timeout_sec": 20,
-        "tool_timeout_sec": 240}
+        "tool_timeout_sec": HOOK_TIMEOUT}
     # Only invocation overrides: native settings files/login/sandbox are not
     # edited. Human routing is required: auto_review must not answer our form.
     values = ["features.hooks=true", "hooks=" + toml(hooks),
@@ -93,7 +95,11 @@ async def callback(config, expected_event, data, *, confirm=None):
         try:
             metadata = {key: data[key] for key in ("turn_id", "tool_name", "tool_use_id") if key in data}
             adapter.activity("started", event=expected_event, **metadata)
-            result = await asyncio.wait_for(adapter.process(data), 2 if expected_event in ("Interrupt", "PostModelRequest") else 220)
+            # Lifecycle command hooks keep their short native timeouts; only the
+            # PreToolUse review (an MCP tool hook) can wait for the user.
+            limit = (2 if expected_event in ("Interrupt", "PostModelRequest")
+                     else CALLBACK_LIMIT if expected_event == "PreToolUse" else 220)
+            result = await asyncio.wait_for(adapter.process(data), limit)
             denied = (result.get("decision") == "block" or
                       result.get("hookSpecificOutput", {}).get("permissionDecision") == "deny" or
                       result.get("hookSpecificOutput", {}).get("decision", {}).get("behavior") == "deny")

@@ -137,6 +137,9 @@ def main(argv: Sequence[str] | None = None) -> None:
     if os.getenv("SUPERVISOR_PROVIDER", "ollama") != "ollama":
         print("Hosted reviewer selected: operator policy, session history and exact tool arguments leave this PC. Automatic review requires usable PASS/BLOCK probabilities and operator auto mode.", file=sys.stderr)
 
+    from .harnesses.components.messages import SUBAGENT_NOTICE
+    print(SUBAGENT_NOTICE, file=sys.stderr)
+
     import uvicorn
 
     uvicorn.run(

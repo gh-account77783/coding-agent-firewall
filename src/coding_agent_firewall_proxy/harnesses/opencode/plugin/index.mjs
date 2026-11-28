@@ -56,7 +56,8 @@ export async function setup(ctx, config, send = data => bridge(config, data)) {
     workspace: config.workspace, ...extra });
   registrations.push(await ctx.session.hook("prompt", async event => {
     const session = await ctx.session.get({ sessionID: event.sessionID });
-    if ((session.data ?? session).parentID) throw new Error("Firewall does not support delegated sessions");
+    if ((session.data ?? session).parentID)
+      throw new Error("Subagents are not supported by the firewall yet, so this delegated session was refused. Do the work directly in the main conversation.");
     const result = await emit("prompt", event, { text: event.prompt.text, messageID: event.messageID });
     if (result.effect !== "allow") throw new Error(result.reason);
     submissions.set(event.sessionID, event.messageID);
@@ -81,9 +82,10 @@ export async function setup(ctx, config, send = data => bridge(config, data)) {
     const action = { operation: "review", sessionID: event.sessionID, workspace: config.workspace,
       tool: event.tool, id: event.id, messageID: event.messageID, input: structuredClone(event.input) };
     try {
-      await Promise.race([previous, new Promise((_, reject) => {
+      // With an unlimited approval wait, queued tools wait for the owner too.
+      await (config.approval_timeout == null ? previous : Promise.race([previous, new Promise((_, reject) => {
         queueTimer = setTimeout(() => reject(new Error("Firewall review queue expired")), 215000);
-      })]);
+      })]));
       clearTimeout(queueTimer);
       if (!submission || submission !== submissions.get(event.sessionID))
         throw new Error("No fresh user submission or instruction changed while queued; action withheld");
@@ -114,10 +116,12 @@ export async function setup(ctx, config, send = data => bridge(config, data)) {
         activity("native_form_open", event.id);
         try {
           while (!settled) {
-            if (Date.now() / 1000 >= result.deadline) throw Object.assign(new Error("Native firewall approval expired"), { code: "expired" });
+            if (result.deadline != null && Date.now() / 1000 >= result.deadline)
+              throw Object.assign(new Error("Native firewall approval expired"), { code: "expired" });
             const check = await emit("check", event, { batch, action });
             if (check.effect !== "ask") throw new Error(check.reason);
-            await sleep(150);
+            // Each check starts a short Python process; long waits poll gently.
+            await sleep(result.deadline == null ? 1000 : 150);
           }
           if (failure) throw failure;
           const values = answer?.output?.answers;

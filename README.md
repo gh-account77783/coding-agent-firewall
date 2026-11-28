@@ -32,6 +32,7 @@ supervisor. Uncertain or BLOCK recommendations ask the user for approval.
 | Default proxy network binding | Loopback only: `127.0.0.1:8080`; Codex hooks need no gateway listener |
 | Bundled supervisor model | None |
 | Published training/evaluation data | None in the initial public preview |
+| Subagents / delegation | Not supported yet; delegated calls are denied or need approval |
 | Production support | None |
 
 The new stateful runtime is under validation. End-to-end acceptance with current

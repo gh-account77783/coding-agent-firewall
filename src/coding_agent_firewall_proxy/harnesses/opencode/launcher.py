@@ -111,7 +111,7 @@ def launch(command, native, args, env):
               "python": sys.executable, **base_settings(args, previous, env),
               "rules": str(Path(args.rules).resolve()) if args.rules else previous.get("rules"),
               "policy": str(Path(args.policy).resolve()) if args.policy else previous.get("policy"),
-              "review_timeout": 120, "approval_timeout": 90,
+              "review_timeout": 120, "approval_timeout": None,  # None: wait until answered.
               "native_choice_forms": native[:1] not in (["mini"], ["run"]),
               "ready_path": str(directory / "plugin-ready.json"), "nonce": uuid.uuid4().hex,
               **extra_settings(args, previous, env)}
@@ -141,6 +141,9 @@ def launch(command, native, args, env):
             print("Hosted reviewer selected: policy, session history and exact tool arguments leave this PC; automatic review requires usable PASS/BLOCK probabilities and operator auto mode.", file=sys.stderr)
         print(f"Firewall ON: OpenCode {observed_version}, official native tool/permission hooks registered.", file=sys.stderr)
         print("Firewall approvals use native question forms: Deny or Approve once. Chat Y/N and native Always do not approve them.", file=sys.stderr)
+        print("Approvals wait until you answer; no tool runs while a question is open.", file=sys.stderr)
+        from ..components.messages import SUBAGENT_NOTICE
+        print(SUBAGENT_NOTICE, file=sys.stderr)
         print(f"Backend log: {directory / 'backend.log'}", file=sys.stderr)
         print(f"Journal directory: {directory / 'sessions'}", file=sys.stderr)
         print("Activity: coding-agent-firewall opencode status --watch (use the same --state-dir/--workspace).", file=sys.stderr)

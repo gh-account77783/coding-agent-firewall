@@ -6,6 +6,7 @@ import time
 import uuid
 from pathlib import Path
 
+from ..components.messages import SUBAGENT_DENIAL
 from ...contracts import Action, FirewallError, Review, digest, dumps
 from ...reviewing import ReviewService, approval_feedback, rule_confirmation
 from ...rules import Policy
@@ -76,7 +77,7 @@ class NativeAdapter:
             raise FirewallError("Firewall approval identity or current instruction changed; no action released.")
         if pending["policy"] != self.policy().version:
             raise FirewallError("Operator policy changed while awaiting approval; no action released.")
-        if pending["deadline"] <= time.time():
+        if pending["deadline"] is not None and pending["deadline"] <= time.time():
             raise FirewallError("Firewall approval expired; no action released.")
         return pending
 
@@ -173,7 +174,7 @@ class NativeAdapter:
                      "policy": policy.version, "provider": "opencode-native", "submission": user["seq"]}
             self.store.event(self.session, "proposed", batch)
             if outcome == "DENY" or action.name in {"subagent", "opencode", "schedule", "task"}:
-                reason = "Deterministic DENY" if outcome == "DENY" else "Delegation/background agent execution is outside the initial scope"
+                reason = "Deterministic DENY" if outcome == "DENY" else SUBAGENT_DENIAL
                 self.store.event(self.session, "denied", {"batch": batch["id"], "reason": reason})
                 return {"effect": "deny", "reason": reason}
         review = None
@@ -205,7 +206,10 @@ class NativeAdapter:
             if review is None or review.auto_pass:
                 self.release(batch, "rules" if review is None else "supervisor")
                 return {"effect": "allow"}
-            pending = {**batch, "binding": digest(event), "deadline": time.time() + self.config.get("approval_timeout", 90),
+            # OpenCode withholds the tool if its hook throws, so an unlimited
+            # wait (approval_timeout None) cannot release a tool by timing out.
+            timeout = self.config.get("approval_timeout")
+            pending = {**batch, "binding": digest(event), "deadline": None if timeout is None else time.time() + timeout,
                        "reason": review.confirmation_reason, "recommendation": review.recommendation,
                        **approval_feedback(review)}
             # Save the exact event: later approval must prove byte-equivalent JSON

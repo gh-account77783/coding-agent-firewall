@@ -27,6 +27,8 @@ OpenCode's verified V2 argument shapes are adapted only for effect lookup: nativ
 identity and full arguments stay unchanged for rule matching, display and audit.
 
 Use one supported conversation/launcher at a time within its configured scope.
+Subagents are not supported yet: delegated agent calls are denied (Codex, OpenCode)
+or need approval and may be refused (Claude Code). Launchers and setup say so.
 Proxy batches are atomic; native hook integrations gate individual tools and do
 not undo earlier sibling actions. Native permissions remain enabled. These are
 trusted-harness integrations, not system-wide interception or verified execution.

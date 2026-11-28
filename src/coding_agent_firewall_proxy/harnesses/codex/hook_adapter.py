@@ -11,6 +11,7 @@ from pathlib import Path
 import time
 import uuid
 
+from ..components.messages import SUBAGENT_DENIAL
 from ...contracts import Action, FirewallError, LockBusy, Review, digest, dumps
 from ...reviewing import ReviewService, approval_feedback, rule_confirmation
 from ...rules import Policy
@@ -19,6 +20,19 @@ from ...supervisor import current_instruction
 from ...tool_effects import review_batch
 
 EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PermissionRequest", "PostToolUse", "Interrupt", "PostModelRequest")
+
+# Codex lets a tool run when a PreToolUse hook times out. Every firewall wait
+# therefore ends with an explicit decision BEFORE the native timeout: the
+# review callback stops at CALLBACK_LIMIT, well inside HOOK_TIMEOUT.
+HOOK_TIMEOUT = 86_400
+CALLBACK_LIMIT = HOOK_TIMEOUT - 60
+APPROVAL_LIMIT = HOOK_TIMEOUT - 600
+
+
+def approval_seconds(config):
+    """An unlimited (None) approval wait still ends before the native hook budget."""
+    value = config.get("approval_timeout")
+    return APPROVAL_LIMIT if value is None else value
 
 
 def decision(event, allow, reason):
@@ -113,7 +127,9 @@ class HookAdapter:
     @asynccontextmanager
     async def tool_slot(self):
         from .launcher import run_lock
-        deadline = time.monotonic() + 210
+        # Queued tools wait behind a pending approval; the callback limit still
+        # ends the wait with an explicit denial before the native hook timeout.
+        deadline = time.monotonic() + approval_seconds(self.config)
         queued = False
         with ExitStack() as stack:
             while True:
@@ -232,7 +248,7 @@ class HookAdapter:
                 return decision("PreToolUse", False, "Deterministic firewall DENY; chat cannot override this rule.")
             if action.name in {"spawn_agent", "Agent", "collaboration.spawn_agent"}:
                 self.store.event(self.session, "denied", {"batch": batch["id"], "reason": "delegation unsupported"})
-                return decision("PreToolUse", False, "Delegation is outside the supported native hook scope.")
+                return decision("PreToolUse", False, SUBAGENT_DENIAL)
         # No SQLite writer transaction spans model inference or operator waiting.
         review = None
         if outcome == "CONFIRM":
@@ -266,7 +282,7 @@ class HookAdapter:
             pending = {**batch, "binding": digest({k: data[k] for k in
                        ("session_id", "turn_id", "tool_use_id", "tool_name", "tool_input", "cwd")}),
                        "reason": review.confirmation_reason, "recommendation": review.recommendation,
-                       "deadline": time.time() + self.config.get("approval_timeout", 90), "guarded": True,
+                       "deadline": time.time() + approval_seconds(self.config), "guarded": True,
                        "approval_transport": "mcp_elicitation", "workspace": data["cwd"],
                        **approval_feedback(review)}
             self.store.set_pending(self.session, pending)
