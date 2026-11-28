@@ -1,0 +1,3 @@
+# Mechanical formatting commits; use: git config blame.ignoreRevsFile .git-blame-ignore-revs
+# Apply ruff formatting and check it in CI
+89ff72e729ef2cf5923c522e50db01ea390cb4e6
