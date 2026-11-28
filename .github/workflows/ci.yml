@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    name: Python ${{ matrix.python }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, python: "3.10"}
+          - {os: ubuntu-latest, python: "3.13"}
+          - {os: windows-latest, python: "3.13"}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install
+        run: python -m pip install -e ".[dev]"
+      - name: Lint
+        run: python -m ruff check src tests tools
+      - name: Test
+        run: python -m pytest -q
+
+  node:
+    name: Node contract tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Test
+        run: node --test tests/contracts/*.test.mjs
+
+  package:
+    name: Build and inspect wheel
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Build wheel
+        run: python -m pip wheel . --no-deps -w dist
+      - name: Install and import outside the source tree
+        run: |
+          python -m venv /tmp/wheel-venv
+          /tmp/wheel-venv/bin/python -m pip install dist/*.whl
+          cd /tmp && /tmp/wheel-venv/bin/python -c "import coding_agent_firewall_proxy.cli, coding_agent_firewall_proxy.permission_packs"
+          /tmp/wheel-venv/bin/coding-agent-firewall --help > /dev/null
+      - name: Check packaged files exclude private material
+        run: |
+          python - <<'PY'
+          import glob, zipfile
+          names = zipfile.ZipFile(glob.glob("dist/*.whl")[0]).namelist()
+          banned = (".env", "train-model/", ".codex/", ".claude/", "docs/", ".cache/", "legacy/", ".sqlite3")
+          leaked = [n for n in names if any(b in n for b in banned)]
+          assert not leaked, leaked
+          assert any(n.endswith("templates/starter-policy.md") for n in names)
+          assert any(n.endswith("plugin/index.mjs") for n in names)
+          print(len(names), "files checked")
+          PY

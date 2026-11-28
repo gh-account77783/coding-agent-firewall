@@ -1,0 +1,38 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
+[Semantic Versioning](https://semver.org/) once the first release is tagged.
+
+## [Unreleased]
+
+### Added
+
+- Version 2 permission rules: workspace-scoped path rules (`path.scope`), file-name
+  patterns (`path.names`), plain command prefixes (`command.prefix`) and command
+  patterns (`command.pattern`). Version 1 rule files remain valid.
+- Recommended permission packs in `setup` and `configure`: agent bookkeeping,
+  reading inside the workspace, blocking secret files and six individually selectable
+  destructive-command packs (all recommended), plus optional read-only commands and
+  "always ask me before web access".
+- A version-2 `confirm` rule list ("always ask me"): matching calls skip model review
+  and always require human approval. Precedence is DENY, CONFIRM, ASK, ALLOW.
+- Effect contracts for agent bookkeeping/ask-the-user tools and web fetch/search, so
+  these calls go to model review instead of always requiring a human.
+- Clear on-screen notices that subagents (delegated agent calls) are not supported yet.
+- `ruff` lint configuration and a minimal CI workflow (Python tests, Node contract
+  tests, lint and package build).
+
+### Changed
+
+- Native approvals wait until answered. OpenCode has no approval deadline. Codex
+  uses a 24-hour native hook timeout and denies an unanswered approval shortly
+  before it, because a timed-out Codex hook would let the tool run.
+- Provider request validation and response/stream parsing moved from `middleware`
+  into `provider_protocol`; upstream settings moved into `upstream_http` and mock
+  responses into `mock_upstream`. `middleware` re-exports the previous names.
+
+### Fixed
+
+- `token_count` rejects mismatched tokenizer metadata instead of silently
+  truncating it, falling back to conservative byte accounting.

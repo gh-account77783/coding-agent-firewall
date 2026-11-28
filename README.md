@@ -299,9 +299,12 @@ serialization, and context differed from deployed `Bash`, `PowerShell`, `Read`,
 src/coding_agent_firewall_proxy/
     cli.py                 Installed command and secure loopback defaults
     config.py              Non-overriding project .env loader
-    middleware.py          HTTP routes and existing strict protocol parsers
+    middleware.py          HTTP routes and app lifecycle
+    provider_protocol.py   Strict request validation and provider response/stream parsers
+    upstream_http.py       Upstream provider settings and bounded buffering
+    permission_packs.py    Recommended permission packs offered by setup
     contracts.py           Canonical actions, limits and decision records
-    rules.py               Exact deterministic rules and live policy snapshots
+    rules.py               Deterministic rules (exact, path, command) and live policy snapshots
     state.py               SQLite sessions, journal and continuation snapshots
     runtime.py             Atomic batch enforcement and bound Y/N flow
     protocols.py           Action adapters and replacement JSON/SSE
