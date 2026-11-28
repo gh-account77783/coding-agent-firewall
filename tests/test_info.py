@@ -1,4 +1,5 @@
 """Read-only info before/after setup, including secret-safe failure output."""
+
 import json
 
 import pytest
@@ -35,8 +36,13 @@ def test_before_setup_reports_paths_without_creating_configuration(capsys):
 @pytest.mark.parametrize("storage", ["os", "environment", "operator_file"])
 def test_storage_summary_never_reads_or_prints_api_key(tmp_path, monkeypatch, capsys, storage):
     secret = "private-fixture-api-key"
-    config = {"version": 1, "harnesses": ["codex"], "supervisor_provider": "mistral",
-              "supervisor_model": "mistral-small-latest", "supervisor_approval_mode": "ask"}
+    config = {
+        "version": 1,
+        "harnesses": ["codex"],
+        "supervisor_provider": "mistral",
+        "supervisor_model": "mistral-small-latest",
+        "supervisor_approval_mode": "ask",
+    }
     if storage == "os":
         config["supervisor_credential_ref"] = "a" * 32
     elif storage == "environment":
@@ -73,8 +79,14 @@ def test_environment_overrides_and_selected_files_are_visible(tmp_path, monkeypa
 
 
 def test_invalid_endpoint_credentials_are_redacted(capsys):
-    settings.save_settings({"version": 1, "supervisor_provider": "openai-compatible",
-        "supervisor_model": "fixture", "supervisor_url": "https://secret-user:private-key@example.com/v1?token=private-token"})
+    settings.save_settings(
+        {
+            "version": 1,
+            "supervisor_provider": "openai-compatible",
+            "supervisor_model": "fixture",
+            "supervisor_url": "https://secret-user:private-key@example.com/v1?token=private-token",
+        }
+    )
     assert invoke() == 1
     output = capsys.readouterr().out
     assert "Configuration is invalid" in output

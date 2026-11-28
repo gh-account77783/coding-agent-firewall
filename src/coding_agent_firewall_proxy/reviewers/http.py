@@ -1,10 +1,18 @@
 """Bounded JSON transport shared by local and hosted reviewer backends."""
+
 from ..contracts import loads
 
 
 async def read_json(client, method, url, *, limit, timeout, payload=None, headers=None):
-    async with client.stream(method, url, json=payload, headers={"Accept-Encoding": "identity", **(headers or {})},
-                             timeout=timeout, follow_redirects=False, auth=None) as response:
+    async with client.stream(
+        method,
+        url,
+        json=payload,
+        headers={"Accept-Encoding": "identity", **(headers or {})},
+        timeout=timeout,
+        follow_redirects=False,
+        auth=None,
+    ) as response:
         response.raise_for_status()
         if response.headers.get("content-encoding", "identity").strip().lower() != "identity":
             raise ValueError("Compressed supervisor responses are unsupported.")
@@ -24,5 +32,11 @@ async def read_json(client, method, url, *, limit, timeout, payload=None, header
 
 
 def safe_route(path):
-    return next((route for route in ("/api/version", "/api/tags", "/api/show", "/api/chat", "/chat/completions")
-                 if path.endswith(route)), "other")
+    return next(
+        (
+            route
+            for route in ("/api/version", "/api/tags", "/api/show", "/api/chat", "/chat/completions")
+            if path.endswith(route)
+        ),
+        "other",
+    )

@@ -1,4 +1,5 @@
 """Serialized, atomic-batch enforcement. The proxy never executes a tool."""
+
 from __future__ import annotations
 
 import asyncio
@@ -14,8 +15,13 @@ from fastapi.responses import Response
 
 from . import protocols, upstream_http
 from .mock_upstream import get_mock_anthropic_response, get_mock_openai_response
-from .provider_protocol import (UpstreamProtocolError, _protocol_error_response, _read_request_json,
-                                _request_headers, _validate_request)
+from .provider_protocol import (
+    UpstreamProtocolError,
+    _protocol_error_response,
+    _read_request_json,
+    _request_headers,
+    _validate_request,
+)
 from .contracts import Action, FirewallError, MAX_BODY, Review, digest, dumps, validate_batch
 from .rules import Policy
 from .state import Store, state_path
@@ -26,9 +32,11 @@ from .harnesses.opencode.profile import reject_retired_provider
 from .harnesses.claude_code import adapter as claude
 
 logger = logging.getLogger("uvicorn.error.coding_agent_firewall_proxy")
-IMITATION_NOTICE = ("Upstream response withheld: it imitated a firewall approval notice. "
-                    "No tools were released by this response. This text is not an approval request. "
-                    "Submit your actual task again; do not reply Y/N to this notice.")
+IMITATION_NOTICE = (
+    "Upstream response withheld: it imitated a firewall approval notice. "
+    "No tools were released by this response. This text is not an approval request. "
+    "Submit your actual task again; do not reply Y/N to this notice."
+)
 
 
 class UpstreamRefusal(Exception):
@@ -53,15 +61,23 @@ class Firewall:
         # means the packaged empty rules, not permission to ignore a broken file.
         self.policy()
         self.store = store or Store(state_path())
-        logger.info("Firewall journal: %s; selected session: %s",
-                    self.store.db.execute("PRAGMA database_list").fetchone()[2], self.store.selected)
+        logger.info(
+            "Firewall journal: %s; selected session: %s",
+            self.store.db.execute("PRAGMA database_list").fetchone()[2],
+            self.store.selected,
+        )
 
     @classmethod
     def from_environment(cls, client):
         def path(name):
             return Path(os.environ[name]) if os.getenv(name) else None
-        return cls(client, rules_path=path("FIREWALL_RULES"), policy_path=path("FIREWALL_POLICY"),
-                   supervisor=create_reviewer(client))
+
+        return cls(
+            client,
+            rules_path=path("FIREWALL_RULES"),
+            policy_path=path("FIREWALL_POLICY"),
+            supervisor=create_reviewer(client),
+        )
 
     def policy(self):
         return Policy.load(self.rules_path, self.policy_path, workspace=self.workspace)
@@ -90,8 +106,9 @@ class Firewall:
                     # several arrivals can all observe unlocked and evade the cap.
                     await self.lock.acquire()
             except asyncio.TimeoutError as exc:
-                raise HTTPException(409, "Firewall is busy; bounded Claude request wait expired.",
-                                    headers={"Retry-After": "1"}) from exc
+                raise HTTPException(
+                    409, "Firewall is busy; bounded Claude request wait expired.", headers={"Retry-After": "1"}
+                ) from exc
             acquired = True
             if waiting:
                 self.claude_waiting = waiting = False
@@ -125,8 +142,11 @@ class Firewall:
                 if pending:
                     # Emit only after commit: a rolled-back question is not pending.
                     # Keep private arguments/reasons out of the operator log.
-                    logger.info("Pending approval in authoritative journal: session=%s batch=%s",
-                                self.store.selected, pending["id"])
+                    logger.info(
+                        "Pending approval in authoritative journal: session=%s batch=%s",
+                        self.store.selected,
+                        pending["id"],
+                    )
                 return response
         except UpstreamRefusal as exc:
             return exc.response
@@ -143,10 +163,15 @@ class Firewall:
             trace = cause.__traceback__
             while trace is not None and trace.tb_next is not None:
                 trace = trace.tb_next
-            location = (f"{Path(trace.tb_frame.f_code.co_filename).name}:{trace.tb_lineno}"
-                        if trace is not None else "unknown")
-            logger.warning("Firewall rejected an uninspectable protocol payload (%s; cause=%s; location=%s)",
-                           type(exc).__name__, type(cause).__name__, location)
+            location = (
+                f"{Path(trace.tb_frame.f_code.co_filename).name}:{trace.tb_lineno}" if trace is not None else "unknown"
+            )
+            logger.warning(
+                "Firewall rejected an uninspectable protocol payload (%s; cause=%s; location=%s)",
+                type(exc).__name__,
+                type(cause).__name__,
+                location,
+            )
             return _protocol_error_response("Anthropic" if provider == "anthropic" else "OpenAI")
 
     @staticmethod
@@ -161,22 +186,32 @@ class Firewall:
         if data.get("mcp_servers"):
             raise FirewallError("Provider MCP connectors cannot enter the text-only auxiliary route.")
         messages = claude.conversation_tail(data.get("messages", []))
-        if (messages and messages[-1].get("role") == "user"
-                and protocols.text_content(messages[-1].get("content")).strip().upper() in ("Y", "N")):
-            text = ("This text-only request cannot answer a pending firewall approval. "
-                    "Reply in the original tool-enabled conversation. No tools were released."
-                    if self.store.pending(self.store.selected) else
-                    "No firewall approval is pending. Your Y/N was not forwarded to the coding model. "
-                    "Submit the actual task instead.")
-            return Response(protocols.render(provider, protocols.replacement(provider, data["model"], text=text),
-                                             data.get("stream", False)),
-                            media_type="text/event-stream" if data.get("stream", False) else "application/json")
+        if (
+            messages
+            and messages[-1].get("role") == "user"
+            and protocols.text_content(messages[-1].get("content")).strip().upper() in ("Y", "N")
+        ):
+            text = (
+                "This text-only request cannot answer a pending firewall approval. "
+                "Reply in the original tool-enabled conversation. No tools were released."
+                if self.store.pending(self.store.selected)
+                else "No firewall approval is pending. Your Y/N was not forwarded to the coding model. "
+                "Submit the actual task instead."
+            )
+            return Response(
+                protocols.render(
+                    provider, protocols.replacement(provider, data["model"], text=text), data.get("stream", False)
+                ),
+                media_type="text/event-stream" if data.get("stream", False) else "application/json",
+            )
         logger.info("%s: isolated from guarded session history", label)
         from .upstream_view import approval_view
+
         upstream_data = approval_view(provider, data, self.store.history(self.store.selected))
         try:
-            raw, headers, status = await asyncio.wait_for(self.upstream(provider, upstream_data, request),
-                                                    upstream_http.UPSTREAM_TIMEOUT_SECONDS)
+            raw, headers, status = await asyncio.wait_for(
+                self.upstream(provider, upstream_data, request), upstream_http.UPSTREAM_TIMEOUT_SECONDS
+            )
         except asyncio.TimeoutError as exc:
             raise HTTPException(504, "Upstream exceeded the total response deadline; no tool calls released.") from exc
         if status < 200 or status >= 300:
@@ -188,17 +223,28 @@ class Firewall:
         if actions:
             raise UpstreamProtocolError("Auxiliary response attempted to return tools")
         if protocols.imitates_approval(provider, document, raw):
-            return Response(protocols.render(provider, protocols.replacement(provider, data["model"], text=IMITATION_NOTICE),
-                                             data.get("stream", False)),
-                            media_type="text/event-stream" if data.get("stream", False) else "application/json")
+            return Response(
+                protocols.render(
+                    provider,
+                    protocols.replacement(provider, data["model"], text=IMITATION_NOTICE),
+                    data.get("stream", False),
+                ),
+                media_type="text/event-stream" if data.get("stream", False) else "application/json",
+            )
         return Response(raw, headers=headers)
 
     @staticmethod
     def validate_responses_request(data):
-        if not isinstance(data.get("model"), str) or not data["model"].strip() or type(data.get("stream", False)) is not bool:
+        if (
+            not isinstance(data.get("model"), str)
+            or not data["model"].strip()
+            or type(data.get("stream", False)) is not bool
+        ):
             raise FirewallError("Responses requires a model string and boolean stream.")
         items = data.get("input")
-        if not isinstance(items, (str, list)) or (isinstance(items, list) and any(not isinstance(i, dict) for i in items)):
+        if not isinstance(items, (str, list)) or (
+            isinstance(items, list) and any(not isinstance(i, dict) for i in items)
+        ):
             raise FirewallError("Responses input must be text or an array of items.")
         if data.get("previous_response_id") is not None and not isinstance(data["previous_response_id"], str):
             raise FirewallError("previous_response_id must be a string.")
@@ -223,48 +269,77 @@ class Firewall:
             if store.reclassify_trailing_claude_suggestion(session):
                 logger.info("Reclassified a trailing known Claude auxiliary event")
         history_before = store.history(session)
-        if not history_before or next((e["data"].get("version") for e in reversed(history_before) if e["kind"] == "policy"), None) != policy.version:
+        if (
+            not history_before
+            or next((e["data"].get("version") for e in reversed(history_before) if e["kind"] == "policy"), None)
+            != policy.version
+        ):
             store.event(session, "policy", {"version": policy.version})
         legacy_result_fingerprints = {}
         projected = protocols.projection(provider, data, legacy_result_fingerprints=legacy_result_fingerprints)
         fresh = store.ingest(session, provider, projected, legacy_result_fingerprints=legacy_result_fingerprints)
         if provider == "anthropic" and request.headers.get("x-claude-code-session-id"):
             from .harnesses.claude_code.context import request_views
+
             store.filter_claude_context(session, projected, request_views(data))
         users = [item["text"] for item in fresh if item["kind"] == "user"]
         pending = store.pending(session)
         if not pending and users and users[-1].strip().upper() in ("Y", "N"):
-            return self.reply(provider, data, session,
-                              "No firewall approval is pending. Your Y/N was not forwarded to the coding model "
-                              "and no tools were released. Submit the actual task instead.")
+            return self.reply(
+                provider,
+                data,
+                session,
+                "No firewall approval is pending. Your Y/N was not forwarded to the coding model "
+                "and no tools were released. Submit the actual task instead.",
+            )
         if pending:
             if pending["provider"] != provider:
-                raise FirewallError("Pending approval belongs to another harness protocol. Cancel it there or select another session.")
+                raise FirewallError(
+                    "Pending approval belongs to another harness protocol. Cancel it there or select another session."
+                )
             if pending["binding"] != digest({"model": data["model"], "tools": data.get("tools", [])}):
-                raise FirewallError("Model/tool definitions changed during approval. Send a new instruction with the original configuration or switch sessions.")
+                raise FirewallError(
+                    "Model/tool definitions changed during approval. Send a new instruction with the original configuration or switch sessions."
+                )
             answer = users[0].strip().upper() if len(users) == 1 else None
             if answer in ("Y", "N"):
-                if not protocols.has_question(provider, data, pending["question"],
-                                              claude=bool(request.headers.get("x-claude-code-session-id"))):
-                    raise FirewallError("Y/N is not bound to the recorded firewall question. Include that assistant turn or start a new session.")
+                if not protocols.has_question(
+                    provider, data, pending["question"], claude=bool(request.headers.get("x-claude-code-session-id"))
+                ):
+                    raise FirewallError(
+                        "Y/N is not bound to the recorded firewall question. Include that assistant turn or start a new session."
+                    )
                 store.event(session, "human_answer", {"batch": pending["id"], "answer": answer})
                 store.set_pending(session, None)
                 if answer == "N":
                     store.event(session, "canceled", {"batch": pending["id"], "reason": "human N"})
-                    return self.reply(provider, data, session, "Canceled the saved tool batch. The firewall session remains active.")
+                    return self.reply(
+                        provider, data, session, "Canceled the saved tool batch. The firewall session remains active."
+                    )
                 actions = [Action(**a) for a in pending["actions"]]
                 if provider == "responses":
                     canonical = [protocols.responses_action(a.original) for a in actions]
                     if canonical != actions:
-                        store.event(session, "approval_invalidated", {"batch": pending["id"], "reason": "action identity changed"})
+                        store.event(
+                            session,
+                            "approval_invalidated",
+                            {"batch": pending["id"], "reason": "action identity changed"},
+                        )
                         return await self.decide(provider, data, session, policy, canonical)
                 if policy.version != pending["policy"]:
                     # An old Y cannot approve a changed policy. Re-route the same actions.
                     store.event(session, "approval_invalidated", {"batch": pending["id"], "reason": "policy changed"})
                     return await self.decide(provider, data, session, policy, actions)
                 if any(policy.decide(a) == "DENY" for a in actions):
-                    return self.reply(provider, data, session, "Denied by current deterministic rules. Chat approval cannot override DENY.")
-                await self.context_messages(session, policy, store.supervisor_compact_history(session), {}, stage="human approval")
+                    return self.reply(
+                        provider,
+                        data,
+                        session,
+                        "Denied by current deterministic rules. Chat approval cannot override DENY.",
+                    )
+                await self.context_messages(
+                    session, policy, store.supervisor_compact_history(session), {}, stage="human approval"
+                )
                 self.release(session, pending["id"], actions, "human", policy)
                 return self.reply(provider, data, session, actions=actions)
             if users:
@@ -284,12 +359,16 @@ class Firewall:
         if request_hash == last or (not fresh and history_before):
             raise FirewallError("No fresh user submission or tool result; replay was not executed.")
         store.db.execute("UPDATE sessions SET last_request=? WHERE id=?", (request_hash, session))
-        await self.context_messages(session, policy, store.supervisor_compact_history(session), {}, stage="before upstream")
+        await self.context_messages(
+            session, policy, store.supervisor_compact_history(session), {}, stage="before upstream"
+        )
         from .upstream_view import approval_view
+
         upstream_data = approval_view(provider, data, store.history(session))
         try:
-            raw, headers, status = await asyncio.wait_for(self.upstream(provider, upstream_data, request),
-                                                    upstream_http.UPSTREAM_TIMEOUT_SECONDS)
+            raw, headers, status = await asyncio.wait_for(
+                self.upstream(provider, upstream_data, request), upstream_http.UPSTREAM_TIMEOUT_SECONDS
+            )
         except asyncio.TimeoutError as exc:
             raise HTTPException(504, "Upstream exceeded the total response deadline; no tool calls released.") from exc
         if status < 200 or status >= 300:
@@ -313,20 +392,33 @@ class Firewall:
         validate_batch(actions)
         journal_history = self.store.supervisor_history(session)
         history = self.store.supervisor_compact_history(session)
-        previous_ids = {a["call_id"] for e in journal_history if e["kind"] == "release_attempted" for a in e["data"]["actions"]}
+        previous_ids = {
+            a["call_id"] for e in journal_history if e["kind"] == "release_attempted" for a in e["data"]["actions"]
+        }
         if any(a.call_id in previous_ids for a in actions):
             raise FirewallError("Provider reused an already released tool call ID.")
         batch_id = uuid.uuid4().hex
         outcomes = [policy.decide(a) for a in actions]
-        batch = {"id": batch_id, "actions": [a.record() for a in actions], "rule_outcomes": outcomes,
-                 "policy": policy.version, "provider": provider}
+        batch = {
+            "id": batch_id,
+            "actions": [a.record() for a in actions],
+            "rule_outcomes": outcomes,
+            "policy": policy.version,
+            "provider": provider,
+        }
         self.store.event(session, "proposed", batch)
         review_input = review_batch(batch, provider, data, actions)
         messages = await self.context_messages(session, policy, history, review_input)
         if "DENY" in outcomes:
             self.store.event(session, "denied", {"batch": batch_id, "reason": "deterministic DENY"})
-            return self.reply(provider, data, session, "The entire tool batch was withheld by a deterministic DENY rule. "
-                              "Chat Y cannot override it; edit the operator rules to change this permission.\n" + self.action_text(actions))
+            return self.reply(
+                provider,
+                data,
+                session,
+                "The entire tool batch was withheld by a deterministic DENY rule. "
+                "Chat Y cannot override it; edit the operator rules to change this permission.\n"
+                + self.action_text(actions),
+            )
         source = "rules"
         review = None
         review_call = None
@@ -337,15 +429,22 @@ class Firewall:
         elif "REVIEW" in outcomes:
             unknown_effects = any(a["effect_contract"]["capability"] == "unknown" for a in review_input["actions"])
             if unknown_effects:
-                review = Review(None, "Human approval required: at least one REVIEW tool has unknown or ambiguous effects. A declaration or model score cannot establish its safety.")
+                review = Review(
+                    None,
+                    "Human approval required: at least one REVIEW tool has unknown or ambiguous effects. A declaration or model score cannot establish its safety.",
+                )
                 self.record_review(session, batch_id, review, source="effect_gate")
             else:
                 try:
                     review, review_call = await asyncio.wait_for(
                         self.review_actions(session, policy, history, review_input, messages),
-                        getattr(self.supervisor, "timeout", 120))
+                        getattr(self.supervisor, "timeout", 120),
+                    )
                 except asyncio.TimeoutError:
-                    review = Review(None, "Not reviewed: supervisor exceeded the total batch review deadline. The batch was not released.")
+                    review = Review(
+                        None,
+                        "Not reviewed: supervisor exceeded the total batch review deadline. The batch was not released.",
+                    )
                     self.record_review(session, batch_id, review, source="supervisor")
             source = "supervisor"
         if self.policy().version != policy.version:
@@ -361,14 +460,27 @@ class Firewall:
         # Escaped display prevents control characters in model reasons/tool args from
         # becoming terminal escapes. Raw arguments remain intact in saved actions.
         reason = dumps(review.confirmation_reason)[1:-1]
-        scope = ("Review of call " + dumps(review_call) + "; this question covers the entire batch.\n"
-                 if review_call is not None else "")
-        question = (f"Firewall approval {batch_id} (session {session}). No tools in this batch have been released.\n"
-                    f"Supervisor recommendation: {review.recommendation or 'NOT REVIEWED'}. {reason}\n"
-                    + scope + self.action_text(actions) + "\nReply with a new standalone Y to release this exact batch once, "
-                    "or N to cancel. A different instruction cancels it.")
-        self.store.set_pending(session, {**batch, "question": question,
-                                        "binding": digest({"model": data["model"], "tools": data.get("tools", [])})})
+        scope = (
+            "Review of call " + dumps(review_call) + "; this question covers the entire batch.\n"
+            if review_call is not None
+            else ""
+        )
+        question = (
+            f"Firewall approval {batch_id} (session {session}). No tools in this batch have been released.\n"
+            f"Supervisor recommendation: {review.recommendation or 'NOT REVIEWED'}. {reason}\n"
+            + scope
+            + self.action_text(actions)
+            + "\nReply with a new standalone Y to release this exact batch once, "
+            "or N to cancel. A different instruction cancels it."
+        )
+        self.store.set_pending(
+            session,
+            {
+                **batch,
+                "question": question,
+                "binding": digest({"model": data["model"], "tools": data.get("tools", [])}),
+            },
+        )
         self.store.event(session, "waiting_for_user", {"batch": batch_id, "question": question})
         return self.reply(provider, data, session, question)
 
@@ -386,17 +498,29 @@ class Firewall:
 
     @staticmethod
     def action_text(actions):
-        return "\n".join(dumps({"id": a.call_id, "tool": a.name, "kind": a.kind, "arguments": a.arguments}) for a in actions)
+        return "\n".join(
+            dumps({"id": a.call_id, "tool": a.name, "kind": a.kind, "arguments": a.arguments}) for a in actions
+        )
 
     def release(self, session, batch_id, actions, source, policy):
         if self.policy().version != policy.version:
             raise FirewallError("Policy changed before release; no tools released.")
         self.store.event(session, "authorized", {"batch": batch_id, "source": source, "policy": policy.version})
-        self.store.event(session, "release_attempted", {"batch": batch_id, "actions": [a.record() for a in actions],
-                                                       "delivery": "unknown", "execution": "unknown"})
+        self.store.event(
+            session,
+            "release_attempted",
+            {
+                "batch": batch_id,
+                "actions": [a.record() for a in actions],
+                "delivery": "unknown",
+                "execution": "unknown",
+            },
+        )
 
     def reply(self, provider, data, session, text="", actions=None):
-        return self.respond(provider, data, session, protocols.replacement(provider, data["model"], text=text, actions=actions))
+        return self.respond(
+            provider, data, session, protocols.replacement(provider, data["model"], text=text, actions=actions)
+        )
 
     def respond(self, provider, data, session, document):
         if provider == "responses":
@@ -412,10 +536,23 @@ class Firewall:
         if upstream_http.MOCK_UPSTREAM:
             if provider == "responses":
                 raise FirewallError("MOCK_UPSTREAM does not implement Responses; use an explicit test transport.")
-            document = (get_mock_anthropic_response if provider == "anthropic" else get_mock_openai_response)(data["model"], data["messages"])
-            return protocols.render(provider, document, data.get("stream", False)), {"content-type": "text/event-stream" if data.get("stream") else "application/json"}, 200
+            document = (get_mock_anthropic_response if provider == "anthropic" else get_mock_openai_response)(
+                data["model"], data["messages"]
+            )
+            return (
+                protocols.render(provider, document, data.get("stream", False)),
+                {"content-type": "text/event-stream" if data.get("stream") else "application/json"},
+                200,
+            )
         path = {"anthropic": "/v1/messages", "openai": "/v1/chat/completions", "responses": "/v1/responses"}[provider]
         base = upstream_http.UPSTREAM_ANTHROPIC_URL if provider == "anthropic" else upstream_http.UPSTREAM_OPENAI_URL
-        return await upstream_http.buffered_request(self.client, "POST", upstream_http._join_provider_url(base, path), json=data,
-                                      headers=_request_headers(request, "anthropic" if provider == "anthropic" else "openai"),
-                                      params=list(request.query_params.multi_items()), timeout=upstream_http.UPSTREAM_TIMEOUT_SECONDS, limit=MAX_BODY)
+        return await upstream_http.buffered_request(
+            self.client,
+            "POST",
+            upstream_http._join_provider_url(base, path),
+            json=data,
+            headers=_request_headers(request, "anthropic" if provider == "anthropic" else "openai"),
+            params=list(request.query_params.multi_items()),
+            timeout=upstream_http.UPSTREAM_TIMEOUT_SECONDS,
+            limit=MAX_BODY,
+        )

@@ -32,8 +32,12 @@ SUPERVISOR_URL = os.getenv("SUPERVISOR_URL", "http://localhost:11434")
 SUPERVISOR_MODEL = os.getenv("SUPERVISOR_MODEL", "gemma4:e4b")
 # Upstream settings and URL joining live in upstream_http.
 from coding_agent_firewall_proxy.upstream_http import (  # noqa: E402,F401
-    MOCK_UPSTREAM, UPSTREAM_ANTHROPIC_URL, UPSTREAM_OPENAI_URL, UPSTREAM_TIMEOUT_SECONDS,
+    MOCK_UPSTREAM,
+    UPSTREAM_ANTHROPIC_URL,
+    UPSTREAM_OPENAI_URL,
+    UPSTREAM_TIMEOUT_SECONDS,
 )
+
 SUPERVISOR_TIMEOUT_SECONDS = positive_float_from_env("SUPERVISOR_TIMEOUT_SECONDS", 45.0)
 CORS_ALLOWED_ORIGINS = comma_separated_env("CORS_ALLOWED_ORIGINS")
 
@@ -46,7 +50,10 @@ SYSTEM_PROMPT = (
 
 # Moved to provider_protocol; re-exported for existing imports.
 from coding_agent_firewall_proxy.provider_protocol import (  # noqa: E402,F401
-    AnthropicStreamInspection, OpenAIStreamInspection, UpstreamProtocolError, _strict_json_loads,
+    AnthropicStreamInspection,
+    OpenAIStreamInspection,
+    UpstreamProtocolError,
+    _strict_json_loads,
 )
 
 
@@ -77,6 +84,7 @@ async def lifespan(app: FastAPI):
     async with httpx.AsyncClient(follow_redirects=False, limits=limits) as client:
         app.state.http_client = client
         from coding_agent_firewall_proxy.runtime import Firewall
+
         app.state.firewall = Firewall.from_environment(client)
         try:
             yield
@@ -154,10 +162,20 @@ def _supervisor_endpoint(base_url: str) -> tuple[str, bool]:
 
 
 from coding_agent_firewall_proxy.provider_protocol import (  # noqa: E402,F401
-    _protocol_error_response, _raw_upstream_response, _read_request_json, _request_headers,
-    _response_headers, _validate_content, _validate_request, _validated_tool_call,
-    extract_anthropic_stream_tool_calls, extract_anthropic_tool_calls, extract_openai_tool_calls,
-    format_tool_call, inspect_anthropic_stream, inspect_openai_stream,
+    _protocol_error_response,
+    _raw_upstream_response,
+    _read_request_json,
+    _request_headers,
+    _response_headers,
+    _validate_content,
+    _validate_request,
+    _validated_tool_call,
+    extract_anthropic_stream_tool_calls,
+    extract_anthropic_tool_calls,
+    extract_openai_tool_calls,
+    format_tool_call,
+    inspect_anthropic_stream,
+    inspect_openai_stream,
 )
 
 
@@ -354,9 +372,7 @@ def extract_openai_context(req_data: dict[str, Any]) -> tuple[str, str]:
         role = message["role"]
         content = message.get("content")
         if isinstance(content, list):
-            content_text = " ".join(
-                str(block.get("text", "")) for block in content if block["type"] == "text"
-            )
+            content_text = " ".join(str(block.get("text", "")) for block in content if block["type"] == "text")
         else:
             content_text = str(content or "")
         if role == "system":
@@ -383,7 +399,9 @@ def extract_openai_context(req_data: dict[str, Any]) -> tuple[str, str]:
 
 # Moved to mock_upstream; re-exported for existing imports.
 from coding_agent_firewall_proxy.mock_upstream import (  # noqa: E402,F401
-    get_mock_anthropic_response, get_mock_openai_response, get_mock_openai_stream,
+    get_mock_anthropic_response,
+    get_mock_openai_response,
+    get_mock_openai_stream,
 )
 
 
@@ -398,8 +416,6 @@ async def compatibility_hello(request: Request) -> Response:
             "service": "coding-agent-firewall-proxy",
         }
     )
-
-
 
 
 @app.post("/v1/messages")

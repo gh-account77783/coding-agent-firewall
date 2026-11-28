@@ -1,4 +1,5 @@
 """Canonical client tool calls and valid replacement messages for three APIs."""
+
 from __future__ import annotations
 
 import copy
@@ -11,11 +12,17 @@ from .contracts import Action, FirewallError, digest, dumps, loads, validate_bat
 
 # Compatibility exports; native recognition has one owner under harnesses.
 from .harnesses.components.messages import ANTHROPIC_CACHE_MARKERS, text_content
+
+# Compatibility exports ("x as x"): tests and older imports use protocols.* names.
 from .harnesses.claude_code.adapter import (
-    # Compatibility exports: tests and older imports use protocols.* names.
-    CLAUDE_SUGGESTION_PREFIX, CLAUDE_SUGGESTION_FORMAT, CLAUDE_SUGGESTION_SUFFIX,  # noqa: F401
-    CLAUDE_RECAP_PROMPT, claude_auxiliary_text, claude_suggestion_text,  # noqa: F401
-    claude_system_context, conversation_tail,  # noqa: F401
+    CLAUDE_RECAP_PROMPT as CLAUDE_RECAP_PROMPT,
+    CLAUDE_SUGGESTION_FORMAT as CLAUDE_SUGGESTION_FORMAT,
+    CLAUDE_SUGGESTION_PREFIX as CLAUDE_SUGGESTION_PREFIX,
+    CLAUDE_SUGGESTION_SUFFIX as CLAUDE_SUGGESTION_SUFFIX,
+    claude_auxiliary_text as claude_auxiliary_text,
+    claude_suggestion_text as claude_suggestion_text,
+    claude_system_context as claude_system_context,
+    conversation_tail,
 )
 
 
@@ -46,11 +53,14 @@ def imitates_approval(provider: str, document: dict | None, raw: bytes) -> bool:
     elif provider == "anthropic":
         texts = [text_content(document.get("content"))]
     elif provider == "openai":
-        texts = [text_content(c.get("message", {}).get("content")) + (c.get("message", {}).get("refusal") or "")
-                 for c in document.get("choices", [])]
+        texts = [
+            text_content(c.get("message", {}).get("content")) + (c.get("message", {}).get("refusal") or "")
+            for c in document.get("choices", [])
+        ]
     else:
-        texts = [text_content(item.get("content")) for item in document.get("output", [])
-                 if item.get("type") == "message"]
+        texts = [
+            text_content(item.get("content")) for item in document.get("output", []) if item.get("type") == "message"
+        ]
     return any(re.search(r"firewall\s+approval\s+[a-f0-9]{32}\b", text, re.IGNORECASE) for text in texts)
 
 
@@ -93,14 +103,14 @@ def projection(provider: str, request: dict, *, legacy_result_fingerprints: dict
             if output.get("status") in ("completed", "failed", "incomplete"):
                 metadata["status"] = output["status"]
             stable = stable_result(provider, output)
-            record = {"kind": "result", "call_id": call_id, "metadata": metadata,
-                      "content_hash": digest(stable)}
+            record = {"kind": "result", "call_id": call_id, "metadata": metadata, "content_hash": digest(stable)}
             if provider == "anthropic" and legacy_result_fingerprints is not None:
                 # Server-generated proof candidates, never accepted from the wire.
                 # Every semantic field and the old record envelope stays identical.
                 variants = [stable] + [{**stable, "cache_control": marker} for marker in ANTHROPIC_CACHE_MARKERS]
                 legacy_result_fingerprints[len(result)] = {
-                    digest({**record, "content_hash": digest(variant)}) for variant in variants}
+                    digest({**record, "content_hash": digest(variant)}) for variant in variants
+                }
             result.append(record)
     return result
 
@@ -116,11 +126,13 @@ def has_question(provider: str, request: dict, question: str, *, claude: bool = 
         items = conversation_tail(items)
     # The fresh answer must be the final item, directly following our question.
     # Merely finding the question elsewhere lets reordered/stale transcripts approve.
-    return (len(items) >= 2 and items[-1].get("role") == "user"
-            and text_content(items[-1].get("content")).strip().upper() in ("Y", "N")
-            and items[-2].get("role") == "assistant"
-            and text_content(items[-2].get("content")) == question)
-
+    return (
+        len(items) >= 2
+        and items[-1].get("role") == "user"
+        and text_content(items[-1].get("content")).strip().upper() in ("Y", "N")
+        and items[-2].get("role") == "assistant"
+        and text_content(items[-2].get("content")) == question
+    )
 
 
 def responses_action(item: dict) -> Action:
@@ -149,6 +161,7 @@ def validate_tools(provider: str, request: dict):
     tools = request.get("tools", [])
     if not isinstance(tools, list):
         raise FirewallError("tools must be an array.")
+
     def check(tool):
         if not isinstance(tool, dict):
             raise FirewallError("Invalid tool definition.")
@@ -158,8 +171,17 @@ def validate_tools(provider: str, request: dict):
                 raise FirewallError("Invalid namespace tools.")
             for nested in tool["tools"]:
                 check(nested)
-        elif kind not in ({"custom"} if provider == "anthropic" else {"function", "custom"} if provider == "responses" else {"function"}):
-            raise FirewallError("Provider-executed/built-in tools are outside this proxy boundary; use client tools only.")
+        elif kind not in (
+            {"custom"}
+            if provider == "anthropic"
+            else {"function", "custom"}
+            if provider == "responses"
+            else {"function"}
+        ):
+            raise FirewallError(
+                "Provider-executed/built-in tools are outside this proxy boundary; use client tools only."
+            )
+
     for tool in tools:
         check(tool)
 
@@ -241,6 +263,7 @@ def responses_stream_document(chunks: list[dict]) -> dict:
 
 def extract(provider: str, raw: bytes, stream: bool) -> tuple[list[Action], dict | None]:
     from . import provider_protocol as old
+
     actions = []
     document = None
     if provider == "responses":
@@ -248,8 +271,11 @@ def extract(provider: str, raw: bytes, stream: bool) -> tuple[list[Action], dict
             document = responses_stream_document(events(raw))
         else:
             document = loads(raw)
-        if (not isinstance(document, dict) or document.get("status") != "completed"
-                or not isinstance(document.get("output"), list)):
+        if (
+            not isinstance(document, dict)
+            or document.get("status") != "completed"
+            or not isinstance(document.get("output"), list)
+        ):
             raise FirewallError("Invalid/incomplete Responses output.")
         for item in document["output"]:
             if not isinstance(item, dict):
@@ -300,8 +326,12 @@ def extract(provider: str, raw: bytes, stream: bool) -> tuple[list[Action], dict
                             saved["function"]["name"] = fn["name"]
                         saved["function"]["arguments"] += fn.get("arguments", "")
             for call in calls.values():
-                actions.append(Action(call["id"], call["function"]["name"], "function", loads(call["function"]["arguments"]), call))
-        if sorted(dumps([a.name, a.arguments]) for a in actions) != sorted(dumps([name, args]) for name, args in inspected.tool_calls):
+                actions.append(
+                    Action(call["id"], call["function"]["name"], "function", loads(call["function"]["arguments"]), call)
+                )
+        if sorted(dumps([a.name, a.arguments]) for a in actions) != sorted(
+            dumps([name, args]) for name, args in inspected.tool_calls
+        ):
             raise FirewallError("Stream parsers disagree on the protected actions.")
     else:
         document = loads(raw)
@@ -319,7 +349,9 @@ def extract(provider: str, raw: bytes, stream: bool) -> tuple[list[Action], dict
                 raise FirewallError("Multiple completion choices are unsupported.")
             validate_message(document["choices"][0]["message"], provider)
             for call in document["choices"][0]["message"].get("tool_calls", []):
-                actions.append(Action(call["id"], call["function"]["name"], "function", loads(call["function"]["arguments"]), call))
+                actions.append(
+                    Action(call["id"], call["function"]["name"], "function", loads(call["function"]["arguments"]), call)
+                )
     validate_batch(actions)
     return actions, document
 
@@ -328,21 +360,49 @@ def replacement(provider: str, model: str, *, text: str = "", actions: list[Acti
     calls = [a.original for a in actions or []]
     identity = uuid.uuid4().hex
     if provider == "anthropic":
-        return {"id": "msg_fw_" + identity, "type": "message", "role": "assistant", "model": model,
-                "content": calls or [{"type": "text", "text": text}], "stop_reason": "tool_use" if calls else "end_turn",
-                "stop_sequence": None, "usage": {"input_tokens": 0, "output_tokens": 0}}
+        return {
+            "id": "msg_fw_" + identity,
+            "type": "message",
+            "role": "assistant",
+            "model": model,
+            "content": calls or [{"type": "text", "text": text}],
+            "stop_reason": "tool_use" if calls else "end_turn",
+            "stop_sequence": None,
+            "usage": {"input_tokens": 0, "output_tokens": 0},
+        }
     if provider == "openai":
         message = {"role": "assistant", "content": None if calls else text}
         if calls:
             message["tool_calls"] = calls
-        return {"id": "chatcmpl-fw-" + identity, "object": "chat.completion", "created": int(time.time()), "model": model,
-                "choices": [{"index": 0, "message": message, "finish_reason": "tool_calls" if calls else "stop"}],
-                "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}}
-    return {"id": "resp_fw_" + identity, "object": "response", "created_at": int(time.time()), "status": "completed",
-            "model": model, "error": None, "incomplete_details": None, "output": calls or [
-                {"type": "message", "id": "msg_fw_" + identity, "role": "assistant", "status": "completed",
-                 "content": [{"type": "output_text", "text": text, "annotations": []}]}],
-            "parallel_tool_calls": False, "usage": {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0}}
+        return {
+            "id": "chatcmpl-fw-" + identity,
+            "object": "chat.completion",
+            "created": int(time.time()),
+            "model": model,
+            "choices": [{"index": 0, "message": message, "finish_reason": "tool_calls" if calls else "stop"}],
+            "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
+        }
+    return {
+        "id": "resp_fw_" + identity,
+        "object": "response",
+        "created_at": int(time.time()),
+        "status": "completed",
+        "model": model,
+        "error": None,
+        "incomplete_details": None,
+        "output": calls
+        or [
+            {
+                "type": "message",
+                "id": "msg_fw_" + identity,
+                "role": "assistant",
+                "status": "completed",
+                "content": [{"type": "output_text", "text": text, "annotations": []}],
+            }
+        ],
+        "parallel_tool_calls": False,
+        "usage": {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0},
+    }
 
 
 def sse(event: dict, *, named: bool = True) -> str:
@@ -353,6 +413,7 @@ def render(provider: str, document: dict, stream: bool) -> bytes:
     if not stream:
         return dumps(document).encode()
     from .mock_upstream import get_mock_openai_stream
+
     if provider == "openai":
         return get_mock_openai_stream(document)
     chunks = []
@@ -361,17 +422,37 @@ def render(provider: str, document: dict, stream: bool) -> bytes:
         chunks.append({"type": "message_start", "message": initial})
         for i, block in enumerate(document["content"]):
             tool = block["type"] == "tool_use"
-            chunks.append({"type": "content_block_start", "index": i,
-                           "content_block": {**block, "input": {}} if tool else {"type": "text", "text": ""}})
-            chunks.append({"type": "content_block_delta", "index": i, "delta":
-                           {"type": "input_json_delta", "partial_json": dumps(block["input"])} if tool else
-                           {"type": "text_delta", "text": block["text"]}})
+            chunks.append(
+                {
+                    "type": "content_block_start",
+                    "index": i,
+                    "content_block": {**block, "input": {}} if tool else {"type": "text", "text": ""},
+                }
+            )
+            chunks.append(
+                {
+                    "type": "content_block_delta",
+                    "index": i,
+                    "delta": {"type": "input_json_delta", "partial_json": dumps(block["input"])}
+                    if tool
+                    else {"type": "text_delta", "text": block["text"]},
+                }
+            )
             chunks.append({"type": "content_block_stop", "index": i})
-        chunks += [{"type": "message_delta", "delta": {"stop_reason": document["stop_reason"], "stop_sequence": None},
-                    "usage": {"output_tokens": 0}}, {"type": "message_stop"}]
+        chunks += [
+            {
+                "type": "message_delta",
+                "delta": {"stop_reason": document["stop_reason"], "stop_sequence": None},
+                "usage": {"output_tokens": 0},
+            },
+            {"type": "message_stop"},
+        ]
     else:
         initial = {**document, "output": [], "status": "in_progress", "usage": None}
-        chunks += [{"type": "response.created", "response": initial}, {"type": "response.in_progress", "response": initial}]
+        chunks += [
+            {"type": "response.created", "response": initial},
+            {"type": "response.in_progress", "response": initial},
+        ]
         for i, item in enumerate(document["output"]):
             item = {"id": "item_fw_" + uuid.uuid4().hex, "status": "completed", **item}
             document["output"][i] = item
@@ -386,17 +467,21 @@ def render(provider: str, document: dict, stream: bool) -> bytes:
             common = {"item_id": item["id"], "output_index": i}
             if field:
                 event = "function_call_arguments" if field == "arguments" else "custom_tool_call_input"
-                chunks += [{"type": "response." + event + ".delta", **common, "delta": item[field]},
-                           {"type": "response." + event + ".done", **common, field: item[field]}]
+                chunks += [
+                    {"type": "response." + event + ".delta", **common, "delta": item[field]},
+                    {"type": "response." + event + ".done", **common, field: item[field]},
+                ]
             elif kind == "message":
                 for j, part in enumerate(item["content"]):
                     if part.get("type") != "output_text":
                         continue
                     part_common = {**common, "content_index": j}
-                    chunks += [{"type": "response.content_part.added", **part_common, "part": {**part, "text": ""}},
-                               {"type": "response.output_text.delta", **part_common, "delta": part["text"], "logprobs": []},
-                               {"type": "response.output_text.done", **part_common, "text": part["text"], "logprobs": []},
-                               {"type": "response.content_part.done", **part_common, "part": part}]
+                    chunks += [
+                        {"type": "response.content_part.added", **part_common, "part": {**part, "text": ""}},
+                        {"type": "response.output_text.delta", **part_common, "delta": part["text"], "logprobs": []},
+                        {"type": "response.output_text.done", **part_common, "text": part["text"], "logprobs": []},
+                        {"type": "response.content_part.done", **part_common, "part": part},
+                    ]
             chunks.append({"type": "response.output_item.done", "output_index": i, "item": item})
         chunks.append({"type": "response.completed", "response": document})
         chunks = [{**event, "sequence_number": index} for index, event in enumerate(chunks)]

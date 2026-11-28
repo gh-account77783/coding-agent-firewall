@@ -1,4 +1,5 @@
 """Full terminal setup, reconfiguration and diagnostics using shared contracts."""
+
 from __future__ import annotations
 
 import argparse
@@ -27,11 +28,18 @@ from .reviewers.hosted import PROVIDERS
 from .rules import BUCKETS, DEFAULT_RULES, Policy, read_small, validate_rules
 from .settings import FIELDS, atomic_write, config_directory, launch_defaults, load_settings, save_settings
 
-STYLE = questionary.Style([
-    ("qmark", "fg:#58b8ff bold"), ("question", "bold"), ("answer", "fg:#63d6b5 bold"),
-    ("pointer", "fg:#58b8ff bold"), ("highlighted", "fg:#58b8ff bold"),
-    ("selected", "fg:#63d6b5"), ("instruction", "fg:#a0a0a0"), ("text", ""),
-])
+STYLE = questionary.Style(
+    [
+        ("qmark", "fg:#58b8ff bold"),
+        ("question", "bold"),
+        ("answer", "fg:#63d6b5 bold"),
+        ("pointer", "fg:#58b8ff bold"),
+        ("highlighted", "fg:#58b8ff bold"),
+        ("selected", "fg:#63d6b5"),
+        ("instruction", "fg:#a0a0a0"),
+        ("text", ""),
+    ]
+)
 
 
 def step_heading(number, title):
@@ -50,8 +58,13 @@ def ask(label, default=""):
 
 
 def choose(label, options, default=None):
-    return questionary.select(label, choices=options, default=default if default in options else options[0],
-                              style=STYLE, instruction="(↑/↓ move · Enter selects highlighted choice · Ctrl+C cancels)").unsafe_ask()
+    return questionary.select(
+        label,
+        choices=options,
+        default=default if default in options else options[0],
+        style=STYLE,
+        instruction="(↑/↓ move · Enter selects highlighted choice · Ctrl+C cancels)",
+    ).unsafe_ask()
 
 
 def yes(label, default=False):
@@ -59,16 +72,22 @@ def yes(label, default=False):
 
 
 def choose_harnesses(current):
-    return questionary.checkbox("Harnesses", choices=[questionary.Choice(name, checked=name in current)
-        for name in ("claude", "codex", "opencode")],
-        style=STYLE, instruction="(↑/↓ move · Space toggles · Enter continues · Ctrl+C cancels)",
-        validate=lambda values: bool(values) or "Select at least one harness.").unsafe_ask()
+    return questionary.checkbox(
+        "Harnesses",
+        choices=[questionary.Choice(name, checked=name in current) for name in ("claude", "codex", "opencode")],
+        style=STYLE,
+        instruction="(↑/↓ move · Space toggles · Enter continues · Ctrl+C cancels)",
+        validate=lambda values: bool(values) or "Select at least one harness.",
+    ).unsafe_ask()
 
 
 def choose_packs(titles, default):
-    return questionary.checkbox("Permission packs", choices=[questionary.Choice(title, value=name,
-        checked=name in default) for name, title in titles.items()], style=STYLE,
-        instruction="(↑/↓ move · Space toggles · Enter continues · Ctrl+C cancels)").unsafe_ask()
+    return questionary.checkbox(
+        "Permission packs",
+        choices=[questionary.Choice(title, value=name, checked=name in default) for name, title in titles.items()],
+        style=STYLE,
+        instruction="(↑/↓ move · Space toggles · Enter continues · Ctrl+C cancels)",
+    ).unsafe_ask()
 
 
 def required(label, default=""):
@@ -96,6 +115,7 @@ def edit_draft(text, suffix):
 
 def harness_step(draft):
     from .harnesses.components.messages import SUBAGENT_NOTICE
+
     print(SUBAGENT_NOTICE)
     values = choose_harnesses(draft.get("harnesses", []))
     draft["harnesses"] = values
@@ -104,8 +124,11 @@ def harness_step(draft):
         if name in ("codex", "opencode"):
             key = name + "_path"
             current = draft.get(key, "")
-            method = choose(f"{name} executable", ["Discover automatically", "Select executable path"],
-                            "Select executable path" if current else "Discover automatically")
+            method = choose(
+                f"{name} executable",
+                ["Discover automatically", "Select executable path"],
+                "Select executable path" if current else "Discover automatically",
+            )
             path = required(f"{name} executable path", current).strip('"') if method == "Select executable path" else ""
             draft[key] = str(Path(path).expanduser().resolve()) if path else ""
             if path and not Path(draft[key]).is_file():
@@ -120,18 +143,24 @@ def harness_step(draft):
                     draft[key] = str(Path(found).resolve())
                 except (FirewallError, OSError):
                     print(f"{name} discovery unavailable. Use Select executable path if it is installed elsewhere.")
-        print(f"{name}: " + ("found" if found or draft.get(name + "_path") else "install/login may be needed; doctor will check"))
+        print(
+            f"{name}: "
+            + ("found" if found or draft.get(name + "_path") else "install/login may be needed; doctor will check")
+        )
 
 
 def local_models(url):
     from .reviewers.http import read_json
+
     async def discover():
         async with httpx.AsyncClient() as client:
             return await read_json(client, "GET", url.rstrip("/") + "/api/tags", limit=1024 * 1024, timeout=3)
+
     try:
         data = asyncio.run(discover())
-        return [row["name"] for row in data.get("models", [])
-                if isinstance(row, dict) and isinstance(row.get("name"), str)]
+        return [
+            row["name"] for row in data.get("models", []) if isinstance(row, dict) and isinstance(row.get("name"), str)
+        ]
     except (ValueError, OSError, httpx.HTTPError):
         print("Ollama discovery unavailable. Start Ollama and download the chosen model before use.")
         return []
@@ -148,10 +177,19 @@ def reviewer_step(draft):
     secret = None
     if provider == "ollama":
         from .token_count import OLLAMA_VERSION
-        print(f"Reference-tested Ollama: {OLLAMA_VERSION}. Compatible older/newer servers are accepted. Model discovery performs no inference.")
+
+        print(
+            f"Reference-tested Ollama: {OLLAMA_VERSION}. Compatible older/newer servers are accepted. Model discovery performs no inference."
+        )
         url = required("Ollama URL", draft.get("supervisor_url") or "http://127.0.0.1:11434")
         parsed = httpx.URL(url)
-        if parsed.scheme not in ("http", "https") or not parsed.host or parsed.userinfo or parsed.query or parsed.fragment:
+        if (
+            parsed.scheme not in ("http", "https")
+            or not parsed.host
+            or parsed.userinfo
+            or parsed.query
+            or parsed.fragment
+        ):
             raise FirewallError("Ollama URL requires HTTP(S) without credentials, query or fragment.")
         draft["supervisor_url"] = url.rstrip("/")
         models = local_models(url)
@@ -171,24 +209,40 @@ def reviewer_step(draft):
         for field in ("env_file", "key_env", "credential_ref", "region", "format", "calibration"):
             draft["supervisor_" + field] = ""
     else:
-        print("Hosted review sends operator policy, retained session history and exact tool arguments to the selected endpoint.")
+        print(
+            "Hosted review sends operator policy, retained session history and exact tool arguments to the selected endpoint."
+        )
         if not yes("Use a hosted reviewer"):
             raise KeyboardInterrupt
-        draft["supervisor_region"] = required("AWS region", draft.get("supervisor_region") or "us-east-1") if provider == "bedrock" else ""
+        draft["supervisor_region"] = (
+            required("AWS region", draft.get("supervisor_region") or "us-east-1") if provider == "bedrock" else ""
+        )
         from .reviewers.hosted import endpoint
-        default_url = draft.get("supervisor_url") or (endpoint(provider, None, draft["supervisor_region"] or "us-east-1") if provider != "openai-compatible" else "")
+
+        default_url = draft.get("supervisor_url") or (
+            endpoint(provider, None, draft["supervisor_region"] or "us-east-1")
+            if provider != "openai-compatible"
+            else ""
+        )
         draft["supervisor_url"] = required("Reviewer HTTPS base URL", default_url)
         draft["supervisor_model"] = required("Hosted model ID", draft.get("supervisor_model", ""))
-        draft["supervisor_format"] = choose("Response format", ["json_schema", "json_object", "text"],
-            draft.get("supervisor_format") or ("json_schema" if provider == "mistral" else "json_object"))
+        draft["supervisor_format"] = choose(
+            "Response format",
+            ["json_schema", "json_object", "text"],
+            draft.get("supervisor_format") or ("json_schema" if provider == "mistral" else "json_object"),
+        )
         draft["supervisor_calibration"] = ""
         endpoint(provider, draft["supervisor_url"], draft["supervisor_region"] or "us-east-1")
         choices = ["Environment variable", "OS credential store"]
         # A retained credential is valid only for the same provider and endpoint.
-        same_destination = (previous.get("supervisor_provider") == provider
-                            and previous.get("supervisor_url") == draft["supervisor_url"]
-                            and previous.get("supervisor_region", "") == draft["supervisor_region"])
-        if same_destination and any(previous.get("supervisor_" + key) for key in ("key_env", "env_file", "credential_ref")):
+        same_destination = (
+            previous.get("supervisor_provider") == provider
+            and previous.get("supervisor_url") == draft["supervisor_url"]
+            and previous.get("supervisor_region", "") == draft["supervisor_region"]
+        )
+        if same_destination and any(
+            previous.get("supervisor_" + key) for key in ("key_env", "env_file", "credential_ref")
+        ):
             choices.insert(0, "Keep existing credential")
         method = choose("Reviewer credential", choices)
         if method == "OS credential store":
@@ -220,7 +274,13 @@ def reviewer_step(draft):
 def policy_step(draft, text=None):
     path = Path(draft["policy"]) if draft.get("policy") and text is None else None
     if text is None:
-        text = read_small(path, label="operator policy") if path else files("coding_agent_firewall_proxy").joinpath("templates/starter-policy.md").read_text(encoding="utf-8")
+        text = (
+            read_small(path, label="operator policy")
+            if path
+            else files("coding_agent_firewall_proxy")
+            .joinpath("templates/starter-policy.md")
+            .read_text(encoding="utf-8")
+        )
     print("\nOperator policy\n" + text)
     print("Policy Markdown guides review. Standing ALLOW skips review; matching DENY prevents release.")
     options = ["Keep this policy", "Edit policy draft", "Select existing policy file"]
@@ -239,10 +299,13 @@ def policy_step(draft, text=None):
 def pack_step(rules):
     """Recommend permission packs; the user's choice is applied as labelled rules."""
     from .permission_packs import PACKS, apply_packs, recommended_packs, selected_packs
+
     current = selected_packs(rules)
     default = current or recommended_packs()
-    print("\nRecommended permission packs" + (" (your current selection is pre-selected):" if current
-                                             else " (recommended packs are pre-selected):"))
+    print(
+        "\nRecommended permission packs"
+        + (" (your current selection is pre-selected):" if current else " (recommended packs are pre-selected):")
+    )
     previous = None
     for pack in PACKS.values():
         print(f"- {pack['title']}{' [recommended]' if pack['recommended'] else ''}")
@@ -257,6 +320,7 @@ def pack_step(rules):
 
 def show_rules(rules):
     from .permission_packs import PACKS, selected_packs
+
     packs = selected_packs(rules)
     print("\nPermission packs: " + (", ".join(PACKS[name]["title"] for name in packs) if packs else "none"))
     own = {bucket: [rule for rule in rules.get(bucket, []) if "pack" not in rule] for bucket in BUCKETS}
@@ -267,9 +331,19 @@ def rule_editor(old):
     """Ask for one rule. Returns None when the user declines the scope."""
     tool = required("Exact tool name (for example Bash, PowerShell, shell, Read)", old.get("tool", ""))
     kind = choose("Tool kind", ["function", "custom"], old.get("kind", "function"))
-    match = choose("Match scope", ["Command prefix (plain commands only)", "Command pattern (regular expression)",
-                                   "Command equals", "Path inside workspace", "File names (glob patterns)",
-                                   "Exact arguments JSON", "Field constraints JSON", "Entire tool"])
+    match = choose(
+        "Match scope",
+        [
+            "Command prefix (plain commands only)",
+            "Command pattern (regular expression)",
+            "Command equals",
+            "Path inside workspace",
+            "File names (glob patterns)",
+            "Exact arguments JSON",
+            "Field constraints JSON",
+            "Entire tool",
+        ],
+    )
     rule = {"tool": tool, "kind": kind}
     if match.startswith("Command prefix"):
         print("Matches one plain command only: no quotes, pipes, separators, redirection or variables.")
@@ -286,7 +360,9 @@ def rule_editor(old):
         names = [name.strip() for name in required("Comma-separated file-name patterns, e.g. .env, *.pem").split(",")]
         rule["path"] = {"names": [name for name in names if name]}
     elif match == "Exact arguments JSON":
-        rule["arguments"] = json.loads(required("Arguments JSON", dumps(old["arguments"]) if "arguments" in old else ""))
+        rule["arguments"] = json.loads(
+            required("Arguments JSON", dumps(old["arguments"]) if "arguments" in old else "")
+        )
     elif match == "Field constraints JSON":
         rule["constraints"] = json.loads(required('Constraints JSON, e.g. {"path":{"equals":"notes.txt"}}'))
     elif not yes("This matches every call to this exact tool, regardless of task. Save this scope"):
@@ -296,7 +372,13 @@ def rule_editor(old):
 
 def rule_step(draft, existing=None):
     path = Path(draft["rules"]) if draft.get("rules") else None
-    rules = json.loads(existing) if existing is not None else json.loads(read_small(path)) if path else copy.deepcopy(DEFAULT_RULES)
+    rules = (
+        json.loads(existing)
+        if existing is not None
+        else json.loads(read_small(path))
+        if path
+        else copy.deepcopy(DEFAULT_RULES)
+    )
     validate_rules(rules)
     print("\nRules match tool identities with optional workspace paths, file names, command prefixes, command")
     print("patterns or exact argument values. Precedence is DENY, CONFIRM, ASK, ALLOW. ASK and unmatched calls")
@@ -305,8 +387,19 @@ def rule_step(draft, existing=None):
     changed = path is None or existing is not None or packs_changed
     while True:
         show_rules(rules)
-        option = choose("Permissions", ["Continue", "Choose permission packs", "Add rule", "Edit rule", "Remove rule",
-                                        "Show all rules", "Select existing rules file", "Try sample action"])
+        option = choose(
+            "Permissions",
+            [
+                "Continue",
+                "Choose permission packs",
+                "Add rule",
+                "Edit rule",
+                "Remove rule",
+                "Show all rules",
+                "Select existing rules file",
+                "Try sample action",
+            ],
+        )
         if option == "Continue":
             draft["rules"] = "" if changed else str(path)
             return json.dumps(rules, indent=2) + "\n" if changed else None
@@ -325,17 +418,23 @@ def rule_step(draft, existing=None):
             continue
         if option == "Try sample action":
             from .contracts import Action
+
             tool = required("Exact tool name")
             arguments = json.loads(required("Arguments JSON (object for function, string for custom)"))
             kind = "function" if isinstance(arguments, dict) else "custom"
             action = Action("sample", tool, kind, arguments, {})
             action.validate()
             here = os.path.realpath(os.getcwd())
-            print("Result: " + Policy(rules, "", "sample", here, here).decide(action)
-                  + " (the current directory is used as the workspace)")
+            print(
+                "Result: "
+                + Policy(rules, "", "sample", here, here).decide(action)
+                + " (the current directory is used as the workspace)"
+            )
             continue
-        print("allow: run without review · ask: model review · deny: always blocked · "
-              "confirm: always ask me (no model review)")
+        print(
+            "allow: run without review · ask: model review · deny: always blocked · "
+            "confirm: always ask me (no model review)"
+        )
         bucket = choose("Rule list", ["allow", "ask", "deny", "confirm"])
         index = None
         if option in ("Edit rule", "Remove rule"):
@@ -378,14 +477,20 @@ def summary(draft):
     for field, variable in FIELDS.items():
         if variable in os.environ:
             print(f"  Override active: {variable} overrides saved {field} on fresh launches.")
-    print("Explicit flags > saved session > process environment > saved defaults. Existing sessions retain their bindings.")
+    print(
+        "Explicit flags > saved session > process environment > saved defaults. Existing sessions retain their bindings."
+    )
 
 
 def approval_step(draft):
     print("\nStanding ALLOW skips review; deterministic DENY cannot be overridden in chat.")
     print("ask requires human confirmation after review. auto uses the fixed raw score strictly >0.95.")
-    print("Model evaluation is a recommendation, not a permission gate. Missing score data, BLOCK and uncertain verdicts request confirmation.")
-    draft["supervisor_approval_mode"] = choose("Reviewed actions", ["ask", "auto"], draft.get("supervisor_approval_mode", "ask"))
+    print(
+        "Model evaluation is a recommendation, not a permission gate. Missing score data, BLOCK and uncertain verdicts request confirmation."
+    )
+    draft["supervisor_approval_mode"] = choose(
+        "Reviewed actions", ["ask", "auto"], draft.get("supervisor_approval_mode", "ask")
+    )
 
 
 def wizard():
@@ -393,10 +498,13 @@ def wizard():
     draft = {"version": 1, **original}
     buffers = {"policy": None, "rules": None}
     secrets = {}
-    steps = [("Harnesses", harness_step), ("Reviewer", reviewer_step),
-             ("Policy", lambda config: policy_step(config, text=buffers["policy"])),
-             ("Permissions", lambda config: rule_step(config, existing=buffers["rules"])),
-             ("Approvals", approval_step)]
+    steps = [
+        ("Harnesses", harness_step),
+        ("Reviewer", reviewer_step),
+        ("Policy", lambda config: policy_step(config, text=buffers["policy"])),
+        ("Permissions", lambda config: rule_step(config, existing=buffers["rules"])),
+        ("Approvals", approval_step),
+    ]
 
     def perform(index):
         title, callback = steps[index]
@@ -406,7 +514,9 @@ def wizard():
             try:
                 value = callback(candidate)
             except (FirewallError, ValueError, OSError, httpx.HTTPError) as error:
-                message = str(error) if isinstance(error, FirewallError) else "Check the entered path, JSON or endpoint."
+                message = (
+                    str(error) if isinstance(error, FirewallError) else "Check the entered path, JSON or endpoint."
+                )
                 print("This step could not be completed. " + message)
                 if choose("Continue setup", ["Retry this step", "Cancel setup"]) == "Cancel setup":
                     raise KeyboardInterrupt from None
@@ -452,15 +562,23 @@ def wizard():
     for harness in draft["harnesses"]:
         print("Launch: coding-agent-firewall" + ("" if harness == "claude" else " " + harness))
         if harness == "claude":
-            print("In the Claude Code terminal set ANTHROPIC_BASE_URL=http://127.0.0.1:8080, then run claude with your configured upstream model.")
+            print(
+                "In the Claude Code terminal set ANTHROPIC_BASE_URL=http://127.0.0.1:8080, then run claude with your configured upstream model."
+            )
         else:
-            print("Activity: coding-agent-firewall " + harness + (" hooks" if harness == "codex" else "") + " status --watch")
+            print(
+                "Activity: coding-agent-firewall "
+                + harness
+                + (" hooks" if harness == "codex" else "")
+                + " status --watch"
+            )
     print("Run coding-agent-firewall doctor to check availability. Run configure to revisit every setting.")
     return 0
 
 
 def commit_configuration(draft, original, staged_files, secret):
     from .harnesses.components.locking import run_lock
+
     with run_lock(config_directory(), name="setup.lock"):
         if load_settings() != original:
             raise FirewallError("Another setup changed the settings. Run configure again.")
@@ -495,8 +613,9 @@ def doctor(args):
     summary(draft)
     failures = 0
     try:
-        Policy.load(Path(draft["rules"]) if draft.get("rules") else None,
-                    Path(draft["policy"]) if draft.get("policy") else None)
+        Policy.load(
+            Path(draft["rules"]) if draft.get("rules") else None, Path(draft["policy"]) if draft.get("policy") else None
+        )
         print("Policy and permissions: valid")
     except (FirewallError, OSError, ValueError):
         failures += 1
@@ -505,14 +624,20 @@ def doctor(args):
         try:
             if harness == "codex":
                 from .harnesses.codex.launcher import compatible, command_for, native_info
+
                 info = native_info(command_for(saved.get("codex_path") or None), dict(os.environ))
                 valid = info["login"] == "chatgpt" and compatible(info)
-                print(f"Codex CLI/login: {'interfaces available; native hook trust is still required' if valid else 'missing native hooks/isolation or ChatGPT login; run codex --help and codex login status'}")
+                print(
+                    f"Codex CLI/login: {'interfaces available; native hook trust is still required' if valid else 'missing native hooks/isolation or ChatGPT login; run codex --help and codex login status'}"
+                )
             elif harness == "opencode":
                 from .harnesses.opencode.launcher import command_for, verify_version
+
                 verify_version(command_for(saved.get("opencode_path") or None))
                 valid = True
-                print("OpenCode: V2 CLI found; launch checks actual plugin registration. Provider login remains managed by OpenCode")
+                print(
+                    "OpenCode: V2 CLI found; launch checks actual plugin registration. Provider login remains managed by OpenCode"
+                )
             else:
                 valid = bool(shutil.which("claude"))
                 print("Claude Code: " + ("found; configure its upstream separately" if valid else "not found on PATH"))
@@ -520,11 +645,13 @@ def doctor(args):
         except (FirewallError, OSError, subprocess.TimeoutExpired):
             failures += 1
             print(harness + ": unavailable or unsupported; check installation and executable path")
+
     async def check():
         async with httpx.AsyncClient() as client:
             reviewer = create_reviewer(client, draft)
             counter = await reviewer.context_counter()
             from .supervisor import status_text, messages_for
+
             print(status_text(reviewer.deployment))
             if args.live:
                 print("Sending a synthetic review to the selected model. Hosted inference may incur charges.")
@@ -533,6 +660,7 @@ def doctor(args):
                 print("Live response: " + (result.recommendation or "unavailable"))
                 return result.recommendation is not None
             return counter is not None
+
     try:
         failures += int(not asyncio.run(check()))
     except (FirewallError, ValueError, OSError, httpx.HTTPError):
@@ -545,7 +673,9 @@ def doctor(args):
 def main(argv):
     parser = argparse.ArgumentParser(prog="coding-agent-firewall")
     parser.add_argument("command", choices=("setup", "configure", "doctor"))
-    parser.add_argument("--live", action="store_true", help="doctor only: consent to one synthetic model review, potentially billable")
+    parser.add_argument(
+        "--live", action="store_true", help="doctor only: consent to one synthetic model review, potentially billable"
+    )
     parser.add_argument("--supervisor-url")
     parser.add_argument("--supervisor-model")
     parser.add_argument("--rules")
@@ -558,14 +688,20 @@ def main(argv):
         if args.live or any(getattr(args, field, None) is not None for field in FIELDS):
             parser.error("Setup/configure uses the full wizard. Use reviewer overrides with doctor or a launcher.")
         if not sys.stdin.isatty() or not sys.stdout.isatty():
-            parser.error("Setup/configure needs an interactive terminal. Existing launcher flags/environment variables support automation.")
+            parser.error(
+                "Setup/configure needs an interactive terminal. Existing launcher flags/environment variables support automation."
+            )
         print("Full firewall configuration. Ctrl+C cancels before saving. Existing values are shown in brackets.")
         return wizard()
     except (KeyboardInterrupt, EOFError):
         print("\nConfiguration canceled.")
         return 130
     except (FirewallError, ValueError, OSError, httpx.HTTPError) as error:
-        reason = str(error) if isinstance(error, FirewallError) else "Check paths, JSON, endpoint/model and OS credential availability."
+        reason = (
+            str(error)
+            if isinstance(error, FirewallError)
+            else "Check paths, JSON, endpoint/model and OS credential availability."
+        )
         print("Configuration failed. " + reason, file=sys.stderr)
         print("Settings file: " + str(config_directory() / "settings.json"), file=sys.stderr)
         return 1

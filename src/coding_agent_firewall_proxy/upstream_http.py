@@ -1,4 +1,5 @@
 """Upstream provider settings and bounded buffering for inference and metadata."""
+
 from __future__ import annotations
 
 import os

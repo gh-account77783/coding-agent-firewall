@@ -3,6 +3,7 @@
 Shared by the HTTP app (``middleware``) and the stateful runtime. Nothing here
 imports the app or runtime, so these modules form no import cycle.
 """
+
 from __future__ import annotations
 
 import json
@@ -33,6 +34,7 @@ class OpenAIStreamInspection:
 
 def _strict_json_loads(value: str | bytes, label: str) -> Any:
     """Parse JSON while rejecting duplicate keys and non-finite numbers."""
+
     def reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
         result: dict[str, Any] = {}
         for key, item in pairs:
@@ -82,9 +84,7 @@ def _response_headers(headers: httpx.Headers) -> dict[str, str]:
     exact = {"content-type", "request-id", "retry-after", "x-request-id"}
     prefixes = ("anthropic-ratelimit-", "openai-", "x-ratelimit-")
     return {
-        name: value
-        for name, value in headers.items()
-        if name.lower() in exact or name.lower().startswith(prefixes)
+        name: value for name, value in headers.items() if name.lower() in exact or name.lower().startswith(prefixes)
     }
 
 
@@ -111,6 +111,7 @@ def _protocol_error_response(provider: str) -> JSONResponse:
 
 async def _read_request_json(request: Request) -> dict[str, Any]:
     from coding_agent_firewall_proxy.contracts import MAX_BODY
+
     chunks = []
     size = 0
     async for chunk in request.stream():
@@ -202,11 +203,7 @@ def _validate_request(req_data: dict[str, Any], provider: str) -> None:
             raise HTTPException(status_code=400, detail="system must be text or a list of blocks.")
         if isinstance(system, list):
             for block in system:
-                if (
-                    not isinstance(block, dict)
-                    or block.get("type") != "text"
-                    or not isinstance(block.get("text"), str)
-                ):
+                if not isinstance(block, dict) or block.get("type") != "text" or not isinstance(block.get("text"), str):
                     raise HTTPException(status_code=400, detail="Every system block must be a text block.")
 
 
@@ -486,9 +483,7 @@ def inspect_anthropic_stream(sse_body: str) -> AnthropicStreamInspection:
             if block["type"] == "tool_use":
                 if not isinstance(block.get("id"), str) or not block["id"]:
                     raise UpstreamProtocolError("Anthropic stream tool block has no id")
-                name, tool_input = _validated_tool_call(
-                    block.get("name"), block.get("input"), f"content block {index}"
-                )
+                name, tool_input = _validated_tool_call(block.get("name"), block.get("input"), f"content block {index}")
                 tool_blocks[index] = {
                     "name": name,
                     "input": tool_input,

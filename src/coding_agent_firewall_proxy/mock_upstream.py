@@ -1,4 +1,5 @@
 """Deterministic development responses and the shared OpenAI SSE serializer."""
+
 from __future__ import annotations
 
 import json
@@ -94,10 +95,7 @@ def get_mock_openai_stream(response: dict[str, Any]) -> bytes:
     if message.get("content") is not None:
         delta["content"] = message["content"]
     if message.get("tool_calls"):
-        delta["tool_calls"] = [
-            {**tool_call, "index": index}
-            for index, tool_call in enumerate(message["tool_calls"])
-        ]
+        delta["tool_calls"] = [{**tool_call, "index": index} for index, tool_call in enumerate(message["tool_calls"])]
 
     common = {
         "id": response["id"],
@@ -121,8 +119,5 @@ def get_mock_openai_stream(response: dict[str, Any]) -> bytes:
             ],
         },
     )
-    body = "".join(
-        f"data: {json.dumps(chunk, separators=(',', ':'))}\n\n"
-        for chunk in chunks
-    )
+    body = "".join(f"data: {json.dumps(chunk, separators=(',', ':'))}\n\n" for chunk in chunks)
     return (body + "data: [DONE]\n\n").encode()

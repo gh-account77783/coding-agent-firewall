@@ -6,6 +6,7 @@ command patterns. Path and command targets come from the shared native tool
 knowledge in ``tool_effects``; unknown tools or undeterminable targets never
 match, so they fall through to review.
 """
+
 from __future__ import annotations
 
 import fnmatch
@@ -21,8 +22,10 @@ from .tool_effects import action_command, action_paths
 DEFAULT_RULES = {"version": 1, "allow": [], "ask": [], "deny": []}
 # Version 2 adds an optional "confirm" list: always ask the human, skipping model review.
 BUCKETS = ("allow", "ask", "deny", "confirm")
-RULE_KEYS = {1: {"tool", "kind", "arguments", "constraints"},
-             2: {"tool", "kind", "arguments", "constraints", "path", "command", "pack"}}
+RULE_KEYS = {
+    1: {"tool", "kind", "arguments", "constraints"},
+    2: {"tool", "kind", "arguments", "constraints", "path", "command", "pack"},
+}
 SCOPES = ("arguments", "constraints", "path", "command")
 # A command prefix applies only to one plain command: no quoting, escaping,
 # variables, redirection, pipes, separators or substitution in any shell.
@@ -50,29 +53,46 @@ class Policy:
     cwd: str | None = None  # Harness working directory when verified, else None.
 
     @classmethod
-    def load(cls, rules_path: Path | None, policy_path: Path | None, *,
-             workspace: str | Path | None = None, cwd: str | Path | None = None) -> Policy:
+    def load(
+        cls,
+        rules_path: Path | None,
+        policy_path: Path | None,
+        *,
+        workspace: str | Path | None = None,
+        cwd: str | Path | None = None,
+    ) -> Policy:
         rules = loads(read_small(rules_path)) if rules_path is not None else DEFAULT_RULES
         text = read_small(policy_path) if policy_path is not None else ""
         validate_rules(rules)
-        return cls(rules, text, digest({"rules": rules, "policy": text}),
-                   os.path.realpath(workspace) if workspace else None,
-                   os.path.realpath(cwd) if cwd else None)
+        return cls(
+            rules,
+            text,
+            digest({"rules": rules, "policy": text}),
+            os.path.realpath(workspace) if workspace else None,
+            os.path.realpath(cwd) if cwd else None,
+        )
 
     def decide(self, action: Action) -> str:
         for bucket, outcome in (("deny", "DENY"), ("confirm", "CONFIRM"), ("ask", "REVIEW"), ("allow", "ALLOW")):
-            if any(matches(rule, action, workspace=self.workspace, cwd=self.cwd) for rule in self.rules.get(bucket, [])):
+            if any(
+                matches(rule, action, workspace=self.workspace, cwd=self.cwd) for rule in self.rules.get(bucket, [])
+            ):
                 return outcome
         return "REVIEW"
 
 
 def validate_rules(rules: dict) -> None:
-    if (not isinstance(rules, dict) or "version" not in rules
-            or type(rules["version"]) is not int or rules["version"] not in RULE_KEYS
-            or not set(DEFAULT_RULES) <= set(rules)
-            or not set(rules) <= set(DEFAULT_RULES) | ({"confirm"} if rules["version"] == 2 else set())):
-        raise FirewallError("Rules require version 1 or 2 with allow, ask and deny arrays"
-                            " (version 2 may add a confirm array).")
+    if (
+        not isinstance(rules, dict)
+        or "version" not in rules
+        or type(rules["version"]) is not int
+        or rules["version"] not in RULE_KEYS
+        or not set(DEFAULT_RULES) <= set(rules)
+        or not set(rules) <= set(DEFAULT_RULES) | ({"confirm"} if rules["version"] == 2 else set())
+    ):
+        raise FirewallError(
+            "Rules require version 1 or 2 with allow, ask and deny arrays (version 2 may add a confirm array)."
+        )
     allowed = RULE_KEYS[rules["version"]]
     for bucket in BUCKETS:
         if bucket not in rules:
@@ -80,11 +100,18 @@ def validate_rules(rules: dict) -> None:
         if not isinstance(rules[bucket], list) or len(rules[bucket]) > 256:
             raise FirewallError("Rule buckets must be arrays of at most 256 rules.")
         for rule in rules[bucket]:
-            if (not isinstance(rule, dict) or not {"tool", "kind"} <= rule.keys() or not set(rule) <= allowed
-                    or not isinstance(rule["tool"], str) or not rule["tool"].strip()
-                    or rule["kind"] not in ("function", "custom")):
-                raise FirewallError("A rule requires exact tool and kind, with at most one supported match scope"
-                                    + (" (version 2 adds path, command and pack)." if rules["version"] == 1 else "."))
+            if (
+                not isinstance(rule, dict)
+                or not {"tool", "kind"} <= rule.keys()
+                or not set(rule) <= allowed
+                or not isinstance(rule["tool"], str)
+                or not rule["tool"].strip()
+                or rule["kind"] not in ("function", "custom")
+            ):
+                raise FirewallError(
+                    "A rule requires exact tool and kind, with at most one supported match scope"
+                    + (" (version 2 adds path, command and pack)." if rules["version"] == 1 else ".")
+                )
             if sum(key in rule for key in SCOPES) > 1:
                 raise FirewallError("Use only one of arguments, constraints, path or command in a rule.")
             if "pack" in rule and (not isinstance(rule["pack"], str) or not 0 < len(rule["pack"]) <= 64):
@@ -118,8 +145,12 @@ def validate_path(spec) -> None:
     if "scope" in spec and spec["scope"] != "workspace":
         raise FirewallError('The only supported path scope is "workspace".')
     names = spec.get("names", [])
-    if (not isinstance(names, list) or len(names) > 64 or ("names" in spec and not names)
-            or any(not isinstance(n, str) or not 0 < len(n) <= 128 or "/" in n or "\\" in n for n in names)):
+    if (
+        not isinstance(names, list)
+        or len(names) > 64
+        or ("names" in spec and not names)
+        or any(not isinstance(n, str) or not 0 < len(n) <= 128 or "/" in n or "\\" in n for n in names)
+    ):
         raise FirewallError("Path name patterns are 1-64 file-name globs without directory separators.")
 
 
@@ -128,8 +159,11 @@ def validate_command(spec) -> None:
         raise FirewallError('A command rule uses exactly one of "prefix": [tokens] or "pattern": "regex".')
     if "prefix" in spec:
         prefix = spec["prefix"]
-        if (not isinstance(prefix, list) or not 0 < len(prefix) <= 16
-                or any(not isinstance(t, str) or not TOKEN.fullmatch(t) for t in prefix)):
+        if (
+            not isinstance(prefix, list)
+            or not 0 < len(prefix) <= 16
+            or any(not isinstance(t, str) or not TOKEN.fullmatch(t) for t in prefix)
+        ):
             raise FirewallError("A command prefix is 1-16 plain tokens (letters, digits and _-./:=+).")
     else:
         pattern = spec["pattern"]
@@ -219,4 +253,4 @@ def command_matches(spec: dict, action: Action) -> bool:
         return False
     if any(not TOKEN.fullmatch(token) for token in tokens):
         return False
-    return tokens[:len(spec["prefix"])] == spec["prefix"]
+    return tokens[: len(spec["prefix"])] == spec["prefix"]

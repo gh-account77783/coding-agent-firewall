@@ -142,9 +142,7 @@ def complete_openai_tool_stream() -> str:
             openai_sse(
                 {
                     **common,
-                    "choices": [
-                        {"index": 0, "delta": {}, "finish_reason": "tool_calls"}
-                    ],
+                    "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}],
                 }
             ),
             "data: [DONE]\n\n",
@@ -181,13 +179,7 @@ class ToolCallValidationTests(unittest.TestCase):
     def test_rejects_openai_stream_tool_finish_without_calls(self):
         stream = "".join(
             (
-                openai_sse(
-                    {
-                        "choices": [
-                            {"index": 0, "delta": {}, "finish_reason": "tool_calls"}
-                        ]
-                    }
-                ),
+                openai_sse({"choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]}),
                 "data: [DONE]\n\n",
             )
         )
@@ -315,13 +307,15 @@ class MiddlewareEndpointTests(unittest.IsolatedAsyncioTestCase):
 
         class FixtureReviewer:
             deployment = {"model": "fixture"}
+
             async def review(self, messages):
                 label = await middleware.check_action_with_supervisor("", "", json.dumps(messages))
                 return Review(label, "Fixture reason", 0.99 if label == "PASS" else 0.01, 0.99, 0.01)
 
         self.directory = tempfile.TemporaryDirectory()
-        middleware.app.state.firewall = Firewall(FixtureTransport(), store=Store(Path(self.directory.name) / "state.db"),
-                                                 supervisor=FixtureReviewer())
+        middleware.app.state.firewall = Firewall(
+            FixtureTransport(), store=Store(Path(self.directory.name) / "state.db"), supervisor=FixtureReviewer()
+        )
         transport = httpx.ASGITransport(app=middleware.app, raise_app_exceptions=False)
         self.client = httpx.AsyncClient(transport=transport, base_url="http://testserver")
 
@@ -630,11 +624,7 @@ class MiddlewareEndpointTests(unittest.IsolatedAsyncioTestCase):
         supervisor_http.post = AsyncMock(
             return_value=httpx.Response(
                 200,
-                json={
-                    "message": {
-                        "content": 'explanation {"decision":"PASS"} then {"decision":"BLOCK"}'
-                    }
-                },
+                json={"message": {"content": 'explanation {"decision":"PASS"} then {"decision":"BLOCK"}'}},
                 request=httpx.Request("POST", "http://localhost:11434/api/chat"),
             )
         )

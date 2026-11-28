@@ -1,4 +1,5 @@
 """Retired profiles must not silently lose their former client checks."""
+
 import asyncio
 from unittest.mock import AsyncMock
 
@@ -28,4 +29,5 @@ def test_old_native_header_refused_before_any_upstream_or_ingestion(tmp_path, pr
                 assert store.history("default") == []
             finally:
                 store.close()
+
     asyncio.run(run())

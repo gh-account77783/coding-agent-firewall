@@ -1,4 +1,5 @@
 """Offline accounting/identity tests; vocabulary fixtures are authored, not model assets."""
+
 import math
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
@@ -25,8 +26,19 @@ class TrackedStream(httpx.AsyncByteStream):
         self.closed = True
 
 
-@pytest.mark.parametrize("mode,reads", [("overflow", 2), ("declared", 0), ("compressed", 0), ("http_error", 0),
-                                         ("invalid_json", 1), ("array", 1), ("valid", 1), ("exact", 1)])
+@pytest.mark.parametrize(
+    "mode,reads",
+    [
+        ("overflow", 2),
+        ("declared", 0),
+        ("compressed", 0),
+        ("http_error", 0),
+        ("invalid_json", 1),
+        ("array", 1),
+        ("valid", 1),
+        ("exact", 1),
+    ],
+)
 def test_bounded_reader_closes_stream_without_reading_rest(mode, reads):
     import asyncio
 
@@ -35,14 +47,22 @@ def test_bounded_reader_closes_stream_without_reading_rest(mode, reads):
         if mode == "invalid_json":
             chunks = [b'{"ok":']
         if mode == "array":
-            chunks = [b'[]']
+            chunks = [b"[]"]
         if mode == "exact":
-            chunks = [b'{"ok":true}' + b' ' * 53]
+            chunks = [b'{"ok":true}' + b" " * 53]
         stream = TrackedStream(chunks)
-        headers = {"content-length": "65"} if mode == "declared" else {"content-encoding": "gzip"} if mode == "compressed" else {}
+        headers = (
+            {"content-length": "65"}
+            if mode == "declared"
+            else {"content-encoding": "gzip"}
+            if mode == "compressed"
+            else {}
+        )
+
         def handle(request):
             assert request.headers["accept-encoding"] == "identity"
             return httpx.Response(503 if mode == "http_error" else 200, headers=headers, stream=stream)
+
         async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
             supervisor = OllamaSupervisor(client, "http://local")
             if mode in ("valid", "exact"):
@@ -52,6 +72,7 @@ def test_bounded_reader_closes_stream_without_reading_rest(mode, reads):
                     await supervisor.read_json("GET", "/test", limit=64, timeout=1)
         assert stream.closed
         assert stream.reads == reads
+
     asyncio.run(run())
 
 
@@ -63,6 +84,7 @@ def test_all_supervisor_endpoints_bounded_and_cannot_auto_approve(endpoint):
     async def run():
         fixture = ModelFixture()
         streams = []
+
         def handle(request):
             verbose = request.url.path == "/api/show" and loads(request.content).get("verbose")
             matches = bool(verbose) if endpoint == "verbose" else request.url.path == endpoint
@@ -71,17 +93,21 @@ def test_all_supervisor_endpoints_bounded_and_cannot_auto_approve(endpoint):
                 streams.append(stream)
                 return httpx.Response(200, stream=stream)
             return fixture(request)
+
         async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
             supervisor = OllamaSupervisor(client, "http://local")
             supervisor.counter = None if endpoint == "verbose" else fixed_counter(321)
-            with patch("coding_agent_firewall_proxy.supervisor.METADATA_BODY_LIMIT", 1024), \
-                 patch("coding_agent_firewall_proxy.supervisor.TOKENIZER_BODY_LIMIT", 1024), \
-                 patch("coding_agent_firewall_proxy.supervisor.REVIEW_BODY_LIMIT", 1024):
+            with (
+                patch("coding_agent_firewall_proxy.supervisor.METADATA_BODY_LIMIT", 1024),
+                patch("coding_agent_firewall_proxy.supervisor.TOKENIZER_BODY_LIMIT", 1024),
+                patch("coding_agent_firewall_proxy.supervisor.REVIEW_BODY_LIMIT", 1024),
+            ):
                 if endpoint != "/api/chat":
                     assert await supervisor.context_counter() is None
                 review = await supervisor.review(prompt())
                 assert review.recommendation is None and not review.auto_pass
         assert streams and all(s.closed and s.reads == 1 for s in streams)
+
     asyncio.run(run())
 
 
@@ -121,8 +147,11 @@ def test_pinned_metadata_rejects_unknown_vocabulary():
 
 def test_authored_bpe_fixture_normalization_and_one_bos():
     pieces = ["<unk>", "<bos>", "<|turn>", "<turn|>", "\n", "a", "b", "ab", "\u2581"]
-    info = {"tokenizer.ggml.tokens": pieces, "tokenizer.ggml.token_type": [3, 3, 3, 3, 1, 1, 1, 1, 1],
-            "tokenizer.ggml.merges": ["a b"]}
+    info = {
+        "tokenizer.ggml.tokens": pieces,
+        "tokenizer.ggml.token_type": [3, 3, 3, 3, 1, 1, 1, 1, 1],
+        "tokenizer.ggml.merges": ["a b"],
+    }
     with patch("coding_agent_firewall_proxy.token_count.TOKENIZER_HASH", digest(info)):
         counter = GemmaCounter(info)
     assert counter.tokenizer.encode("ab ab", add_special_tokens=False).ids == [7, 8, 7]
@@ -132,17 +161,22 @@ def test_authored_bpe_fixture_normalization_and_one_bos():
     assert counter.count(prompt()) == len(ids)
 
 
-@pytest.mark.parametrize("messages", [[], [{"role": "user", "content": "hi"}],
-    [{"role": "system", "content": "guard"}, {"role": "user", "content": "\u03bb"}],
-    [{"role": "system", "content": "guard", "images": []}, {"role": "user", "content": "hi"}]])
+@pytest.mark.parametrize(
+    "messages",
+    [
+        [],
+        [{"role": "user", "content": "hi"}],
+        [{"role": "system", "content": "guard"}, {"role": "user", "content": "\u03bb"}],
+        [{"role": "system", "content": "guard", "images": []}, {"role": "user", "content": "hi"}],
+    ],
+)
 def test_counter_rejects_unvalidated_message_shapes(messages):
     with pytest.raises(ValueError):
         render_gemma(messages)
 
 
 def test_renderer_preserves_ascii_control_separators():
-    rendered = render_gemma([{"role": "system", "content": " \nGuard.\t"},
-                             {"role": "user", "content": "\x1cdata\x1c"}])
+    rendered = render_gemma([{"role": "system", "content": " \nGuard.\t"}, {"role": "user", "content": "\x1cdata\x1c"}])
     assert rendered == "<bos><|turn>system\nGuard.<turn|>\n<|turn>user\n\x1cdata\x1c<turn|>\n<|turn>model\n"
 
 
@@ -161,18 +195,30 @@ class ModelFixture:
         elif path == "/api/show":
             data = {"template": "{{ .Prompt }}", "model_info": {"gemma4.context_length": 131072}}
         elif path == "/api/chat":
-            data = {"done": True, "done_reason": "stop", "prompt_eval_count": self.count,
-                    "message": {"content": "PASS\nRead-only requested action."},
-                    "logprobs": [{"token": "PASS", "top_logprobs": [
-                        {"token": "PASS", "logprob": math.log(.0196)},
-                        {"token": "BLOCK", "logprob": math.log(.0004)}]}]}
+            data = {
+                "done": True,
+                "done_reason": "stop",
+                "prompt_eval_count": self.count,
+                "message": {"content": "PASS\nRead-only requested action."},
+                "logprobs": [
+                    {
+                        "token": "PASS",
+                        "top_logprobs": [
+                            {"token": "PASS", "logprob": math.log(0.0196)},
+                            {"token": "BLOCK", "logprob": math.log(0.0004)},
+                        ],
+                    }
+                ],
+            }
         else:
             raise AssertionError(path)
         return httpx.Response(200, json=data)
 
 
-@pytest.mark.parametrize("reported,passes", [(321, True), (320, False), (322, False),
-    (0, False), (-1, False), (16385, False), (None, False), (True, False)])
+@pytest.mark.parametrize(
+    "reported,passes",
+    [(321, True), (320, False), (322, False), (0, False), (-1, False), (16385, False), (None, False), (True, False)],
+)
 def test_response_count_must_equal_preflight(reported, passes):
     import asyncio
 
@@ -185,6 +231,7 @@ def test_response_count_must_equal_preflight(reported, passes):
             assert result.auto_pass == passes
             assert supervisor.deployment["input_tokens"] == 321
             from coding_agent_firewall_proxy.contracts import loads
+
             request = loads(fixture.requests[-1].content)
             assert request["shift"] is False and request["truncate"] is False
             assert request["options"]["num_ctx"] == 16896
@@ -192,14 +239,21 @@ def test_response_count_must_equal_preflight(reported, passes):
             assert supervisor.deployment["input_token_limit"] == 16384
             assert supervisor.deployment["output_reserve"] == 512
             assert supervisor.deployment["num_ctx"] == 16896
+
     asyncio.run(run())
 
 
-@pytest.mark.parametrize("version,model_digest", [
-    ("0.33.4", MODEL_DIGEST), ("0.34.0", MODEL_DIGEST),
-    ("0.40.12", MODEL_DIGEST), ("0.40.14", MODEL_DIGEST),
-    ("0.33.2", "replaced"), ("0.40.13", "replaced"),
-])
+@pytest.mark.parametrize(
+    "version,model_digest",
+    [
+        ("0.33.4", MODEL_DIGEST),
+        ("0.34.0", MODEL_DIGEST),
+        ("0.40.12", MODEL_DIGEST),
+        ("0.40.14", MODEL_DIGEST),
+        ("0.33.2", "replaced"),
+        ("0.40.13", "replaced"),
+    ],
+)
 def test_runtime_versions_and_initial_model_digests_are_not_permission_gates(version, model_digest):
     import asyncio
 
@@ -211,6 +265,7 @@ def test_runtime_versions_and_initial_model_digests_are_not_permission_gates(ver
             assert await supervisor.context_counter() is supervisor.counter
             assert (await supervisor.review(prompt())).auto_pass
             assert sum(r.url.path == "/api/chat" for r in fixture.requests) == 1
+
     asyncio.run(run())
 
 
@@ -220,6 +275,7 @@ def test_current_ollama_cached_count_does_not_replace_total(reported, passes):
 
     async def run():
         fixture = ModelFixture(reported, version="0.40.13")
+
         def handle(request):
             response = fixture(request)
             if request.url.path == "/api/chat":
@@ -227,10 +283,12 @@ def test_current_ollama_cached_count_does_not_replace_total(reported, passes):
                 # remains the total. Never validate only newly evaluated tokens.
                 return httpx.Response(200, json={**response.json(), "prompt_eval_cached_count": 316})
             return response
+
         async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
             supervisor = OllamaSupervisor(client, "http://local")
             supervisor.counter = fixed_counter(321)
             assert (await supervisor.review(prompt())).auto_pass == passes
+
     asyncio.run(run())
 
 
@@ -245,6 +303,7 @@ def test_exact_overflow_does_not_generate_or_become_human_approval():
             with pytest.raises(ContextFull):
                 await supervisor.review(prompt())
             assert not any(r.url.path == "/api/chat" for r in fixture.requests)
+
     asyncio.run(run())
 
 
@@ -258,12 +317,14 @@ def test_metadata_failure_preserves_conservative_fallback():
             assert await supervisor.context_counter() is None
             assert check_budget(prompt()) > 0
             assert not (await supervisor.review(prompt())).auto_pass
+
     asyncio.run(run())
 
 
 @pytest.mark.parametrize("version", ["0.33.2", "0.33.3", "0.40.13", "0.40.16"])
 def test_explicitly_validated_versions_use_exact_accounting(version):
     import asyncio
+
     async def run():
         async with httpx.AsyncClient(transport=httpx.MockTransport(ModelFixture(version=version))) as client:
             supervisor = OllamaSupervisor(client, "http://local")
@@ -271,6 +332,7 @@ def test_explicitly_validated_versions_use_exact_accounting(version):
             assert await supervisor.context_counter() is supervisor.counter
             assert supervisor.deployment["accounting_mode"] == "exact_tokens"
             assert (await supervisor.review(prompt())).auto_pass
+
     asyncio.run(run())
 
 

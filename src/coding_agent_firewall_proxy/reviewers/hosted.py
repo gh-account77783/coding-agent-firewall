@@ -1,4 +1,5 @@
 """One bounded OpenAI-compatible transport for operator-selected reviewers."""
+
 from __future__ import annotations
 
 import re
@@ -22,8 +23,13 @@ def endpoint(provider, url, region):
     if url == "http://127.0.0.1:11434":
         url = None
     if not url:
-        url = ("https://api.mistral.ai/v1" if provider == "mistral" else
-               f"https://bedrock-mantle.{region}.api.aws/v1" if provider == "bedrock" else None)
+        url = (
+            "https://api.mistral.ai/v1"
+            if provider == "mistral"
+            else f"https://bedrock-mantle.{region}.api.aws/v1"
+            if provider == "bedrock"
+            else None
+        )
     if not url:
         raise CompatibilityError("An OpenAI-compatible reviewer requires an explicit HTTPS base URL.")
     try:
@@ -32,7 +38,9 @@ def endpoint(provider, url, region):
         raise CompatibilityError("Invalid hosted reviewer URL; no request was sent.") from None
     if parsed.scheme != "https" or not parsed.host or parsed.userinfo or parsed.query or parsed.fragment:
         raise CompatibilityError("Hosted reviewer URL must be HTTPS without credentials, query or fragment.")
-    if provider == "mistral" and (parsed.host != "api.mistral.ai" or parsed.path.rstrip("/") != "/v1" or parsed.port not in (None, 443)):
+    if provider == "mistral" and (
+        parsed.host != "api.mistral.ai" or parsed.path.rstrip("/") != "/v1" or parsed.port not in (None, 443)
+    ):
         raise CompatibilityError("The Mistral profile accepts only its official HTTPS endpoint.")
     if provider == "bedrock":
         hosts = {f"bedrock-mantle.{region}.api.aws", f"bedrock-runtime.{region}.amazonaws.com"}
@@ -43,7 +51,9 @@ def endpoint(provider, url, region):
 
 
 class HostedSupervisor:
-    def __init__(self, client, *, provider, model, url, region, key_reader, output_format=None, timeout=120, request_scores=True):
+    def __init__(
+        self, client, *, provider, model, url, region, key_reader, output_format=None, timeout=120, request_scores=True
+    ):
         if not isinstance(model, str) or not model.strip() or model == "gemma4:e4b":
             raise CompatibilityError("Select an explicit hosted reviewer model with --supervisor-model.")
         self.url = endpoint(provider, url, region)
@@ -54,24 +64,42 @@ class HostedSupervisor:
         if self.output_format not in {"json_schema", "json_object", "text"}:
             raise CompatibilityError("Reviewer format must be json_schema, json_object or text.")
         self.counter = ByteBudget(INPUT_TOKEN_LIMIT, profile="hosted-advisory-bytes-v1")
-        self.deployment = {"provider": provider, "model": model, "endpoint": self.url, "region": region if provider == "bedrock" else None,
-                           "mode": "unavailable", "configured": False, "metadata_verified": False,
-                           "verified": False, "auto_approval_eligible": False,
-                           "accounting_mode": "conservative_bytes", "tokenizer_profile": self.counter.profile,
-                           "input_token_limit": INPUT_TOKEN_LIMIT, "output_reserve": OUTPUT_RESERVE,
-                           "output_contract": "pass-block-logprobs-v1", "response_format": self.output_format,
-                           "remote_review": True, "probability_semantics": "provider_reported_logprobs"}
+        self.deployment = {
+            "provider": provider,
+            "model": model,
+            "endpoint": self.url,
+            "region": region if provider == "bedrock" else None,
+            "mode": "unavailable",
+            "configured": False,
+            "metadata_verified": False,
+            "verified": False,
+            "auto_approval_eligible": False,
+            "accounting_mode": "conservative_bytes",
+            "tokenizer_profile": self.counter.profile,
+            "input_token_limit": INPUT_TOKEN_LIMIT,
+            "output_reserve": OUTPUT_RESERVE,
+            "output_contract": "pass-block-logprobs-v1",
+            "response_format": self.output_format,
+            "remote_review": True,
+            "probability_semantics": "provider_reported_logprobs",
+        }
 
     async def context_counter(self):
         try:
             self.key_reader()  # Validate availability only; no paid/authentication request.
-            self.deployment.update(mode="ready", configured=True,
+            self.deployment.update(
+                mode="ready",
+                configured=True,
                 status_reason="Hosted review configured: policy, history and exact tool arguments leave this PC. "
-                              "No inference performed; authentication and required response data are checked on actual reviews.")
+                "No inference performed; authentication and required response data are checked on actual reviews.",
+            )
             return self.counter
         except (ValueError, OSError):
-            self.deployment.update(mode="unavailable", configured=False,
-                                   status_reason="Reviewer credential unavailable; check the selected environment variable or operator secret file.")
+            self.deployment.update(
+                mode="unavailable",
+                configured=False,
+                status_reason="Reviewer credential unavailable; check the selected environment variable or operator secret file.",
+            )
             return None
 
     async def review(self, messages):
@@ -80,41 +108,88 @@ class HostedSupervisor:
                 return Review(None, self.deployment["status_reason"], auto_approval_eligible=False)
             projected = messages if self.output_format == "text" else advisory_messages(messages)
             self.deployment["preflight_count"] = self.counter.count(projected)
-            payload = {"model": self.model, "messages": projected, "stream": False,
-                       "max_tokens": OUTPUT_RESERVE, "temperature": 0}
+            payload = {
+                "model": self.model,
+                "messages": projected,
+                "stream": False,
+                "max_tokens": OUTPUT_RESERVE,
+                "temperature": 0,
+            }
             if self.request_scores:
                 payload.update(logprobs=True, top_logprobs=20)
             if self.output_format != "text":
-                payload["response_format"] = ({"type": "json_schema", "json_schema": {
-                    "name": "firewall_review", "strict": True, "schema": ADVISORY_SCHEMA}}
-                    if self.output_format == "json_schema" else {"type": "json_object"})
-            data = await read_json(self.client, "POST", self.url + "/chat/completions", payload=payload,
-                                   headers={"Authorization": "Bearer " + self.key_reader()}, limit=2*1024*1024,
-                                   timeout=self.timeout)
-            self.deployment["request_binding"] = digest({"provider": self.provider, "model": self.model,
-                "endpoint": self.url, "format": self.output_format})
+                payload["response_format"] = (
+                    {
+                        "type": "json_schema",
+                        "json_schema": {"name": "firewall_review", "strict": True, "schema": ADVISORY_SCHEMA},
+                    }
+                    if self.output_format == "json_schema"
+                    else {"type": "json_object"}
+                )
+            data = await read_json(
+                self.client,
+                "POST",
+                self.url + "/chat/completions",
+                payload=payload,
+                headers={"Authorization": "Bearer " + self.key_reader()},
+                limit=2 * 1024 * 1024,
+                timeout=self.timeout,
+            )
+            self.deployment["request_binding"] = digest(
+                {"provider": self.provider, "model": self.model, "endpoint": self.url, "format": self.output_format}
+            )
             self.deployment["reported_model"] = data.get("model") if isinstance(data.get("model"), str) else None
             usage = data.get("usage")
-            if (not isinstance(usage, dict) or type(usage.get("prompt_tokens")) is not int
-                    or type(usage.get("completion_tokens")) is not int or usage["prompt_tokens"] <= 0
-                    or usage["completion_tokens"] < 0 or usage["completion_tokens"] > OUTPUT_RESERVE):
-                return Review(None, "Not reviewed: hosted response lacks valid bounded token usage.", auto_approval_eligible=False)
+            if (
+                not isinstance(usage, dict)
+                or type(usage.get("prompt_tokens")) is not int
+                or type(usage.get("completion_tokens")) is not int
+                or usage["prompt_tokens"] <= 0
+                or usage["completion_tokens"] < 0
+                or usage["completion_tokens"] > OUTPUT_RESERVE
+            ):
+                return Review(
+                    None, "Not reviewed: hosted response lacks valid bounded token usage.", auto_approval_eligible=False
+                )
             self.deployment["usage"] = {k: usage[k] for k in ("prompt_tokens", "completion_tokens")}
             if usage["prompt_tokens"] > INPUT_TOKEN_LIMIT:
-                raise ContextFull("Hosted reviewer reported input beyond the experimental input limit. No tools released.")
+                raise ContextFull(
+                    "Hosted reviewer reported input beyond the experimental input limit. No tools released."
+                )
             choices = data.get("choices")
             if not isinstance(choices, list) or len(choices) != 1 or not isinstance(choices[0], dict):
-                return Review(None, "Not reviewed: hosted response has an unsupported choice count.", auto_approval_eligible=False)
+                return Review(
+                    None, "Not reviewed: hosted response has an unsupported choice count.", auto_approval_eligible=False
+                )
             choice = choices[0]
             message = choice.get("message")
             if not isinstance(message, dict) or message.get("refusal") or message.get("function_call"):
-                return Review(None, "Not reviewed: hosted provider refused or returned a tool request.", auto_approval_eligible=False)
+                return Review(
+                    None,
+                    "Not reviewed: hosted provider refused or returned a tool request.",
+                    auto_approval_eligible=False,
+                )
             logprobs = choice.get("logprobs")
-            result = parse_review({"done": choice.get("finish_reason") == "stop", "done_reason": choice.get("finish_reason"),
-                "message": message, "logprobs": logprobs.get("content") if isinstance(logprobs, dict) else None}, allow_unscored=True)
-            self.deployment.update(mode="unavailable" if result.recommendation is None else "automatic" if result.pass_score is not None else "advisory",
+            result = parse_review(
+                {
+                    "done": choice.get("finish_reason") == "stop",
+                    "done_reason": choice.get("finish_reason"),
+                    "message": message,
+                    "logprobs": logprobs.get("content") if isinstance(logprobs, dict) else None,
+                },
+                allow_unscored=True,
+            )
+            self.deployment.update(
+                mode="unavailable"
+                if result.recommendation is None
+                else "automatic"
+                if result.pass_score is not None
+                else "advisory",
                 auto_approval_eligible=result.auto_approval_eligible,
-                status_reason="Actual response supplied the fixed PASS/BLOCK score." if result.pass_score is not None else result.confirmation_reason)
+                status_reason="Actual response supplied the fixed PASS/BLOCK score."
+                if result.pass_score is not None
+                else result.confirmation_reason,
+            )
             return result
         except ContextFull:
             raise
@@ -123,9 +198,14 @@ class HostedSupervisor:
             reason = "Hosted review failed (" + type(error).__name__ + ")."
             if isinstance(error, httpx.HTTPStatusError):
                 code = error.response.status_code
-                advice = {401: "Check the reviewer key.", 403: "Check model access and key permissions.",
-                    404: "Check endpoint and model name.", 429: "Rate limit reached; try later."}.get(code,
-                    "Check model/format/logprob support; operator ask mode requests no probabilities.")
+                advice = {
+                    401: "Check the reviewer key.",
+                    403: "Check model access and key permissions.",
+                    404: "Check endpoint and model name.",
+                    429: "Rate limit reached; try later.",
+                }.get(code, "Check model/format/logprob support; operator ask mode requests no probabilities.")
                 reason = f"Hosted review failed (HTTP {code}). {advice}"
-            self.deployment.update(mode="unavailable", status_reason=reason + " No retry or provider fallback was made.")
+            self.deployment.update(
+                mode="unavailable", status_reason=reason + " No retry or provider fallback was made."
+            )
             return Review(None, self.deployment["status_reason"], auto_approval_eligible=False)

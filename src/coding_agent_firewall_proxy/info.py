@@ -1,4 +1,5 @@
 """Read-only configuration and usage information without reviewer requests."""
+
 import argparse
 import os
 from pathlib import Path
@@ -19,8 +20,10 @@ def file_location(label, value):
 
 
 def main(argv):
-    parser = argparse.ArgumentParser(prog="coding-agent-firewall info",
-        description="Show configuration paths, reviewer selection and usage without loading a model or reading API keys.")
+    parser = argparse.ArgumentParser(
+        prog="coding-agent-firewall info",
+        description="Show configuration paths, reviewer selection and usage without loading a model or reading API keys.",
+    )
     parser.parse_args(argv)
     print(f"Coding Agent Firewall Proxy {__version__}")
     print("Experimental coding-agent tool-call review with standing rules, session journals and operator approvals.")
@@ -41,15 +44,29 @@ def main(argv):
         # Use the existing URL validators before displaying a destination. They
         # reject embedded credentials, query strings and fragments.
         from .reviewers.factory import create_reviewer
+
         create_reviewer(None, config)
         from .reviewers.hosted import endpoint
-        url = (config["supervisor_url"] if config["supervisor_provider"] == "ollama" else
-               endpoint(config["supervisor_provider"], config["supervisor_url"], config.get("supervisor_region") or "us-east-1"))
+
+        url = (
+            config["supervisor_url"]
+            if config["supervisor_provider"] == "ollama"
+            else endpoint(
+                config["supervisor_provider"], config["supervisor_url"], config.get("supervisor_region") or "us-east-1"
+            )
+        )
         print("Reviewer endpoint: " + url)
         if config["supervisor_provider"] == "bedrock":
             print("Reviewer region: " + (config.get("supervisor_region") or "us-east-1"))
         mode = config.get("supervisor_approval_mode") or "auto"
-        print("Reviewed actions: " + ("human confirmation" if mode == "ask" else "automatic PASS only with usable raw PASS/BLOCK probabilities strictly above 0.95; otherwise human confirmation"))
+        print(
+            "Reviewed actions: "
+            + (
+                "human confirmation"
+                if mode == "ask"
+                else "automatic PASS only with usable raw PASS/BLOCK probabilities strictly above 0.95; otherwise human confirmation"
+            )
+        )
         file_location("Operator policy", getattr(args, "policy", None))
         file_location("Standing permissions", getattr(args, "rules", None))
         print("Standing rules: DENY > ASK > ALLOW; unmatched calls go to review.")
@@ -63,7 +80,10 @@ def main(argv):
             file_location("Explicit operator credential file", config["supervisor_env_file"])
             print("That operator-managed file may contain plaintext credentials. Its contents are not displayed.")
         else:
-            print("Storage: environment variable " + (config.get("supervisor_key_env") or KEY_ENVIRONMENTS[config["supervisor_provider"]]))
+            print(
+                "Storage: environment variable "
+                + (config.get("supervisor_key_env") or KEY_ENVIRONMENTS[config["supervisor_provider"]])
+            )
             print("Setup saves the variable name; its value is supplied by your environment.")
         print("\nActive environment overrides")
         for field, variable in FIELDS.items():
@@ -79,6 +99,7 @@ def main(argv):
     from .harnesses.codex.launcher import default_state_dir as codex_state
     from .harnesses.opencode.launcher import default_state_dir as opencode_state
     from .state import state_path
+
     print("\nSession locations")
     print("Proxy journal: " + str(state_path().expanduser().resolve()))
     print("Codex default state root: " + str(codex_state()))

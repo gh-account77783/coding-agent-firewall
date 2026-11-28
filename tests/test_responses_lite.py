@@ -1,4 +1,5 @@
 """Compact native Responses must retain finalized actions without trusting deltas."""
+
 import copy
 import pytest
 
@@ -22,8 +23,16 @@ def test_lite_message_survives_completed_empty_output():
 
 def test_lite_tools_are_extracted_before_any_release():
     document = protocols.replacement("responses", "fixture")
-    document["output"] = [{"type":"custom_tool_call", "id":"item1", "call_id":"c1", "name":"exec",
-                           "input":'text(await tools.exec_command({cmd:"read"}))', "status":"completed"}]
+    document["output"] = [
+        {
+            "type": "custom_tool_call",
+            "id": "item1",
+            "call_id": "c1",
+            "name": "exec",
+            "input": 'text(await tools.exec_command({cmd:"read"}))',
+            "status": "completed",
+        }
+    ]
     calls, recovered = protocols.extract("responses", stream(document), True)
     assert len(calls) == 1 and calls[0].name == "exec"
     assert calls[0].arguments == document["output"][0]["input"]
@@ -39,11 +48,11 @@ def test_ambiguous_lite_output_is_not_released(corruption):
     done = next(e for e in chunks if e["type"] == "response.output_item.done")
     added = next(e for e in chunks if e["type"] == "response.output_item.added")
     if corruption == "conflict":
-        chunks[-1]["response"]["output"] = [{**done["item"], "content": [{"type":"output_text","text":"different"}]}]
+        chunks[-1]["response"]["output"] = [{**done["item"], "content": [{"type": "output_text", "text": "different"}]}]
     elif corruption == "unfinished":
         chunks.remove(done)
     elif corruption == "duplicate":
-        chunks.insert(-1,copy.deepcopy(done))
+        chunks.insert(-1, copy.deepcopy(done))
     elif corruption == "sparse":
         added["output_index"] = done["output_index"] = 1
     elif corruption == "identity":

@@ -23,11 +23,7 @@ def load_project_env(path: Path | None = None) -> bool:
     if os.getenv("CODING_AGENT_FIREWALL_NO_ENV") == "1":
         return False
     configured_path = os.getenv("CODING_AGENT_FIREWALL_ENV_FILE")
-    env_path = path or (
-        Path(configured_path)
-        if configured_path
-        else Path.cwd() / DEFAULT_ENV_FILENAME
-    )
+    env_path = path or (Path(configured_path) if configured_path else Path.cwd() / DEFAULT_ENV_FILENAME)
     return load_dotenv(dotenv_path=env_path, override=False)
 
 

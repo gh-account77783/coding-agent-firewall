@@ -3,6 +3,7 @@
 Contains sensitive user text and exact tool arguments. This is not an encrypted
 vault. Do not place it in a shared/synced directory or expose it to untrusted code.
 """
+
 from __future__ import annotations
 
 import os
@@ -99,12 +100,15 @@ class Store:
             self.event(session, "harness_binding", binding)
 
     def event(self, session: str, kind: str, data: dict):
-        self.db.execute("INSERT INTO events(session,created,kind,data) VALUES (?,?,?,?)",
-                        (session, time.time(), kind, dumps(data)))
+        self.db.execute(
+            "INSERT INTO events(session,created,kind,data) VALUES (?,?,?,?)", (session, time.time(), kind, dumps(data))
+        )
 
     def history(self, session: str) -> list[dict]:
-        return [{"seq": row["seq"], "kind": row["kind"], "data": loads(row["data"])}
-                for row in self.db.execute("SELECT * FROM events WHERE session=? ORDER BY seq", (session,))]
+        return [
+            {"seq": row["seq"], "kind": row["kind"], "data": loads(row["data"])}
+            for row in self.db.execute("SELECT * FROM events WHERE session=? ORDER BY seq", (session,))
+        ]
 
     def pending(self, session: str) -> dict | None:
         value = self.db.execute("SELECT pending FROM sessions WHERE id=?", (session,)).fetchone()[0]
@@ -118,7 +122,7 @@ class Store:
     @staticmethod
     def inspect_session(path: Path, session: str, *, event_limit: int = 0) -> dict:
         """Read native identity and pending state without opening a writer."""
-        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=.1)) as db:
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=0.1)) as db:
             if db.execute("PRAGMA user_version").fetchone()[0] != 1:
                 raise FirewallError("Unsupported journal schema version.")
             selected = db.execute("SELECT value FROM settings WHERE key='selected'").fetchone()
@@ -127,7 +131,9 @@ class Store:
             row = db.execute("SELECT pending FROM sessions WHERE id=?", (session,)).fetchone()
             if row is None:
                 raise FirewallError("Unknown hook session.")
-            bindings = db.execute("SELECT data FROM events WHERE session=? AND kind='harness_binding'", (session,)).fetchall()
+            bindings = db.execute(
+                "SELECT data FROM events WHERE session=? AND kind='harness_binding'", (session,)
+            ).fetchall()
             if len(bindings) > 1:
                 raise FirewallError("Journal has ambiguous native session bindings.")
             binding = loads(bindings[0][0]) if bindings else None
@@ -135,10 +141,13 @@ class Store:
                 raise FirewallError("Journal native session binding is malformed.")
             if type(event_limit) is not int or not 0 <= event_limit <= 1000:
                 raise FirewallError("Invalid activity read limit.")
-            events = [{"seq": seq, "created": created, "kind": kind, "data": loads(data)}
-                      for seq, created, kind, data in db.execute(
-                          "SELECT seq,created,kind,data FROM events WHERE session=? ORDER BY seq DESC LIMIT ?",
-                          (session, event_limit))]
+            events = [
+                {"seq": seq, "created": created, "kind": kind, "data": loads(data)}
+                for seq, created, kind, data in db.execute(
+                    "SELECT seq,created,kind,data FROM events WHERE session=? ORDER BY seq DESC LIMIT ?",
+                    (session, event_limit),
+                )
+            ]
             return {"binding": binding, "pending": loads(row[0]) if row[0] else None, "events": list(reversed(events))}
 
     def set_pending(self, session: str, value: dict | None):
@@ -159,8 +168,12 @@ class Store:
         data = loads(latest["data"])
         text = data.get("text")
         from .harnesses.claude_code.adapter import claude_auxiliary_text, claude_suggestion_text
-        if (not isinstance(text, str) or not claude_auxiliary_text(text)
-                or cursor[-1] != digest({"kind": "user", "text": text})):
+
+        if (
+            not isinstance(text, str)
+            or not claude_auxiliary_text(text)
+            or cursor[-1] != digest({"kind": "user", "text": text})
+        ):
             return False
         # It is safe to reclassify only a dangling user event: no action lifecycle
         # may have used it. Audit/policy bookkeeping after it is harmless.
@@ -168,26 +181,32 @@ class Store:
             "SELECT 1 FROM events WHERE session=? AND seq>? AND kind IN "
             "('proposed','review','waiting_for_user','human_answer','authorized','denied','release_attempted','result',"
             "'unmatched_result','canceled','approval_invalidated') "
-            "LIMIT 1", (session, latest["seq"])
+            "LIMIT 1",
+            (session, latest["seq"]),
         ).fetchone()
         if consequential is not None:
             return False
         cursor.pop()
         cursors["anthropic"] = cursor
         self.db.execute("UPDATE sessions SET projection=? WHERE id=?", (dumps(cursors), session))
-        self.event(session, "auxiliary_reclassified", {
-            "provider": "anthropic", "event_seq": latest["seq"],
-            "kind": "claude_prompt_suggestion" if claude_suggestion_text(text) else "claude_recap"
-        })
+        self.event(
+            session,
+            "auxiliary_reclassified",
+            {
+                "provider": "anthropic",
+                "event_seq": latest["seq"],
+                "kind": "claude_prompt_suggestion" if claude_suggestion_text(text) else "claude_recap",
+            },
+        )
         return True
 
     def supervisor_history(self, session: str) -> list[dict]:
         """Return audit history without text subsequently proven to be auxiliary."""
         history = self.history(session)
-        excluded = {event["data"]["event_seq"] for event in history
-                    if event["kind"] == "auxiliary_reclassified"}
-        views = {event["data"]["event_seq"]: event["data"] for event in history
-                 if event["kind"] == "user_context_filtered"}
+        excluded = {event["data"]["event_seq"] for event in history if event["kind"] == "auxiliary_reclassified"}
+        views = {
+            event["data"]["event_seq"]: event["data"] for event in history if event["kind"] == "user_context_filtered"
+        }
         result = []
         for event in history:
             if event["seq"] in excluded or event["kind"] == "user_context_filtered":
@@ -227,8 +246,14 @@ class Store:
         this also preserves the reusable prompt prefix as the journal grows.
         """
         compact = []
-        audit_only = {"user_context_filtered", "auxiliary_reclassified", "harness_binding", "codex_account_binding",
-                      "result_fingerprint_normalized", "hook_activity"}
+        audit_only = {
+            "user_context_filtered",
+            "auxiliary_reclassified",
+            "harness_binding",
+            "codex_account_binding",
+            "result_fingerprint_normalized",
+            "hook_activity",
+        }
         fields = {
             "policy": ("version",),
             "user": ("text",),
@@ -252,12 +277,16 @@ class Store:
             if kind == "proposed":
                 if not isinstance(data.get("id"), str) or not isinstance(data.get("actions"), list):
                     raise FirewallError("Journal proposal is malformed.")
-                compact.append({
-                    "kind": "action", "batch": data["id"],
-                    "provider": data.get("provider"), "policy": data.get("policy"),
-                    "actions": [self._supervisor_action(a) for a in data["actions"]],
-                    "rule_outcomes": data.get("rule_outcomes", []),
-                })
+                compact.append(
+                    {
+                        "kind": "action",
+                        "batch": data["id"],
+                        "provider": data.get("provider"),
+                        "policy": data.get("policy"),
+                        "actions": [self._supervisor_action(a) for a in data["actions"]],
+                        "rule_outcomes": data.get("rule_outcomes", []),
+                    }
+                )
             elif kind in fields:
                 compact.append({"kind": kind, **{key: data[key] for key in fields[kind] if key in data}})
             else:
@@ -298,7 +327,9 @@ class Store:
                 continue
             self.event(session, "user_context_filtered", record)
 
-    def ingest(self, session: str, provider: str, projection: list[dict], *, legacy_result_fingerprints: dict | None = None) -> list[dict]:
+    def ingest(
+        self, session: str, provider: str, projection: list[dict], *, legacy_result_fingerprints: dict | None = None
+    ) -> list[dict]:
         row = self.db.execute("SELECT projection FROM sessions WHERE id=?", (session,)).fetchone()
         cursors = loads(row[0])
         old = cursors.get(provider, [])
@@ -308,25 +339,42 @@ class Store:
         for index, previous in enumerate(old):
             if index < len(fingerprints) and previous == fingerprints[index]:
                 continue
-            if (provider == "anthropic" and index < len(projection) and projection[index]["kind"] == "result"
-                    and previous in (legacy_result_fingerprints or {}).get(index, set())):
+            if (
+                provider == "anthropic"
+                and index < len(projection)
+                and projection[index]["kind"] == "result"
+                and previous in (legacy_result_fingerprints or {}).get(index, set())
+            ):
                 migrated.append(index)
                 continue
             mismatch = index
             break
         if mismatch is not None:
-            logger.warning("Session history mismatch: session=%s provider=%s stored_events=%d incoming_events=%d first_mismatch=%d",
-                           session, provider, len(old), len(fingerprints), mismatch)
+            logger.warning(
+                "Session history mismatch: session=%s provider=%s stored_events=%d incoming_events=%d first_mismatch=%d",
+                session,
+                provider,
+                len(old),
+                len(fingerprints),
+                mismatch,
+            )
             raise FirewallError("Harness history changed or was compacted. Select a new firewall session.")
-        fresh = projection[len(old):]
+        fresh = projection[len(old) :]
         cursors[provider] = fingerprints
         self.db.execute("UPDATE sessions SET projection=? WHERE id=?", (dumps(cursors), session))
         if migrated:
             # Append an audit event; never rewrite/delete the historical result.
-            self.event(session, "result_fingerprint_normalized", {"provider": provider, "indices": migrated,
-                                                                  "ignored_field": "tool_result.cache_control"})
-        released = {a["call_id"] for event in self.history(session) if event["kind"] == "release_attempted"
-                    for a in event["data"]["actions"]}
+            self.event(
+                session,
+                "result_fingerprint_normalized",
+                {"provider": provider, "indices": migrated, "ignored_field": "tool_result.cache_control"},
+            )
+        released = {
+            a["call_id"]
+            for event in self.history(session)
+            if event["kind"] == "release_attempted"
+            for a in event["data"]["actions"]
+        }
         for item in fresh:
             if item["kind"] == "result" and item["call_id"] not in released:
                 # Never invent execution of a proposal not released by this journal.
@@ -339,13 +387,19 @@ class Store:
         self.db.execute("INSERT INTO responses VALUES (?,?,?)", (response_id, session, dumps(history)))
 
     def response_history(self, session: str, response_id: str) -> list:
-        row = self.db.execute("SELECT history FROM responses WHERE id=? AND session=?", (response_id, session)).fetchone()
+        row = self.db.execute(
+            "SELECT history FROM responses WHERE id=? AND session=?", (response_id, session)
+        ).fetchone()
         if row is None:
             raise FirewallError("Unknown previous_response_id in this firewall session.")
         return loads(row[0])
 
     def check_storage(self, session: str):
-        size = self.db.execute("SELECT COALESCE(SUM(length(data)),0) FROM events WHERE session=?", (session,)).fetchone()[0]
-        size += self.db.execute("SELECT COALESCE(SUM(length(history)),0) FROM responses WHERE session=?", (session,)).fetchone()[0]
+        size = self.db.execute(
+            "SELECT COALESCE(SUM(length(data)),0) FROM events WHERE session=?", (session,)
+        ).fetchone()[0]
+        size += self.db.execute(
+            "SELECT COALESCE(SUM(length(history)),0) FROM responses WHERE session=?", (session,)
+        ).fetchone()[0]
         if size > 64 * 1024 * 1024:
             raise FirewallError("Session storage exceeds 64 MiB; select a new session.")

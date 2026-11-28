@@ -1,4 +1,5 @@
 """Operator-owned settings shared by onboarding and every launch path."""
+
 from __future__ import annotations
 
 import json
@@ -11,10 +12,23 @@ from .contracts import FirewallError, loads
 from .rules import read_small
 
 
-REVIEW_FIELDS = ("provider", "url", "model", "env_file", "key_env", "region", "format",
-                 "credential_ref", "approval_mode", "calibration")
-FIELDS = {"rules": "FIREWALL_RULES", "policy": "FIREWALL_POLICY",
-          **{"supervisor_" + field: "SUPERVISOR_" + field.upper() for field in REVIEW_FIELDS}}
+REVIEW_FIELDS = (
+    "provider",
+    "url",
+    "model",
+    "env_file",
+    "key_env",
+    "region",
+    "format",
+    "credential_ref",
+    "approval_mode",
+    "calibration",
+)
+FIELDS = {
+    "rules": "FIREWALL_RULES",
+    "policy": "FIREWALL_POLICY",
+    **{"supervisor_" + field: "SUPERVISOR_" + field.upper() for field in REVIEW_FIELDS},
+}
 
 
 def config_directory():
@@ -37,9 +51,15 @@ def load_settings():
 
 
 def validate_settings(data):
-    if (not isinstance(data, dict) or data.get("version") != 1 or type(data.get("version")) is not int
-            or set(data) - {"version", "harnesses", "codex_path", "opencode_path", *FIELDS}):
-        raise FirewallError("Invalid saved settings. Repair or move the operator settings.json file before running setup.")
+    if (
+        not isinstance(data, dict)
+        or data.get("version") != 1
+        or type(data.get("version")) is not int
+        or set(data) - {"version", "harnesses", "codex_path", "opencode_path", *FIELDS}
+    ):
+        raise FirewallError(
+            "Invalid saved settings. Repair or move the operator settings.json file before running setup."
+        )
     if any(not isinstance(value, str) for key, value in data.items() if key not in {"version", "harnesses"}):
         raise FirewallError("Saved settings require string values.")
     harnesses = data.get("harnesses", [])
@@ -81,17 +101,27 @@ def launch_defaults(args, previous=None, *, env=None):
     saved = load_settings()
     previous = previous or {}
     baseline = {**saved, **previous}
-    provider = (getattr(args, "supervisor_provider", None) or previous.get("supervisor_provider")
-                or env.get("SUPERVISOR_PROVIDER") or saved.get("supervisor_provider", "ollama"))
+    provider = (
+        getattr(args, "supervisor_provider", None)
+        or previous.get("supervisor_provider")
+        or env.get("SUPERVISOR_PROVIDER")
+        or saved.get("supervisor_provider", "ollama")
+    )
     changed = provider != baseline.get("supervisor_provider", "ollama")
     for field, variable in FIELDS.items():
         if getattr(args, field, None) is not None:
             continue
-        if field in previous and not (changed and field.startswith("supervisor_") and field != "supervisor_approval_mode"):
+        if field in previous and not (
+            changed and field.startswith("supervisor_") and field != "supervisor_approval_mode"
+        ):
             value = previous[field]
         elif variable in env:
             value = env[variable]
-        elif changed and field.startswith("supervisor_") and field not in ("supervisor_provider", "supervisor_approval_mode"):
+        elif (
+            changed
+            and field.startswith("supervisor_")
+            and field not in ("supervisor_provider", "supervisor_approval_mode")
+        ):
             value = ""
         else:
             value = baseline.get(field)

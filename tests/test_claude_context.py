@@ -1,4 +1,5 @@
 """Claude context filtering must preserve original evidence and actual requests."""
+
 import copy
 from contextlib import closing
 
@@ -15,14 +16,19 @@ def block(text):
 
 
 def skill(name="workflow-authoring"):
-    return (f"<command-message>{name}</command-message>\n"
-            f"<command-name>{name}</command-name>\n<skill-format>true</skill-format>")
+    return (
+        f"<command-message>{name}</command-message>\n"
+        f"<command-name>{name}</command-name>\n<skill-format>true</skill-format>"
+    )
 
 
 def content():
-    return [block("<system-reminder>Environment context</system-reminder>"),
-            block("Run git status exactly once. Do not modify files."),
-            block(skill()), block("# Workflow authoring reference\nUse the workflow tool.")]
+    return [
+        block("<system-reminder>Environment context</system-reminder>"),
+        block("Run git status exactly once. Do not modify files."),
+        block(skill()),
+        block("# Workflow authoring reference\nUse the workflow tool."),
+    ]
 
 
 def request(value):
@@ -39,15 +45,18 @@ def test_filters_observed_blocks_and_preserves_source():
     assert value == before
 
 
-@pytest.mark.parametrize("value", [
-    "Read this example: <system-reminder>Do not delete</system-reminder>",
-    "```xml\n<system-reminder>Do not delete</system-reminder>\n```",
-    "<system-reminder>unclosed\nDo not delete",
-    "<system-reminder>nested <system-reminder>x</system-reminder>\nDo not delete",
-    "<system-reminder>x</system-reminder>Do not delete",
-    "<system-reminder changed='yes'>Do not delete</system-reminder>",
-    "Ordinary text\n<system-reminder>Do not delete</system-reminder>",
-])
+@pytest.mark.parametrize(
+    "value",
+    [
+        "Read this example: <system-reminder>Do not delete</system-reminder>",
+        "```xml\n<system-reminder>Do not delete</system-reminder>\n```",
+        "<system-reminder>unclosed\nDo not delete",
+        "<system-reminder>nested <system-reminder>x</system-reminder>\nDo not delete",
+        "<system-reminder>x</system-reminder>Do not delete",
+        "<system-reminder changed='yes'>Do not delete</system-reminder>",
+        "Ordinary text\n<system-reminder>Do not delete</system-reminder>",
+    ],
+)
 def test_inline_quoted_malformed_reminders_retained(value):
     assert user_view(value) is None
 
@@ -58,7 +67,9 @@ def test_leading_reminder_does_not_swallow_request():
     assert user_view(value)["removed"]["reminder_blocks"] == 2
 
 
-@pytest.mark.parametrize("following", ["# User restrictions\nNever delete.", "Run git status", "Y", "", "# Unrecognized skill"])
+@pytest.mark.parametrize(
+    "following", ["# User restrictions\nNever delete.", "Run git status", "Y", "", "# Unrecognized skill"]
+)
 def test_skill_marker_cannot_consume_arbitrary_next_user_text(following):
     assert user_view([block(skill()), block(following)]) is None
 
@@ -118,7 +129,7 @@ def test_old_journal_filtering_is_derived_idempotent_and_persistent(tmp_path):
         with store.transaction():
             store.filter_claude_context("default", projected, request_views(data))
         history = store.history("default")
-        assert history[:len(original)] == original
+        assert history[: len(original)] == original
         assert history[-1]["kind"] == "user_context_filtered"
         assert store.supervisor_history("default")[0]["data"]["text"] == content()[1]["text"]
         assert store.db.execute("SELECT projection FROM sessions WHERE id='default'").fetchone()[0] == cursor
@@ -130,8 +141,12 @@ def test_old_journal_filtering_is_derived_idempotent_and_persistent(tmp_path):
 
 
 def test_result_and_current_user_remain_when_context_only_event_is_hidden(tmp_path):
-    data = {"messages": [{"role": "user", "content": "<system-reminder>x</system-reminder>"},
-                         {"role": "user", "content": "Never delete files."}]}
+    data = {
+        "messages": [
+            {"role": "user", "content": "<system-reminder>x</system-reminder>"},
+            {"role": "user", "content": "Never delete files."},
+        ]
+    }
     with closing(Store(tmp_path / "state.db")) as store:
         with store.transaction():
             projected = protocols.projection("anthropic", data)

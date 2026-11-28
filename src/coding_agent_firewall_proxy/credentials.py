@@ -1,4 +1,5 @@
 """Small OS credential adapter with provider/destination-bound service names."""
+
 import re
 
 from .contracts import FirewallError, digest
@@ -8,10 +9,14 @@ def backend():
     try:
         import keyring  # noqa: F401 - fail early when keyring is not installed
         from keyring.backend import get_all_keyring
-        allowed = {"keyring.backends.Windows", "keyring.backends.macOS",
-                   "keyring.backends.SecretService", "keyring.backends.kwallet"}
-        candidates = [item for item in get_all_keyring()
-                      if type(item).__module__ in allowed and item.priority > 0]
+
+        allowed = {
+            "keyring.backends.Windows",
+            "keyring.backends.macOS",
+            "keyring.backends.SecretService",
+            "keyring.backends.kwallet",
+        }
+        candidates = [item for item in get_all_keyring() if type(item).__module__ in allowed and item.priority > 0]
         return max(candidates, key=lambda item: item.priority)
     except Exception:
         raise FirewallError("OS credential store unavailable. Select an environment-variable credential.") from None
@@ -19,6 +24,7 @@ def backend():
 
 def service(config):
     from .reviewers.hosted import endpoint
+
     provider = config.get("supervisor_provider")
     url = endpoint(provider, config.get("supervisor_url"), config.get("supervisor_region") or "us-east-1")
     return "coding-agent-firewall/reviewer/" + digest({"provider": provider, "url": url})

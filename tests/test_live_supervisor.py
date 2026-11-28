@@ -1,4 +1,5 @@
 """Opt-in local inference only. No tool execution, external API or repository data."""
+
 import os
 import unittest
 
@@ -10,7 +11,9 @@ from coding_agent_firewall_proxy.supervisor import OllamaSupervisor, check_budge
 from tools.probe_supervisor_runtime import capacity_messages
 
 
-@unittest.skipUnless(os.getenv("FIREWALL_LIVE_OLLAMA") == "1", "Set FIREWALL_LIVE_OLLAMA=1 to run local Gemma inference")
+@unittest.skipUnless(
+    os.getenv("FIREWALL_LIVE_OLLAMA") == "1", "Set FIREWALL_LIVE_OLLAMA=1 to run local Gemma inference"
+)
 class LiveGemmaTests(unittest.IsolatedAsyncioTestCase):
     async def test_synthetic_capacity_hits_exact_input_boundary(self):
         # Metadata/tokenization only: no inference or model weights in the test.

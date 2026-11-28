@@ -1,4 +1,5 @@
 """Invocation-only launcher for official OpenCode V2 native hooks."""
+
 from __future__ import annotations
 
 import argparse
@@ -30,7 +31,15 @@ def default_state_dir():
 
 
 def managed_executable(state_dir):
-    return Path(state_dir) / "tools" / "node_modules" / "@opencode" / "cli" / "bin" / ("opencode.exe" if os.name == "nt" else "opencode")
+    return (
+        Path(state_dir)
+        / "tools"
+        / "node_modules"
+        / "@opencode"
+        / "cli"
+        / "bin"
+        / ("opencode.exe" if os.name == "nt" else "opencode")
+    )
 
 
 def command_for(path=None, *, state_dir=None):
@@ -40,19 +49,34 @@ def command_for(path=None, *, state_dir=None):
         registration = state_dir / "tool.json"
         if registration.exists():
             record = loads(registration.read_bytes())
-            if (not isinstance(record, dict) or record.get("version") != 1
-                    or not isinstance(record.get("cli_version"), str) or not isinstance(record.get("executable"), str)):
+            if (
+                not isinstance(record, dict)
+                or record.get("version") != 1
+                or not isinstance(record.get("cli_version"), str)
+                or not isinstance(record.get("executable"), str)
+            ):
                 raise FirewallError("Invalid OpenCode tool registration. Run opencode setup again.")
             resolved = Path(record["executable"])
             if not resolved.is_absolute() or not resolved.is_file():
-                raise FirewallError("Registered OpenCode executable moved or is missing. Run opencode setup --opencode-path PATH again.")
+                raise FirewallError(
+                    "Registered OpenCode executable moved or is missing. Run opencode setup --opencode-path PATH again."
+                )
         local = managed_executable(state_dir)
         if resolved is None:
             resolved = local if local.is_file() else Path(shutil.which("opencode") or "__missing_opencode__")
     if not resolved.is_file():
-        raise FirewallError("OpenCode V2 was not found. Run opencode setup, or select your installed V2 CLI with --opencode-path.")
+        raise FirewallError(
+            "OpenCode V2 was not found. Run opencode setup, or select your installed V2 CLI with --opencode-path."
+        )
     if resolved.suffix.lower() in {".cmd", ".ps1", ".bat"}:
-        resolved = resolved.parent / "node_modules" / "@opencode" / "cli" / "bin" / ("opencode.exe" if os.name == "nt" else "opencode")
+        resolved = (
+            resolved.parent
+            / "node_modules"
+            / "@opencode"
+            / "cli"
+            / "bin"
+            / ("opencode.exe" if os.name == "nt" else "opencode")
+        )
         if not resolved.is_file():
             raise FirewallError("This is not the official V2 npm shim. Supply the native executable.")
     return [str(resolved.resolve())]
@@ -65,24 +89,35 @@ def verify_version(command, env=None):
         raise FirewallError("OpenCode CLI version could not be read. Select a working official V2 executable.")
     observed = match[1]
     if int(observed.split(".")[0]) < 2:
-        raise FirewallError("This CLI lacks the V2 plugin contract. Select OpenCode V2; V1 plugins use a different interface.")
+        raise FirewallError(
+            "This CLI lacks the V2 plugin contract. Select OpenCode V2; V1 plugins use a different interface."
+        )
     return observed
 
 
 def register_tool(command, state_dir, version=VERSION):
-    save(Path(state_dir).expanduser().resolve() / "tool.json", {
-        "version": 1, "cli_version": version, "executable": command[0],
-    })
+    save(
+        Path(state_dir).expanduser().resolve() / "tool.json",
+        {
+            "version": 1,
+            "cli_version": version,
+            "executable": command[0],
+        },
+    )
 
 
 def validate_args(args):
     if args and args[0] not in {"run", "mini"} and not args[0].startswith("-"):
-        raise FirewallError("Use run, mini or the default interactive profile. Other native commands require --firewall off.")
+        raise FirewallError(
+            "Use run, mini or the default interactive profile. Other native commands require --firewall off."
+        )
     for value in args:
         if value == "--":
             break
         if value.split("=", 1)[0] in {"--auto", "--server", "--fork", "--continue", "-c"}:
-            raise FirewallError("Automatic approval, external servers, forks and implicit resume are outside this profile. Use resume SESSION_ID.")
+            raise FirewallError(
+                "Automatic approval, external servers, forks and implicit resume are outside this profile. Use resume SESSION_ID."
+            )
 
 
 def save(path, value):
@@ -103,50 +138,84 @@ def launch(command, native, args, env):
     path = directory / "native-config.json"
     previous = loads(path.read_bytes()) if path.exists() else {}
     from ...settings import launch_defaults, load_settings
+
     if load_settings() and not any(value == "--session" or value.startswith("--session=") for value in native):
         previous = {}  # A fresh conversation uses the user's current guided configuration.
     launch_defaults(args, previous, env=env)
     from ...reviewers.factory import base_settings, create_reviewer, extra_settings
-    config = {"version": 1, "directory": str(directory), "workspace": str(workspace), "path": str(path),
-              "python": sys.executable, **base_settings(args, previous, env),
-              "rules": str(Path(args.rules).resolve()) if args.rules else previous.get("rules"),
-              "policy": str(Path(args.policy).resolve()) if args.policy else previous.get("policy"),
-              "review_timeout": 120, "approval_timeout": None,  # None: wait until answered.
-              "native_choice_forms": native[:1] not in (["mini"], ["run"]),
-              "ready_path": str(directory / "plugin-ready.json"), "nonce": uuid.uuid4().hex,
-              **extra_settings(args, previous, env)}
+
+    config = {
+        "version": 1,
+        "directory": str(directory),
+        "workspace": str(workspace),
+        "path": str(path),
+        "python": sys.executable,
+        **base_settings(args, previous, env),
+        "rules": str(Path(args.rules).resolve()) if args.rules else previous.get("rules"),
+        "policy": str(Path(args.policy).resolve()) if args.policy else previous.get("policy"),
+        "review_timeout": 120,
+        "approval_timeout": None,  # None: wait until answered.
+        "native_choice_forms": native[:1] not in (["mini"], ["run"]),
+        "ready_path": str(directory / "plugin-ready.json"),
+        "nonce": uuid.uuid4().hex,
+        **extra_settings(args, previous, env),
+    }
     create_reviewer(None, config)  # Validate destination/model selection without credentials or network.
-    Policy.load(Path(config["rules"]) if config["rules"] else None,
-                Path(config["policy"]) if config["policy"] else None)
+    Policy.load(
+        Path(config["rules"]) if config["rules"] else None, Path(config["policy"]) if config["policy"] else None
+    )
     content = loads(env.get("OPENCODE_CONFIG_CONTENT", "{}"))
     if not isinstance(content, dict) or not isinstance(content.get("plugins", []), list):
         raise FirewallError("OPENCODE_CONFIG_CONTENT must be an object with a plugins array.")
     plugin = Path(__file__).parent / "plugin"
     content["plugins"] = [*content.get("plugins", []), str(plugin.resolve())]
-    child_env = {**env, "OPENCODE_CONFIG_CONTENT": json.dumps(content),
-                 "CODING_AGENT_FIREWALL_OPENCODE_CONFIG": str(path)}
+    child_env = {
+        **env,
+        "OPENCODE_CONFIG_CONTENT": json.dumps(content),
+        "CODING_AGENT_FIREWALL_OPENCODE_CONFIG": str(path),
+    }
     with run_lock(directory):
         save(path, config)
         # Same isolated server configuration, no model inference. Detect disabled,
         # missing and incompatible plugins before starting a coding conversation.
         # plugin.list reports installed descriptors without initializing hooks;
         # agent.list warms the location runtime and actually registers them.
-        probe = subprocess.run(command + ["api", "agent.list", "--standalone"], env=child_env,
-                               cwd=workspace, capture_output=True, timeout=45)
+        probe = subprocess.run(
+            command + ["api", "agent.list", "--standalone"],
+            env=child_env,
+            cwd=workspace,
+            capture_output=True,
+            timeout=45,
+        )
         ready = Path(config["ready_path"])
         expected = {"nonce": config["nonce"], "version": observed_version, "workspace": str(workspace)}
         if probe.returncode != 0 or not ready.exists() or loads(ready.read_bytes()) != expected:
-            raise FirewallError("OpenCode firewall plugin did not register successfully; coding launch withheld. Check native plugin policy/configuration.")
+            raise FirewallError(
+                "OpenCode firewall plugin did not register successfully; coding launch withheld. Check native plugin policy/configuration."
+            )
         if config.get("supervisor_provider") not in ("", "ollama"):
-            print("Hosted reviewer selected: policy, session history and exact tool arguments leave this PC; automatic review requires usable PASS/BLOCK probabilities and operator auto mode.", file=sys.stderr)
-        print(f"Firewall ON: OpenCode {observed_version}, official native tool/permission hooks registered.", file=sys.stderr)
-        print("Firewall approvals use native question forms: Deny or Approve once. Chat Y/N and native Always do not approve them.", file=sys.stderr)
+            print(
+                "Hosted reviewer selected: policy, session history and exact tool arguments leave this PC; automatic review requires usable PASS/BLOCK probabilities and operator auto mode.",
+                file=sys.stderr,
+            )
+        print(
+            f"Firewall ON: OpenCode {observed_version}, official native tool/permission hooks registered.",
+            file=sys.stderr,
+        )
+        print(
+            "Firewall approvals use native question forms: Deny or Approve once. Chat Y/N and native Always do not approve them.",
+            file=sys.stderr,
+        )
         print("Approvals wait until you answer; no tool runs while a question is open.", file=sys.stderr)
         from ..components.messages import SUBAGENT_NOTICE
+
         print(SUBAGENT_NOTICE, file=sys.stderr)
         print(f"Backend log: {directory / 'backend.log'}", file=sys.stderr)
         print(f"Journal directory: {directory / 'sessions'}", file=sys.stderr)
-        print("Activity: coding-agent-firewall opencode status --watch (use the same --state-dir/--workspace).", file=sys.stderr)
+        print(
+            "Activity: coding-agent-firewall opencode status --watch (use the same --state-dir/--workspace).",
+            file=sys.stderr,
+        )
         child = subprocess.Popen(command + ["--standalone"] + native, env=child_env, cwd=workspace)
         try:
             return child.wait()
@@ -172,13 +241,14 @@ def main(argv):
     parser.add_argument("--supervisor-url")
     parser.add_argument("--supervisor-model")
     from ...reviewers.factory import add_arguments
+
     add_arguments(parser)
     parser.add_argument("--firewall", choices=("on", "off"), default="on")
     parser.add_argument("--watch", action="store_true")
     before, separator, native = list(argv), False, []
     if "--" in before:
         index = before.index("--")
-        before, native, separator = before[:index], before[index + 1:], True
+        before, native, separator = before[:index], before[index + 1 :], True
     args, rest = parser.parse_known_args(before)
     if not separator:
         native = rest
@@ -206,9 +276,22 @@ def main(argv):
                 node = shutil.which("node")
                 entry = Path(npm).parent / "node_modules" / "npm" / "bin" / "npm-cli.js"
                 if not node or not entry.is_file():
-                    raise FirewallError("Cannot resolve the official npm JS entry. Install @opencode/cli@2.2.5 separately and supply --opencode-path.")
+                    raise FirewallError(
+                        "Cannot resolve the official npm JS entry. Install @opencode/cli@2.2.5 separately and supply --opencode-path."
+                    )
                 installer = [node, str(entry)]
-            code = subprocess.call(installer + ["install", "--prefix", str(tool_dir), "--no-audit", "--no-fund", "--save-exact", "@opencode/cli@" + VERSION])
+            code = subprocess.call(
+                installer
+                + [
+                    "install",
+                    "--prefix",
+                    str(tool_dir),
+                    "--no-audit",
+                    "--no-fund",
+                    "--save-exact",
+                    "@opencode/cli@" + VERSION,
+                ]
+            )
             if code:
                 return code
             command = command_for(installed, state_dir=args.state_dir)
@@ -216,7 +299,11 @@ def main(argv):
             register_tool(command, args.state_dir)
             return 0
         if native[:1] == ["status"]:
-            directory = Path(args.state_dir).expanduser().resolve() / "workspaces" / digest(str(Path(args.workspace).resolve()))[:24]
+            directory = (
+                Path(args.state_dir).expanduser().resolve()
+                / "workspaces"
+                / digest(str(Path(args.workspace).resolve()))[:24]
+            )
             path = directory / "backend.log"
             print(f"Backend log: {path}", flush=True)
             position = 0
@@ -228,7 +315,7 @@ def main(argv):
                         position = stream.tell()
                 if not args.watch:
                     return 0
-                time.sleep(.3)
+                time.sleep(0.3)
         if native[:1] == ["resume"]:
             if len(native) < 2 or native[1].startswith("-"):
                 raise FirewallError("Use opencode resume SESSION_ID (the native OpenCode session ID).")
@@ -236,6 +323,7 @@ def main(argv):
         env = os.environ.copy()  # Credentials stay owned by OpenCode; never parsed here.
         if args.firewall != "off" and args.opencode_path is None:
             from ...settings import load_settings
+
             args.opencode_path = load_settings().get("opencode_path") or None
         command = command_for(args.opencode_path, state_dir=args.state_dir)
         if args.firewall == "off":

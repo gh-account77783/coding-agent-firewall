@@ -1,4 +1,5 @@
 """Only outer Anthropic cache annotations may vary in recorded tool results."""
+
 import copy
 from contextlib import closing
 
@@ -13,8 +14,12 @@ MARKERS = (None, *protocols.ANTHROPIC_CACHE_MARKERS)
 
 
 def output(marker=None):
-    value = {"type": "tool_result", "tool_use_id": "call_test", "is_error": False,
-             "content": '{"cache_control":"APPLICATION_DATA", "status":"ok"}'}
+    value = {
+        "type": "tool_result",
+        "tool_use_id": "call_test",
+        "is_error": False,
+        "content": '{"cache_control":"APPLICATION_DATA", "status":"ok"}',
+    }
     if marker is not None:
         value["cache_control"] = marker
     return value
@@ -22,8 +27,7 @@ def output(marker=None):
 
 def project(value):
     proofs = {}
-    request = {"messages": [{"role": "user", "content": "Read status"},
-                            {"role": "user", "content": [value]}]}
+    request = {"messages": [{"role": "user", "content": "Read status"}, {"role": "user", "content": [value]}]}
     return protocols.projection("anthropic", request, legacy_result_fingerprints=proofs), proofs
 
 
@@ -38,9 +42,17 @@ def test_outer_marker_does_not_change_projection_or_original(marker):
     assert record[1]["content_hash"] == digest(output())
 
 
-@pytest.mark.parametrize("marker", [None, "ephemeral", {}, {"type": "other"},
-                                    {"type": "ephemeral", "ttl": "24h"},
-                                    {"type": "ephemeral", "extra": "ignored?"}])
+@pytest.mark.parametrize(
+    "marker",
+    [
+        None,
+        "ephemeral",
+        {},
+        {"type": "other"},
+        {"type": "ephemeral", "ttl": "24h"},
+        {"type": "ephemeral", "extra": "ignored?"},
+    ],
+)
 def test_unknown_explicit_cache_marker_fails_closed(marker):
     value = {**output(), "cache_control": marker}
     with pytest.raises(FirewallError, match="cache_control"):
@@ -68,7 +80,7 @@ def test_legacy_migration_proves_only_cache_changed(tmp_path, old_marker, new_ma
             fresh = store.ingest("default", "anthropic", record, legacy_result_fingerprints=proofs)
         assert fresh == [record[-1]]
         history = store.history("default")
-        assert history[:len(history_before)] == history_before
+        assert history[: len(history_before)] == history_before
         assert len([e for e in history if e["kind"] == "result"]) == 1
         assert len([e for e in history if e["kind"] == "release_attempted"]) == 1
         events = [e for e in history if e["kind"] == "result_fingerprint_normalized"]
@@ -82,9 +94,18 @@ def test_legacy_migration_proves_only_cache_changed(tmp_path, old_marker, new_ma
         assert store.history("default") == history
 
 
-@pytest.mark.parametrize("field,value", [("content", "changed"), ("tool_use_id", "different"),
-    ("is_error", True), ("exit_code", 9), ("status", "failed"), ("unknown_field", "new"),
-    ("content", '{"cache_control":"CHANGED_APPLICATION_DATA", "status":"ok"}')])
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("content", "changed"),
+        ("tool_use_id", "different"),
+        ("is_error", True),
+        ("exit_code", 9),
+        ("status", "failed"),
+        ("unknown_field", "new"),
+        ("content", '{"cache_control":"CHANGED_APPLICATION_DATA", "status":"ok"}'),
+    ],
+)
 def test_cache_migration_cannot_hide_result_changes(tmp_path, field, value):
     with closing(Store(tmp_path / "state.db")) as store:
         seed_legacy(store, {"type": "ephemeral", "ttl": "1h"})
@@ -105,8 +126,12 @@ def test_partial_migration_rolls_back_if_later_history_changes(tmp_path):
         record, proofs = project(output())
         with pytest.raises(FirewallError):
             with store.transaction():
-                store.ingest("default", "anthropic", record + [{"kind": "user", "text": "rewritten task"}],
-                             legacy_result_fingerprints=proofs)
+                store.ingest(
+                    "default",
+                    "anthropic",
+                    record + [{"kind": "user", "text": "rewritten task"}],
+                    legacy_result_fingerprints=proofs,
+                )
         assert store.history("default") == before
 
 

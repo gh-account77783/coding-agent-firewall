@@ -1,4 +1,5 @@
 """Native OpenCode policy/lifecycle boundaries, independent of provider transport."""
+
 import asyncio
 import json
 import time
@@ -16,9 +17,16 @@ from coding_agent_firewall_proxy.rules import DEFAULT_RULES
 def adapter(tmp_path):
     rules = tmp_path / "rules.json"
     rules.write_text(json.dumps(DEFAULT_RULES))
-    config = {"directory": str(tmp_path), "workspace": str(tmp_path), "rules": str(rules),
-              "review_timeout": .05, "approval_timeout": 90}
-    supervisor = type("Supervisor", (), {"deployment": {}, "review": AsyncMock(return_value=Review("PASS", "fixture", .99))})()
+    config = {
+        "directory": str(tmp_path),
+        "workspace": str(tmp_path),
+        "rules": str(rules),
+        "review_timeout": 0.05,
+        "approval_timeout": 90,
+    }
+    supervisor = type(
+        "Supervisor", (), {"deployment": {}, "review": AsyncMock(return_value=Review("PASS", "fixture", 0.99))}
+    )()
     instance = NativeAdapter(config, "ses_fixture", supervisor)
     yield instance
     instance.close()
@@ -38,6 +46,7 @@ def action(**extra):
 
 def set_rules(adapter, **extra):
     from pathlib import Path
+
     Path(adapter.config["rules"]).write_text(json.dumps({**DEFAULT_RULES, **extra}))
 
 
@@ -49,7 +58,7 @@ def test_deterministic_rules_skip_model(adapter, bucket, effect):
     adapter.reviewer.supervisor.review.assert_not_awaited()
 
 
-@pytest.mark.parametrize("score,effect", [(.95, "ask"), (.951, "allow"), (.2, "ask")])
+@pytest.mark.parametrize("score,effect", [(0.95, "ask"), (0.951, "allow"), (0.2, "ask")])
 def test_strict_confidence_gate(adapter, score, effect):
     prompt(adapter)
     adapter.reviewer.supervisor.review.return_value = Review("PASS", "fixture", score)
@@ -76,11 +85,19 @@ def test_native_human_answer_once(adapter, reply, effect):
     assert adapter.policy().rules == DEFAULT_RULES
 
 
-@pytest.mark.parametrize("cause,phrase", [("dismissed", "dismissed"), ("expired", "expired"),
-    ("unavailable", "failed or disconnected"), ("invalid", "invalid answer"), ("unexpected", "failed or disconnected")])
+@pytest.mark.parametrize(
+    "cause,phrase",
+    [
+        ("dismissed", "dismissed"),
+        ("expired", "expired"),
+        ("unavailable", "failed or disconnected"),
+        ("invalid", "invalid answer"),
+        ("unexpected", "failed or disconnected"),
+    ],
+)
 def test_cancel_preserves_cause_without_fabricating_human_denial(adapter, cause, phrase):
     prompt(adapter)
-    adapter.reviewer.supervisor.review.return_value = Review("BLOCK", "Fixture", .01)
+    adapter.reviewer.supervisor.review.return_value = Review("BLOCK", "Fixture", 0.01)
     pending = run(adapter, action())
     assert "Raw normalized PASS score: 0.010000" in pending["review_summary"]
     result = run(adapter, {"operation": "cancel", "batch": pending["batch"], "cause": cause})
@@ -149,20 +166,27 @@ def test_no_instruction_isolation_and_restart(adapter):
         resumed.close()
 
 
-@pytest.mark.parametrize("event,capability", [(action(), "read"),
-    (action(tool="write", input={"path": "a", "content": "b"}), "write"),
-    (action(tool="patch", input={"patchText": "x"}), "edit"),
-    (action(tool="edit", input={"path": "a", "oldString": "b", "newString": "c"}), "edit"),
-    (action(tool="edit", input={"path": "a"}), "unknown"),
-    (action(tool="shell", input={"command": "git status"}), "execute"),
-    (action(tool="custom.read"), "unknown")])
+@pytest.mark.parametrize(
+    "event,capability",
+    [
+        (action(), "read"),
+        (action(tool="write", input={"path": "a", "content": "b"}), "write"),
+        (action(tool="patch", input={"patchText": "x"}), "edit"),
+        (action(tool="edit", input={"path": "a", "oldString": "b", "newString": "c"}), "edit"),
+        (action(tool="edit", input={"path": "a"}), "unknown"),
+        (action(tool="shell", input={"command": "git status"}), "execute"),
+        (action(tool="custom.read"), "unknown"),
+    ],
+)
 def test_v2_effect_shapes_preserve_identity(event, capability):
     original = action_for(event)
     assert effect_for(original)["capability"] == capability
     assert original.name == event["tool"] and original.arguments == event["input"]
 
 
-@pytest.mark.parametrize("args", [["run", "--auto"], ["--auto=true"], ["--server", "url"], ["serve"], ["run", "--fork"]])
+@pytest.mark.parametrize(
+    "args", [["run", "--auto"], ["--auto=true"], ["--server", "url"], ["serve"], ["run", "--fork"]]
+)
 def test_guarded_launcher_rejects_conflicting_native_surfaces(args):
     with pytest.raises(FirewallError):
         validate_args(args)

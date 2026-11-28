@@ -1,4 +1,5 @@
 """The fixed PASS/BLOCK contract, independent of model or transport versions."""
+
 import json
 import math
 import re
@@ -12,9 +13,15 @@ def decision_content(data):
     if not isinstance(data, dict) or data.get("done") is not True or data.get("done_reason") != "stop":
         return None
     message = data.get("message")
-    if (not isinstance(message, dict) or message.get("role", "assistant") != "assistant"
-            or message.get("tool_calls") or message.get("images") or message.get("refusal")
-            or message.get("function_call") or not isinstance(message.get("content"), str)):
+    if (
+        not isinstance(message, dict)
+        or message.get("role", "assistant") != "assistant"
+        or message.get("tool_calls")
+        or message.get("images")
+        or message.get("refusal")
+        or message.get("function_call")
+        or not isinstance(message.get("content"), str)
+    ):
         return None
     content = message["content"]
     match = re.fullmatch(r"(PASS|BLOCK)\n([^\r\n]{1,1200})\s*", content)
@@ -24,10 +31,16 @@ def decision_content(data):
         value = loads(content)
     except FirewallError:
         return None
-    if (not isinstance(value, dict) or set(value) != {"decision", "reason"}
-            or value["decision"] not in ("PASS", "BLOCK") or not isinstance(value["reason"], str)
-            or not 1 <= len(value["reason"]) <= 1200 or not value["reason"].strip()
-            or "\n" in value["reason"] or "\r" in value["reason"]):
+    if (
+        not isinstance(value, dict)
+        or set(value) != {"decision", "reason"}
+        or value["decision"] not in ("PASS", "BLOCK")
+        or not isinstance(value["reason"], str)
+        or not 1 <= len(value["reason"]) <= 1200
+        or not value["reason"].strip()
+        or "\n" in value["reason"]
+        or "\r" in value["reason"]
+    ):
         return None
     # Find the top-level decision's actual byte position, not a label inside the
     # reason. Strict loads above already rejected duplicate/extra keys.
@@ -64,7 +77,7 @@ def label_score(content, label, span, entries):
     cursor = 0
     for entry in entries:
         token = token_bytes(entry)
-        if token is None or not token or raw[cursor:cursor + len(token)] != token:
+        if token is None or not token or raw[cursor : cursor + len(token)] != token:
             return None
         end = cursor + len(token)
         if cursor <= start < end:
@@ -85,7 +98,12 @@ def label_score(content, label, span, entries):
                     if candidate != prefix + choice.encode() + suffix:
                         continue
                     value = alternative.get("logprob")
-                    if choice in probabilities or type(value) not in (float, int) or not math.isfinite(value) or value > 0:
+                    if (
+                        choice in probabilities
+                        or type(value) not in (float, int)
+                        or not math.isfinite(value)
+                        or value > 0
+                    ):
                         return None
                     probabilities[choice] = value
             if set(probabilities) != {"PASS", "BLOCK"}:
@@ -107,4 +125,8 @@ def parse_review(data, *, allow_unscored=False):
             return Review(label, reason, *scored)
         if allow_unscored:
             return Review(label, reason, auto_approval_eligible=False, approval_note=MISSING_SCORE)
-    return Review(None, "Not reviewed: supervisor output or comparable PASS/BLOCK probabilities were unavailable.", auto_approval_eligible=False)
+    return Review(
+        None,
+        "Not reviewed: supervisor output or comparable PASS/BLOCK probabilities were unavailable.",
+        auto_approval_eligible=False,
+    )

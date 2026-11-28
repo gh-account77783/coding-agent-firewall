@@ -3,6 +3,7 @@
 Uses the MIT-licensed MCP Python SDK (pinned in project dependencies). The MCP
 server never executes tools; the native harness executes the original action.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -16,9 +17,13 @@ from ...contracts import FirewallError, MAX_BODY, dumps
 
 # Codex 0.166 rejects additional top-level fields (notably the Pydantic helper's
 # `title`) in the standard MCP form schema. Use the supported subset directly.
-CONFIRMATION_SCHEMA = {"type": "object", "properties": {"decision": {
-    "type": "string", "title": "Release this exact action once?",
-    "enum": ["Deny", "Approve once"]}}, "required": ["decision"]}
+CONFIRMATION_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "decision": {"type": "string", "title": "Release this exact action once?", "enum": ["Deny", "Approve once"]}
+    },
+    "required": ["decision"],
+}
 MAX_APPROVAL_TEXT = 64_000
 
 
@@ -26,14 +31,19 @@ async def confirm_action(ctx, saved):
     # Original wire envelopes stay in the journal; display each canonical action
     # once, including its entire arguments, rather than duplicating file bodies.
     actions = [{key: value for key, value in action.items() if key != "original"} for action in saved["actions"]]
-    message = (f"Firewall approval {saved['id']}\n"
-        "Workspace: " + dumps(saved.get("workspace")) + "\n"
-        + saved.get("review_summary", f"Supervisor recommendation: {saved.get('recommendation') or 'UNAVAILABLE'}") + "\n"
+    message = (
+        f"Firewall approval {saved['id']}\n"
+        "Workspace: "
+        + dumps(saved.get("workspace"))
+        + "\n"
+        + saved.get("review_summary", f"Supervisor recommendation: {saved.get('recommendation') or 'UNAVAILABLE'}")
+        + "\n"
         "Reason: " + dumps(saved.get("reason", "")) + "\n"
         "Exact pending action (JSON):\n" + dumps(actions) + "\n"
         "Approve once releases only this action; native sandbox permissions still apply. "
         "Use arrow keys to choose Deny or Approve once, then Enter to submit. "
-        "Esc dismisses without execution. Chat Y/N does not answer this form.")
+        "Esc dismisses without execution. Chat Y/N does not answer this form."
+    )
     if len(message) > MAX_APPROVAL_TEXT:
         raise FirewallError("Exact action exceeds the native approval display limit; no action approved.")
     result = await ctx.session.elicit_form(message, CONFIRMATION_SCHEMA, related_request_id=ctx.request_id)
@@ -56,9 +66,12 @@ async def review_event(config, event, ctx):
     try:
         meta = ctx.request_context.meta
         metadata = meta.model_dump() if meta else {}
-        if (not isinstance(event, dict) or event.get("hook_event_name") != "PreToolUse"
-                or metadata.get("threadId") != event.get("session_id")
-                or any(metadata.get(k) is not None for k in ("callId", "itemId"))):
+        if (
+            not isinstance(event, dict)
+            or event.get("hook_event_name") != "PreToolUse"
+            or metadata.get("threadId") != event.get("session_id")
+            or any(metadata.get(k) is not None for k in ("callId", "itemId"))
+        ):
             raise FirewallError("The firewall MCP reviewer is reserved for native hook events.")
         if len(dumps(event).encode()) > MAX_BODY:
             raise FirewallError("Native hook input exceeded the body limit.")

@@ -1,8 +1,18 @@
 """Native-chat capabilities and conservative accounting for selected local models."""
+
 from ..contracts import INPUT_TOKEN_LIMIT, OUTPUT_RESERVE, digest
-# Thin exports preserve the original public imports; implementation has one owner.
-from .advisory import (ADVISORY_NOTE, ADVISORY_SCHEMA, TEXT_OUTPUT, ByteBudget, CompatibilityError,  # noqa: F401
-                       advisory_messages, parse_advisory)  # noqa: F401
+
+# Thin exports ("x as x") preserve the original public imports; implementation has one owner.
+from .advisory import (
+    ADVISORY_NOTE as ADVISORY_NOTE,
+    ADVISORY_SCHEMA as ADVISORY_SCHEMA,
+    TEXT_OUTPUT as TEXT_OUTPUT,
+    ByteBudget,
+    CompatibilityError,
+    advisory_messages as advisory_messages,
+    parse_advisory as parse_advisory,
+)
+
 
 def is_remote_model(model: dict, info: dict) -> bool:
     return any(item.get(key) for item in (model, info) for key in ("remote_model", "remote_host"))
@@ -10,7 +20,9 @@ def is_remote_model(model: dict, info: dict) -> bool:
 
 def advisory_profile(version: str, info: dict) -> tuple[dict, ByteBudget]:
     caps = info.get("capabilities")
-    if caps is not None and (not isinstance(caps, list) or "completion" not in caps or any(not isinstance(c, str) for c in caps)):
+    if caps is not None and (
+        not isinstance(caps, list) or "completion" not in caps or any(not isinstance(c, str) for c in caps)
+    ):
         raise CompatibilityError("Selected Ollama model does not advertise text completion.")
     caps = caps or []  # Older metadata need not advertise capabilities explicitly.
     metadata = info["model_info"]
@@ -31,11 +43,22 @@ def advisory_profile(version: str, info: dict) -> tuple[dict, ByteBudget]:
         if values is None or isinstance(values, list) and any(v is False for v in values):
             think = False
     counter = ByteBudget(num_ctx - OUTPUT_RESERVE)
-    return {"context": context, "num_ctx": num_ctx, "input_token_limit": counter.limit,
-            "output_reserve": OUTPUT_RESERVE, "template_hash": digest(info.get("template", "")),
-            "accounting_mode": "conservative_bytes", "tokenizer_profile": counter.profile,
-            "think": think, "temperature": 0, "shift": False,
-            "probability_semantics": "provider_reported_logprobs", "verified": False, "metadata_verified": True,
-            "output_contract": "pass-block-logprobs-v1",
-            "mode": "ready", "auto_approval_eligible": True,
-            "status_reason": "Local reviewer configured. No inference performed; actual responses must supply the fixed PASS/BLOCK score. Model quality is not checked at runtime."}, counter
+    return {
+        "context": context,
+        "num_ctx": num_ctx,
+        "input_token_limit": counter.limit,
+        "output_reserve": OUTPUT_RESERVE,
+        "template_hash": digest(info.get("template", "")),
+        "accounting_mode": "conservative_bytes",
+        "tokenizer_profile": counter.profile,
+        "think": think,
+        "temperature": 0,
+        "shift": False,
+        "probability_semantics": "provider_reported_logprobs",
+        "verified": False,
+        "metadata_verified": True,
+        "output_contract": "pass-block-logprobs-v1",
+        "mode": "ready",
+        "auto_approval_eligible": True,
+        "status_reason": "Local reviewer configured. No inference performed; actual responses must supply the fixed PASS/BLOCK score. Model quality is not checked at runtime.",
+    }, counter

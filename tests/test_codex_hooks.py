@@ -1,4 +1,5 @@
 """Native adapter contracts; real callback failures are NOT claimed fail-closed."""
+
 import asyncio
 import json
 from pathlib import Path
@@ -18,7 +19,7 @@ from coding_agent_firewall_proxy.state import Store
 class Reviewer:
     deployment = {"verified": True}
 
-    def __init__(self, result=Review("PASS", "Authorized", .99)):
+    def __init__(self, result=Review("PASS", "Authorized", 0.99)):
         self.result, self.calls = result, 0
 
     async def review(self, messages):
@@ -31,9 +32,17 @@ class Reviewer:
 def setup(tmp_path):
     rules = tmp_path / "rules.json"
     rules.write_text(json.dumps({"version": 1, "allow": [], "ask": [], "deny": []}))
-    config = {"version": 1, "directory": str(tmp_path), "session": "pilot", "workspace": str(tmp_path),
-              "rules": str(rules), "supervisor_url": "http://127.0.0.1:11434", "supervisor_model": "gemma4:e4b",
-              "approval_timeout": 2, "review_timeout": 2}
+    config = {
+        "version": 1,
+        "directory": str(tmp_path),
+        "session": "pilot",
+        "workspace": str(tmp_path),
+        "rules": str(rules),
+        "supervisor_url": "http://127.0.0.1:11434",
+        "supervisor_model": "gemma4:e4b",
+        "approval_timeout": 2,
+        "review_timeout": 2,
+    }
     store = Store(tmp_path / "sessions.sqlite3")
     store.select("pilot", create=True)
     store.close()
@@ -41,8 +50,16 @@ def setup(tmp_path):
 
 
 def event(config, kind="PreToolUse", **extra):
-    return {"hook_event_name": kind, "session_id": "native-one", "turn_id": "turn-one", "cwd": config["workspace"],
-            "tool_use_id": "call-one", "tool_name": "Bash", "tool_input": {"command": "git status --short"}, **extra}
+    return {
+        "hook_event_name": kind,
+        "session_id": "native-one",
+        "turn_id": "turn-one",
+        "cwd": config["workspace"],
+        "tool_use_id": "call-one",
+        "tool_name": "Bash",
+        "tool_input": {"command": "git status --short"},
+        **extra,
+    }
 
 
 async def prompt(adapter, config):
@@ -64,9 +81,11 @@ def test_exact_deterministic_rules_never_review(setup, bucket, expected):
     rule(setup, bucket)
     reviewer = Reviewer()
     adapter = HookAdapter(setup, reviewer)
+
     async def run():
         await prompt(adapter, setup)
         assert allowed(await adapter.process(event(setup))) is expected
+
     try:
         asyncio.run(run())
         assert reviewer.calls == 0
@@ -78,10 +97,12 @@ def test_exact_deterministic_rules_never_review(setup, bucket, expected):
 def test_native_pass_and_reported_result(setup):
     reviewer, adapter = Reviewer(), None
     adapter = HookAdapter(setup, reviewer)
+
     async def run():
         await prompt(adapter, setup)
         assert allowed(await adapter.process(event(setup)))
         await adapter.process(event(setup, "PostToolUse", tool_response={"exit_code": 0, "stdout": "sensitive result"}))
+
     try:
         asyncio.run(run())
         assert reviewer.calls == 1
@@ -94,24 +115,28 @@ def test_native_pass_and_reported_result(setup):
         adapter.close()
 
 
-@pytest.mark.parametrize("recommendation,score,answer", [("PASS", .95, "Y"), ("BLOCK", .01, "Y"), ("BLOCK", .01, "N")])
+@pytest.mark.parametrize(
+    "recommendation,score,answer", [("PASS", 0.95, "Y"), ("BLOCK", 0.01, "Y"), ("BLOCK", 0.01, "N")]
+)
 def test_operator_bound_approval_for_uncertainty_and_block(setup, recommendation, score, answer):
     dialog = Dialog()
     adapter = HookAdapter(setup, Reviewer(Review(recommendation, "Needs human", score)), dialog)
+
     async def run():
         await prompt(adapter, setup)
         task = asyncio.create_task(adapter.process(event(setup)))
         for _ in range(100):
-            await asyncio.sleep(.01)
+            await asyncio.sleep(0.01)
             pending = adapter.store.pending("pilot")
             if pending:
                 break
         assert pending and not any(e["kind"] == "release_attempted" for e in adapter.store.history("pilot"))
         while pending["id"] not in dialog.futures:
-            await asyncio.sleep(.01)
+            await asyncio.sleep(0.01)
         dialog.answer(pending["id"], answer == "Y")
         assert allowed(await task) is (answer == "Y")
         assert adapter.store.pending("pilot") is None
+
     try:
         asyncio.run(run())
     finally:
@@ -120,35 +145,45 @@ def test_operator_bound_approval_for_uncertainty_and_block(setup, recommendation
 
 def test_policy_edit_invalidates_waiting_approval(setup):
     dialog = Dialog()
-    adapter = HookAdapter(setup, Reviewer(Review("BLOCK", "Needs human", .1)), dialog)
+    adapter = HookAdapter(setup, Reviewer(Review("BLOCK", "Needs human", 0.1)), dialog)
+
     async def run():
         await prompt(adapter, setup)
         task = asyncio.create_task(adapter.process(event(setup)))
         while adapter.store.pending("pilot") is None:
-            await asyncio.sleep(.01)
+            await asyncio.sleep(0.01)
         rule(setup, "deny")
         assert not allowed(await task)
+
     try:
         asyncio.run(run())
     finally:
         adapter.close()
 
 
-@pytest.mark.parametrize("outcome,phrase,recorded", [
-    ("approved", "approved this exact action", True), ("denied", "denied this exact action", True),
-    ("dismissed", "dismissed the approval form", False), ("malformed", "failed or disconnected", False),
-])
+@pytest.mark.parametrize(
+    "outcome,phrase,recorded",
+    [
+        ("approved", "approved this exact action", True),
+        ("denied", "denied this exact action", True),
+        ("dismissed", "dismissed the approval form", False),
+        ("malformed", "failed or disconnected", False),
+    ],
+)
 def test_native_outcome_feedback_and_journal(setup, outcome, phrase, recorded):
     async def confirm(pending):
         assert "Raw normalized PASS score: 0.010000" in pending["review_summary"]
         return outcome
-    adapter = HookAdapter(setup, Reviewer(Review("BLOCK", "Prohibited", .01)), confirm)
+
+    adapter = HookAdapter(setup, Reviewer(Review("BLOCK", "Prohibited", 0.01)), confirm)
+
     async def run():
         await prompt(adapter, setup)
         result = await adapter.process(event(setup))
         assert allowed(result) is (outcome == "approved")
         if outcome != "approved":
             assert phrase in json.dumps(result)
+
     try:
         asyncio.run(run())
         history = adapter.store.history("pilot")
@@ -159,12 +194,14 @@ def test_native_outcome_feedback_and_journal(setup, outcome, phrase, recorded):
 
 
 def test_unknown_effects_need_human_and_expire(setup):
-    setup["approval_timeout"] = .03
+    setup["approval_timeout"] = 0.03
     reviewer = Reviewer()
     adapter = HookAdapter(setup, reviewer)
+
     async def run():
         await prompt(adapter, setup)
         assert not allowed(await adapter.process(event(setup, tool_name="mcp__unverified__run")))
+
     try:
         asyncio.run(run())
         assert reviewer.calls == 0
@@ -199,10 +236,14 @@ def test_permission_request_does_not_bypass_native_permissions(setup):
 
 def test_patch_has_existing_shared_effect_contract(setup):
     adapter = HookAdapter(setup, Reviewer())
+
     async def run():
         await prompt(adapter, setup)
-        result = await adapter.process(event(setup, tool_name="apply_patch", tool_input={"command": "*** Begin Patch\n*** End Patch"}))
+        result = await adapter.process(
+            event(setup, tool_name="apply_patch", tool_input={"command": "*** Begin Patch\n*** End Patch"})
+        )
         assert allowed(result)
+
     try:
         asyncio.run(run())
         assert adapter.supervisor.calls == 1
@@ -212,9 +253,22 @@ def test_patch_has_existing_shared_effect_contract(setup):
 
 
 def test_handled_callback_error_is_supported_denial(tmp_path):
-    result = subprocess.run([sys.executable, "-m", "coding_agent_firewall_proxy.harnesses.codex.hooks",
-        "callback", "--config", str(tmp_path / "missing.json"), "--event", "PreToolUse"], input="{malformed",
-        capture_output=True, text=True, timeout=15)
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "coding_agent_firewall_proxy.harnesses.codex.hooks",
+            "callback",
+            "--config",
+            str(tmp_path / "missing.json"),
+            "--event",
+            "PreToolUse",
+        ],
+        input="{malformed",
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
     assert result.returncode == 0
     assert not allowed(json.loads(result.stdout))
     assert '"ask"' not in result.stdout
@@ -228,8 +282,16 @@ def test_overrides_are_invocation_only_and_native_routing_is_untouched(tmp_path)
     assert "dangerously" not in str(values)
 
 
-@pytest.mark.parametrize("args", [["--disable", "hooks"], ["--disable=hooks"],
-    ["-c", "features.hooks=false"], ["-chooks.PreToolUse=[]"], ["--dangerously-bypass-hook-trust"]])
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["--disable", "hooks"],
+        ["--disable=hooks"],
+        ["-c", "features.hooks=false"],
+        ["-chooks.PreToolUse=[]"],
+        ["--dangerously-bypass-hook-trust"],
+    ],
+)
 def test_hook_pilot_rejects_own_enforcement_overrides(args):
     with pytest.raises(FirewallError):
         validate_hook_args(args)
@@ -237,6 +299,7 @@ def test_hook_pilot_rejects_own_enforcement_overrides(args):
 
 def test_operator_polling_is_read_only_during_review(setup, tmp_path):
     import sqlite3
+
     store = Store(tmp_path / "sessions.sqlite3")
     try:
         with store.transaction():
@@ -252,12 +315,20 @@ def test_operator_polling_is_read_only_during_review(setup, tmp_path):
 def test_hook_launcher_cleanup_and_resume_manifest(tmp_path, monkeypatch):
     from types import SimpleNamespace
     from coding_agent_firewall_proxy.harnesses.codex import launcher, hook_launcher
+
     monkeypatch.chdir(tmp_path)
     owner = tmp_path / "owner-config.toml"
     owner.write_text("owner settings remain here")
-    args = SimpleNamespace(state_dir=str(tmp_path / "state"), firewall_session=None,
-                           rules=None, policy=None, supervisor_url=None, supervisor_model=None)
+    args = SimpleNamespace(
+        state_dir=str(tmp_path / "state"),
+        firewall_session=None,
+        rules=None,
+        policy=None,
+        supervisor_url=None,
+        supervisor_model=None,
+    )
     captured = {}
+
     class Native:
         def __init__(self, command, env):
             captured.update(command=command, env=env)
@@ -270,10 +341,13 @@ def test_hook_launcher_cleanup_and_resume_manifest(tmp_path, monkeypatch):
                     store.set_pending(self.config["session"], {"id": "pending-fixture"})
             finally:
                 store.close()
+
         def wait(self, timeout=None):
             return 7
+
         def poll(self):
             return 7
+
     monkeypatch.setattr(hook_launcher.subprocess, "Popen", Native)
     assert hook_launcher.launch_hooks(["codex.exe"], args, [], {"ORIGINAL": "preserved"}) == 7
     assert captured["env"] == {"ORIGINAL": "preserved"}
@@ -291,18 +365,27 @@ def test_hook_launcher_cleanup_and_resume_manifest(tmp_path, monkeypatch):
 def test_hook_mode_off_passes_through_unchanged(tmp_path):
     from unittest.mock import patch
     from coding_agent_firewall_proxy.harnesses.codex import launcher
+
     exe = tmp_path / "codex.exe"
     exe.touch()
     with patch.object(launcher.subprocess, "call", return_value=0) as call:
-        assert launcher.main(["--codex-path", str(exe), "--integration", "hooks", "--firewall", "off", "--", "--version"]) == 0
+        assert (
+            launcher.main(["--codex-path", str(exe), "--integration", "hooks", "--firewall", "off", "--", "--version"])
+            == 0
+        )
     assert call.call_args.args[0] == [str(exe), "--version"]
 
 
 def test_operator_can_recover_config_path_without_startup_output(tmp_path, capsys):
     from coding_agent_firewall_proxy.harnesses.codex.hooks import main
+
     folder = tmp_path / "pilot"
     folder.mkdir()
-    (folder / "launch.json").write_text(json.dumps({"integration": "hooks", "session": "pilot", "native_session": "native-fixture", "workspace": str(tmp_path)}))
+    (folder / "launch.json").write_text(
+        json.dumps(
+            {"integration": "hooks", "session": "pilot", "native_session": "native-fixture", "workspace": str(tmp_path)}
+        )
+    )
     assert main(["list", "--state-dir", str(tmp_path)]) == 0
     row = json.loads(capsys.readouterr().out)
     assert row["session"] == "pilot"

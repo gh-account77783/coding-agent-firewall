@@ -43,8 +43,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="coding-agent-firewall",
         description=(
-            "Run the Coding Agent Firewall Proxy in front of an OpenAI- or "
-            "Anthropic-compatible model provider."
+            "Run the Coding Agent Firewall Proxy in front of an OpenAI- or Anthropic-compatible model provider."
         ),
         epilog="Setup paths and usage: info. Guided configuration: setup or configure. Diagnostics: doctor. Native clients: codex --help or opencode --help. Reviewer metadata: reviewer check.",
     )
@@ -84,10 +83,16 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--state-dir", help="private directory for session SQLite state")
     parser.add_argument("--rules", help="operator permissions JSON file (live-reloaded)")
     parser.add_argument("--policy", help="operator policy Markdown file (live-reloaded)")
-    parser.add_argument("--supervisor-model", help="local or hosted reviewer model; automatic review requires usable PASS/BLOCK probabilities")
-    parser.add_argument("--supervisor-url", help="reviewer base URL (or SUPERVISOR_URL); hosted providers require explicit selection")
+    parser.add_argument(
+        "--supervisor-model",
+        help="local or hosted reviewer model; automatic review requires usable PASS/BLOCK probabilities",
+    )
+    parser.add_argument(
+        "--supervisor-url", help="reviewer base URL (or SUPERVISOR_URL); hosted providers require explicit selection"
+    )
     parser.add_argument("--supervisor-calibration", help="opt-in validated experimental temperature-calibration JSON")
     from .reviewers.factory import add_arguments
+
     add_arguments(parser)
     return parser
 
@@ -97,21 +102,26 @@ def main(argv: Sequence[str] | None = None) -> None:
     actual = list(argv) if argv is not None else sys.argv[1:]
     if actual and actual[0] == "info":
         from .info import main as info_main
+
         raise SystemExit(info_main(actual[1:]))
     if actual and actual[0] in ("setup", "configure", "doctor"):
         from .onboarding import main as onboarding_main
+
         raise SystemExit(onboarding_main(actual))
     if actual and actual[0] == "opencode":
         from .harnesses.opencode.launcher import main as opencode_main
+
         raise SystemExit(opencode_main(actual[1:]))
     if actual and actual[0] == "codex":
         # Dispatch BEFORE dotenv loading: workspace files cannot select the
         # operator hook configuration. Codex keeps its own subscription transport.
         from .harnesses.codex.launcher import main as codex_main
+
         raise SystemExit(codex_main(actual[1:]))
     load_project_env()
     if actual and actual[0] == "reviewer":
         from .reviewers.cli import main as reviewer_main
+
         raise SystemExit(reviewer_main(actual[1:]))
     if actual and actual[0] == "session":
         session_command(actual[1:])
@@ -119,25 +129,41 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser = build_parser()
     args = parser.parse_args(actual)
     from .settings import launch_defaults
+
     launch_defaults(args)
     if not _is_loopback_host(args.host) and not args.allow_remote:
         parser.error("a non-loopback --host requires the explicit --allow-remote acknowledgement")
-    for value, variable in ((args.state_dir, "FIREWALL_STATE_DIR"), (args.rules, "FIREWALL_RULES"),
-                            (args.policy, "FIREWALL_POLICY"), (args.supervisor_model, "SUPERVISOR_MODEL"),
-                            (args.supervisor_url, "SUPERVISOR_URL"),
-                            (args.supervisor_calibration, "SUPERVISOR_CALIBRATION")):
+    for value, variable in (
+        (args.state_dir, "FIREWALL_STATE_DIR"),
+        (args.rules, "FIREWALL_RULES"),
+        (args.policy, "FIREWALL_POLICY"),
+        (args.supervisor_model, "SUPERVISOR_MODEL"),
+        (args.supervisor_url, "SUPERVISOR_URL"),
+        (args.supervisor_calibration, "SUPERVISOR_CALIBRATION"),
+    ):
         if value is not None:
-            os.environ[variable] = str(Path(value).resolve()) if value and variable not in ("SUPERVISOR_MODEL", "SUPERVISOR_URL") else value
+            os.environ[variable] = (
+                str(Path(value).resolve())
+                if value and variable not in ("SUPERVISOR_MODEL", "SUPERVISOR_URL")
+                else value
+            )
 
     from .reviewers.factory import EXTRA_FIELDS
+
     for field in EXTRA_FIELDS:
         value = getattr(args, "supervisor_" + field)
         if value is not None:
-            os.environ["SUPERVISOR_" + field.upper()] = str(Path(value).expanduser().resolve()) if value and field == "env_file" else value
+            os.environ["SUPERVISOR_" + field.upper()] = (
+                str(Path(value).expanduser().resolve()) if value and field == "env_file" else value
+            )
     if os.getenv("SUPERVISOR_PROVIDER", "ollama") != "ollama":
-        print("Hosted reviewer selected: operator policy, session history and exact tool arguments leave this PC. Automatic review requires usable PASS/BLOCK probabilities and operator auto mode.", file=sys.stderr)
+        print(
+            "Hosted reviewer selected: operator policy, session history and exact tool arguments leave this PC. Automatic review requires usable PASS/BLOCK probabilities and operator auto mode.",
+            file=sys.stderr,
+        )
 
     from .harnesses.components.messages import SUBAGENT_NOTICE
+
     print(SUBAGENT_NOTICE, file=sys.stderr)
 
     import uvicorn
@@ -155,6 +181,7 @@ def session_command(argv: Sequence[str]) -> None:
     """Local-only operator control; session names are never selected by an LLM."""
     from .contracts import FirewallError
     from .state import Store, state_path
+
     parser = argparse.ArgumentParser(prog="coding-agent-firewall session")
     parser.add_argument("command", choices=("list", "new", "use"))
     parser.add_argument("name", nargs="?")

@@ -1,4 +1,5 @@
 """Installed-style setup and configuration changes across real firewall paths."""
+
 import asyncio
 import copy
 import json
@@ -27,6 +28,7 @@ def isolated_settings(tmp_path, monkeypatch):
 def answers(monkeypatch, values):
     pending = iter(values)
     monkeypatch.setattr("builtins.input", lambda prompt: next(pending))
+
     def select(label, options, default=None):
         value = next(pending)
         if label == "Finish configuration" and value in ("Y", "N"):
@@ -34,12 +36,15 @@ def answers(monkeypatch, values):
         if not value:
             return default if default in options else options[0]
         return options[int(value) - 1] if value.isdigit() else value
+
     def harnesses(current):
         value = next(pending)
         return value.split(",") if value else current
+
     def confirm(label, default=False):
         value = next(pending)
         return value.upper() == "Y" if value else default
+
     monkeypatch.setattr(onboarding, "choose", select)
     monkeypatch.setattr(onboarding, "choose_harnesses", harnesses)
     monkeypatch.setattr(onboarding, "yes", confirm)
@@ -74,8 +79,9 @@ def test_first_setup_starter_and_full_reconfiguration_preserve_custom_policy(mon
 
 def test_rule_editor_and_sample_use_actual_matcher(monkeypatch, capsys):
     # Menu: 3 = Add rule, bucket 3 = deny, scope 3 = Command equals, 8 = Try sample action.
-    setup = local_setup(monkeypatch, extra_rules=["3", "3", "shell", "1", "3", "git push",
-        "8", "shell", '{"command":"git push"}', "1"])
+    setup = local_setup(
+        monkeypatch, extra_rules=["3", "3", "shell", "1", "3", "git push", "8", "shell", '{"command":"git push"}', "1"]
+    )
     assert "Result: DENY" in capsys.readouterr().out
     rules = json.loads(Path(setup["rules"]).read_text())
     assert rules["deny"] == [{"tool": "shell", "kind": "function", "constraints": {"command": {"equals": "git push"}}}]
@@ -133,10 +139,22 @@ def test_failed_save_rolls_back_new_secret_and_generated_files(monkeypatch):
 
 
 def test_resolution_preserves_session_and_resets_provider_credentials(monkeypatch):
-    settings.save_settings({"version": 1, "supervisor_provider": "mistral", "supervisor_model": "saved-model",
-        "supervisor_url": "https://api.mistral.ai/v1", "supervisor_key_env": "SAVED_KEY", "policy": "C:/saved.md"})
+    settings.save_settings(
+        {
+            "version": 1,
+            "supervisor_provider": "mistral",
+            "supervisor_model": "saved-model",
+            "supervisor_url": "https://api.mistral.ai/v1",
+            "supervisor_key_env": "SAVED_KEY",
+            "policy": "C:/saved.md",
+        }
+    )
     args = SimpleNamespace(policy=None, supervisor_model=None)
-    settings.launch_defaults(args, {"policy": "C:/session.md"}, env={"FIREWALL_POLICY": "C:/environment.md", "SUPERVISOR_MODEL": "environment-model"})
+    settings.launch_defaults(
+        args,
+        {"policy": "C:/session.md"},
+        env={"FIREWALL_POLICY": "C:/environment.md", "SUPERVISOR_MODEL": "environment-model"},
+    )
     assert args.policy == "C:/session.md"
     assert args.supervisor_model == "environment-model"
     args = SimpleNamespace(supervisor_provider="bedrock", supervisor_model="explicit-model")
@@ -147,11 +165,16 @@ def test_resolution_preserves_session_and_resets_provider_credentials(monkeypatc
 
 def test_os_credential_is_bound_to_provider_and_destination(monkeypatch):
     stored = {}
-    backend = SimpleNamespace(set_password=lambda service, account, value: stored.update({(service, account): value}),
-                              get_password=lambda service, account: stored.get((service, account)))
+    backend = SimpleNamespace(
+        set_password=lambda service, account, value: stored.update({(service, account): value}),
+        get_password=lambda service, account: stored.get((service, account)),
+    )
     monkeypatch.setattr(credentials, "backend", lambda: backend)
-    config = {"supervisor_provider": "openai-compatible", "supervisor_url": "https://first.example/v1",
-              "supervisor_credential_ref": "a" * 32}
+    config = {
+        "supervisor_provider": "openai-compatible",
+        "supervisor_url": "https://first.example/v1",
+        "supervisor_credential_ref": "a" * 32,
+    }
     credentials.write(config, "review-key")
     assert factory.key_reader(config, "openai-compatible", {})() == "review-key"
     with pytest.raises(FirewallError):
@@ -163,21 +186,31 @@ def test_os_credential_is_bound_to_provider_and_destination(monkeypatch):
 def test_saved_ask_setting_controls_qualified_review_all_entry_points(tmp_path, monkeypatch, harness, routing):
     settings.save_settings({"version": 1, "supervisor_approval_mode": "ask"})
     args = settings.launch_defaults(SimpleNamespace(), env={})
+
     class Qualified:
         deployment = {"mode": "qualified", "auto_approval_eligible": True}
+
         async def context_counter(self):
             return None
+
         async def review(self, messages):
-            return Review("PASS", "Advisory only fixture explanation", .9999)
+            return Review("PASS", "Advisory only fixture explanation", 0.9999)
+
     monkeypatch.setattr(factory, "_create_reviewer", lambda *a, **kw: Qualified())
     reviewer = factory.create_reviewer(None, {"supervisor_approval_mode": args.supervisor_approval_mode})
     rules = tmp_path / "permissions.json"
     content = copy.deepcopy(DEFAULT_RULES)
     if routing in ("allow", "deny"):
-        content[routing] = [{"tool": "shell" if harness == "opencode" else "Bash", "kind": "function",
-                             "arguments": {"command": "git status"}}]
+        content[routing] = [
+            {
+                "tool": "shell" if harness == "opencode" else "Bash",
+                "kind": "function",
+                "arguments": {"command": "git status"},
+            }
+        ]
     rules.write_text(json.dumps(content))
     approved = routing in ("review_approve", "allow")
+
     async def run():
         if harness == "claude_proxy":
             history = await proxy_flow(tmp_path, reviewer, approved, rules, monkeypatch)
@@ -187,17 +220,22 @@ def test_saved_ask_setting_controls_qualified_review_all_entry_points(tmp_path, 
         reviews = [e for e in history if e["kind"] == "review"]
         assert bool(reviews) == (routing not in ("allow", "deny"))
         assert all(not e["data"]["auto_approval_eligible"] for e in reviews)
+
     asyncio.run(run())
 
 
 def test_doctor_metadata_has_no_generation_and_hides_credentials(monkeypatch, capsys):
     local_setup(monkeypatch)
+
     class MetadataOnly:
         deployment = {"mode": "advisory", "status_reason": "Fixture metadata"}
+
         async def context_counter(self):
             return object()
+
         async def review(self, messages):
             raise AssertionError("Metadata check must not generate")
+
     monkeypatch.setattr(onboarding, "create_reviewer", lambda *a, **kw: MetadataOnly())
     monkeypatch.setattr(onboarding.shutil, "which", lambda name: "fixture")
     assert onboarding.main(["doctor"]) == 0
@@ -223,6 +261,7 @@ def test_proxy_cli_loads_saved_configuration_without_repo_environment(monkeypatc
     from unittest.mock import patch
     from coding_agent_firewall_proxy.cli import main
     import os
+
     saved = local_setup(monkeypatch)
     monkeypatch.setenv("CODING_AGENT_FIREWALL_NO_ENV", "1")
     with patch.dict(os.environ), patch("uvicorn.run") as run:
@@ -241,6 +280,7 @@ def test_native_launchers_receive_saved_configuration(tmp_path, monkeypatch):
     from coding_agent_firewall_proxy.harnesses.codex import launcher as codex
     from coding_agent_firewall_proxy.harnesses.opencode import launcher as opencode
     from test_opencode_launcher import arguments
+
     saved = local_setup(monkeypatch)
     args = SimpleNamespace(rules=None, policy=None, supervisor_url=None, supervisor_model=None)
     result = codex.settings_for(args, {}, {})
@@ -248,13 +288,18 @@ def test_native_launchers_receive_saved_configuration(tmp_path, monkeypatch):
     assert result["SUPERVISOR_MODEL"] == saved["supervisor_model"]
     assert factory.extra_settings(args)["supervisor_approval_mode"] == "ask"
     captured = []
+
     def diagnostic(command, **kwargs):
         if "--version" in command:
             return SimpleNamespace(returncode=0, stdout="opencode v2.2.5\n")
         config = json.loads(Path(kwargs["env"]["CODING_AGENT_FIREWALL_OPENCODE_CONFIG"]).read_text())
         captured.append(config)
-        opencode.save(Path(config["ready_path"]), {"nonce": config["nonce"], "version": opencode.VERSION, "workspace": config["workspace"]})
+        opencode.save(
+            Path(config["ready_path"]),
+            {"nonce": config["nonce"], "version": opencode.VERSION, "workspace": config["workspace"]},
+        )
         return SimpleNamespace(returncode=0)
+
     monkeypatch.setattr(opencode.subprocess, "run", diagnostic)
     monkeypatch.setattr(opencode.subprocess, "Popen", lambda *a, **kw: SimpleNamespace(wait=lambda: 0, poll=lambda: 0))
     assert opencode.launch(["fixture-exe"], [], arguments(tmp_path), {}) == 0
@@ -271,9 +316,12 @@ def test_native_launchers_receive_saved_configuration(tmp_path, monkeypatch):
 def test_unavailable_credential_store_offers_environment_before_key_entry(monkeypatch):
     def unavailable():
         raise FirewallError("OS store unavailable")
+
     monkeypatch.setattr(credentials, "backend", unavailable)
     monkeypatch.setattr(onboarding.getpass, "getpass", lambda prompt: pytest.fail("Must not collect an unsavable key"))
-    pending = answers(monkeypatch, ["claude", "2", "Y", "", "mistral-small-latest", "1", "2", "1", "", "1", "1", "1", "Y"])
+    pending = answers(
+        monkeypatch, ["claude", "2", "Y", "", "mistral-small-latest", "1", "2", "1", "", "1", "1", "1", "Y"]
+    )
     assert onboarding.wizard() == 0
     assert list(pending) == []
     assert settings.load_settings()["supervisor_key_env"] == "MISTRAL_API_KEY"
@@ -283,6 +331,7 @@ def test_arrow_keys_change_provider_and_enter_accepts():
     from prompt_toolkit.application import create_app_session
     from prompt_toolkit.input import create_pipe_input
     from prompt_toolkit.output import DummyOutput
+
     with create_pipe_input() as pipe, create_app_session(input=pipe, output=DummyOutput()):
         pipe.send_text("\x1b[B\r")
         assert onboarding.choose("Provider", ["ollama", "mistral"], "ollama") == "mistral"
@@ -292,6 +341,7 @@ def test_harness_checkbox_space_arrows_and_retained_selection():
     from prompt_toolkit.application import create_app_session
     from prompt_toolkit.input import create_pipe_input
     from prompt_toolkit.output import DummyOutput
+
     with create_pipe_input() as pipe, create_app_session(input=pipe, output=DummyOutput()):
         pipe.send_text("\x1b[B \r")
         assert onboarding.choose_harnesses(["claude"]) == ["claude", "codex"]
@@ -301,6 +351,7 @@ def test_arrow_confirmation_and_control_c_cancellation():
     from prompt_toolkit.application import create_app_session
     from prompt_toolkit.input import create_pipe_input
     from prompt_toolkit.output import DummyOutput
+
     with create_pipe_input() as pipe, create_app_session(input=pipe, output=DummyOutput()):
         pipe.send_text("\x1b[A\r")
         assert onboarding.yes("Save", default=False)
@@ -311,6 +362,7 @@ def test_arrow_confirmation_and_control_c_cancellation():
 
 def test_codex_executable_discovery_needs_no_typed_path(monkeypatch):
     from coding_agent_firewall_proxy.harnesses.codex import launcher
+
     monkeypatch.setattr(onboarding, "choose_harnesses", lambda current: ["codex"])
     monkeypatch.setattr(onboarding, "choose", lambda *args, **kw: "Discover automatically")
     monkeypatch.setattr(onboarding, "required", lambda *args, **kw: pytest.fail("Unexpected path prompt"))
@@ -321,8 +373,23 @@ def test_codex_executable_discovery_needs_no_typed_path(monkeypatch):
 
 
 def test_final_menu_revisits_policy_and_rules_without_losing_unsaved_drafts(monkeypatch):
-    pending = answers(monkeypatch, ["claude", "1", "", "llama3.2:1b", "2", "1", "ask",
-        "Change policy", "1", "Change permissions", "1", "Save configuration"])
+    pending = answers(
+        monkeypatch,
+        [
+            "claude",
+            "1",
+            "",
+            "llama3.2:1b",
+            "2",
+            "1",
+            "ask",
+            "Change policy",
+            "1",
+            "Change permissions",
+            "1",
+            "Save configuration",
+        ],
+    )
     monkeypatch.setattr(onboarding, "edit_draft", lambda text, suffix: "My unsaved policy.")
     assert onboarding.wizard() == 0
     assert list(pending) == []
@@ -334,6 +401,7 @@ def test_final_menu_revisits_policy_and_rules_without_losing_unsaved_drafts(monk
 def test_failed_step_retries_without_discarding_prior_choices(monkeypatch, capsys):
     monkeypatch.setattr(onboarding, "harness_step", lambda draft: draft.update(harnesses=["opencode"]))
     calls = []
+
     def reviewer(draft):
         assert draft["harnesses"] == ["opencode"]
         assert "partial" not in draft
@@ -342,6 +410,7 @@ def test_failed_step_retries_without_discarding_prior_choices(monkeypatch, capsy
             draft["partial"] = "must not leak"
             raise FirewallError("Fixture endpoint invalid.")
         draft.update(supervisor_provider="ollama", supervisor_model="llama3.2:1b")
+
     monkeypatch.setattr(onboarding, "reviewer_step", reviewer)
     pending = answers(monkeypatch, ["Retry this step", "1", "1", "ask", "Save configuration"])
     assert onboarding.wizard() == 0 and len(calls) == 2

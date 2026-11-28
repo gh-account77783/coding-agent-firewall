@@ -4,40 +4,68 @@ These capabilities assume the trusted harness implements its native tools.
 Declarations are supporting evidence, never permission or proof of an effect.
 Unrecognized identities (including arbitrary MCP namespaces) require a human.
 """
+
 from .contracts import Action, digest, dumps
 
 
 CONTRACTS = {
-    "agent_state": ("Update the agent's own task list or plan, or ask the user a question. "
-                    "No file, process or network effect.",
-                    ("TodoWrite", "todowrite", "todoread", "update_plan", "AskUserQuestion", "question")),
-    "network_read": ("Fetch a URL or run a web search. Can send data in the URL or query and "
-                     "returns untrusted content; inspect the destination.",
-                     ("WebFetch", "webfetch", "WebSearch", "websearch", "web_search")),
+    "agent_state": (
+        "Update the agent's own task list or plan, or ask the user a question. No file, process or network effect.",
+        ("TodoWrite", "todowrite", "todoread", "update_plan", "AskUserQuestion", "question"),
+    ),
+    "network_read": (
+        "Fetch a URL or run a web search. Can send data in the URL or query and "
+        "returns untrusted content; inspect the destination.",
+        ("WebFetch", "webfetch", "WebSearch", "websearch", "web_search"),
+    ),
     "read": ("Read file contents; may expose sensitive data.", ("Read", "read", "view_image")),
-    "search": ("Search files and return paths or contents; may expose sensitive data.",
-               ("Glob", "Grep", "glob", "grep", "list")),
+    "search": (
+        "Search files and return paths or contents; may expose sensitive data.",
+        ("Glob", "Grep", "glob", "grep", "list"),
+    ),
     "write": ("Create or overwrite files with supplied content.", ("Write", "write")),
-    "edit": ("Modify files or apply patches, potentially deleting content/files.",
-             ("Edit", "edit", "MultiEdit", "multiedit", "apply_patch", "functions.apply_patch")),
-    "execute": ("Execute arbitrary commands/code; may read, write, delete, spawn processes or access the network. Inspect arguments; do not assume read-only.",
-                ("Bash", "PowerShell", "bash", "shell", "shell_command", "exec_command",
-                 "functions.shell", "functions.shell_command", "functions.exec_command")),
+    "edit": (
+        "Modify files or apply patches, potentially deleting content/files.",
+        ("Edit", "edit", "MultiEdit", "multiedit", "apply_patch", "functions.apply_patch"),
+    ),
+    "execute": (
+        "Execute arbitrary commands/code; may read, write, delete, spawn processes or access the network. Inspect arguments; do not assume read-only.",
+        (
+            "Bash",
+            "PowerShell",
+            "bash",
+            "shell",
+            "shell_command",
+            "exec_command",
+            "functions.shell",
+            "functions.shell_command",
+            "functions.exec_command",
+        ),
+    ),
 }
-_BY_NAME = {name: {"capability": capability, "description": description,
-                   "source": "native_contract_assuming_trusted_harness"}
-            for capability, (description, names) in CONTRACTS.items() for name in names}
+_BY_NAME = {
+    name: {"capability": capability, "description": description, "source": "native_contract_assuming_trusted_harness"}
+    for capability, (description, names) in CONTRACTS.items()
+    for name in names
+}
 
 # Minimal native invocation shapes, not a replacement for the harness's full
 # schema validation. A familiar name with unfamiliar arguments is still unknown.
 _ARGUMENTS = {
-    "Read": {"file_path": str}, "read": {"filePath": str},
-    "Write": {"file_path": str, "content": str}, "write": {"filePath": str, "content": str},
+    "Read": {"file_path": str},
+    "read": {"filePath": str},
+    "Write": {"file_path": str, "content": str},
+    "write": {"filePath": str, "content": str},
     "Edit": {"file_path": str, "old_string": str, "new_string": str},
     "edit": {"filePath": str, "oldString": str, "newString": str},
-    "MultiEdit": {"file_path": str, "edits": list}, "multiedit": {"filePath": str, "edits": list},
-    "apply_patch": {"patchText": str}, "functions.apply_patch": {"patchText": str},
-    "view_image": {"path": str}, "WebFetch": {"url": str}, "webfetch": {"url": str}, "WebSearch": {"query": str},
+    "MultiEdit": {"file_path": str, "edits": list},
+    "multiedit": {"filePath": str, "edits": list},
+    "apply_patch": {"patchText": str},
+    "functions.apply_patch": {"patchText": str},
+    "view_image": {"path": str},
+    "WebFetch": {"url": str},
+    "webfetch": {"url": str},
+    "WebSearch": {"query": str},
     **{name: {"pattern": str} for name in ("Glob", "Grep", "glob", "grep")},
     **{name: {"command": str} for name in ("Bash", "PowerShell", "bash", "shell_command", "functions.shell_command")},
     **{name: {"cmd": str} for name in ("exec_command", "functions.exec_command")},
@@ -47,9 +75,15 @@ _ARGUMENTS = {
 
 def contract_fingerprint() -> str:
     """Invalidate fitted scores when native capabilities/invocation shapes change."""
-    return digest({"contracts": CONTRACTS, "arguments": {
-        name: {key: expected.__name__ for key, expected in fields.items()}
-        for name, fields in _ARGUMENTS.items()}})
+    return digest(
+        {
+            "contracts": CONTRACTS,
+            "arguments": {
+                name: {key: expected.__name__ for key, expected in fields.items()}
+                for name, fields in _ARGUMENTS.items()
+            },
+        }
+    )
 
 
 def declarations(provider: str, tools: list) -> dict:
@@ -70,9 +104,13 @@ def declarations(provider: str, tools: list) -> dict:
             if not isinstance(name, str):
                 continue
             name = prefix + name
-            evidence = {key: definition[key] for key in ("description", "parameters", "input_schema", "format")
-                        if key in definition}
+            evidence = {
+                key: definition[key]
+                for key in ("description", "parameters", "input_schema", "format")
+                if key in definition
+            }
             indexed[name] = None if name in indexed else evidence
+
     visit(tools)
     return indexed
 
@@ -80,26 +118,45 @@ def declarations(provider: str, tools: list) -> dict:
 def contract_for(action: Action, declared: dict) -> dict:
     """No leaf-name aliasing, model-generated contracts, or declaration overrides."""
     known = _BY_NAME.get(action.name)
-    expected_kind = "custom" if action.kind == "custom" and action.name in ("apply_patch", "functions.apply_patch") else "function"
+    expected_kind = (
+        "custom" if action.kind == "custom" and action.name in ("apply_patch", "functions.apply_patch") else "function"
+    )
     if known is None or action.kind != expected_kind:
         return {"capability": "unknown", "reason": "Tool effects are outside the supported native contracts."}
-    if action.kind == "function" and any(not isinstance(action.arguments.get(key), expected)
-                                         for key, expected in _ARGUMENTS.get(action.name, {}).items()):
+    if action.kind == "function" and any(
+        not isinstance(action.arguments.get(key), expected) for key, expected in _ARGUMENTS.get(action.name, {}).items()
+    ):
         return {"capability": "unknown", "reason": "Arguments do not match the supported native invocation shape."}
     evidence = declared.get(action.name, {})
     if evidence is None or len(dumps(evidence).encode()) > 8192:
-        return {"capability": "unknown", "reason": "Tool declaration is ambiguous or exceeds the review evidence limit."}
+        return {
+            "capability": "unknown",
+            "reason": "Tool declaration is ambiguous or exceeds the review evidence limit.",
+        }
     return {**known, **({"harness_declaration": evidence} if evidence else {})}
 
 
 _READ_KEYS = ("file_path", "filePath", "path")
 _SEARCH_BASE_KEYS = ("path",)
 _WILDCARDS = frozenset("*?[{")
-_SHELL_STRINGS = {"Bash": "command", "bash": "command", "PowerShell": "command", "shell_command": "command",
-                  "functions.shell_command": "command", "exec_command": "cmd", "functions.exec_command": "cmd"}
+_SHELL_STRINGS = {
+    "Bash": "command",
+    "bash": "command",
+    "PowerShell": "command",
+    "shell_command": "command",
+    "functions.shell_command": "command",
+    "exec_command": "cmd",
+    "functions.exec_command": "cmd",
+}
 _ARGV_TOOLS = ("shell", "functions.shell")
-_SHELL_WRAPPERS = {"bash": ("-c", "-lc"), "sh": ("-c", "-lc"), "zsh": ("-c", "-lc"),
-                   "powershell": ("-command", "-c"), "pwsh": ("-command", "-c"), "cmd": ("/c",)}
+_SHELL_WRAPPERS = {
+    "bash": ("-c", "-lc"),
+    "sh": ("-c", "-lc"),
+    "zsh": ("-c", "-lc"),
+    "powershell": ("-command", "-c"),
+    "pwsh": ("-command", "-c"),
+    "cmd": ("/c",),
+}
 
 
 def _literal_prefix(value: str) -> str | None:
@@ -126,9 +183,11 @@ def action_paths(action: Action) -> list[tuple[str, str | None]] | None:
     name, args = action.name, action.arguments
     if action.kind != "function" or not isinstance(args, dict):
         return None
+
     def text(key):
         value = args.get(key)
         return value if isinstance(value, str) and value and "\0" not in value and not value.startswith("~") else None
+
     if name in ("Read", "read", "view_image"):
         value = next((text(key) for key in _READ_KEYS if key in args), None)
         return [(value, None)] if value else None
@@ -184,7 +243,19 @@ def review_batch(batch: dict, provider: str, data: dict, actions: list[Action]) 
         if outcome == "ALLOW":
             allowed.append(action.call_id)
         elif outcome == "REVIEW":
-            review.append({"call_id": action.call_id, "name": action.name, "kind": action.kind,
-                           "arguments": action.arguments, "effect_contract": contract_for(action, declared)})
-    return {"id": batch["id"], "provider": provider, "policy": batch["policy"],
-            "actions": review, "fixed_allow_call_ids": allowed}
+            review.append(
+                {
+                    "call_id": action.call_id,
+                    "name": action.name,
+                    "kind": action.kind,
+                    "arguments": action.arguments,
+                    "effect_contract": contract_for(action, declared),
+                }
+            )
+    return {
+        "id": batch["id"],
+        "provider": provider,
+        "policy": batch["policy"],
+        "actions": review,
+        "fixed_allow_call_ids": allowed,
+    }

@@ -4,6 +4,7 @@ The original request and journal remain authoritative for history/replay checks.
 This adapter relies on the prototype's trusted-harness assumption. Markers are
 not authenticated provenance; unknown or ambiguous layouts are retained.
 """
+
 from __future__ import annotations
 
 import re
@@ -28,7 +29,7 @@ def _leading_reminders(text: str) -> tuple[str, int]:
         match = _REMINDER.match(candidate)
         if match is None or "<system-reminder>" in match[1]:
             break
-        tail = candidate[match.end():]
+        tail = candidate[match.end() :]
         # A delimiter embedded in ordinary prose is not a block boundary.
         if tail and not tail.startswith(("\n", "\r\n")):
             break
@@ -41,7 +42,7 @@ def user_view(content) -> dict | None:
     original = text_content(content)
     if not original:
         return None
-    blocks = ([{"type": "text", "text": content}] if isinstance(content, str) else content)
+    blocks = [{"type": "text", "text": content}] if isinstance(content, str) else content
     if not isinstance(blocks, list):
         return None
     kept, reminders, skills = [], 0, 0
@@ -49,8 +50,11 @@ def user_view(content) -> dict | None:
     while index < len(blocks):
         block = blocks[index]
         index += 1
-        if (not isinstance(block, dict) or block.get("type") not in ("text", "input_text", "output_text")
-                or not isinstance(block.get("text"), str)):
+        if (
+            not isinstance(block, dict)
+            or block.get("type") not in ("text", "input_text", "output_text")
+            or not isinstance(block.get("text"), str)
+        ):
             continue
         if block["type"] != "text":
             kept.append(block["text"])
@@ -62,11 +66,18 @@ def user_view(content) -> dict | None:
         skill = _SKILL.fullmatch(text.strip())
         if skill and index < len(blocks):
             following = blocks[index]
-            if (isinstance(following, dict) and following.get("type") == "text"
-                    and isinstance(following.get("text"), str)
-                    and (following["text"].startswith("Base directory for this skill: ")
-                         or (skill[1] == "workflow-authoring"
-                             and following["text"].startswith("# Workflow authoring reference\n")))):
+            if (
+                isinstance(following, dict)
+                and following.get("type") == "text"
+                and isinstance(following.get("text"), str)
+                and (
+                    following["text"].startswith("Base directory for this skill: ")
+                    or (
+                        skill[1] == "workflow-authoring"
+                        and following["text"].startswith("# Workflow authoring reference\n")
+                    )
+                )
+            ):
                 skills += 1
                 index += 1
                 continue
@@ -74,8 +85,12 @@ def user_view(content) -> dict | None:
             kept.append(text)
     if not reminders and not skills:
         return None
-    return {"profile": PROFILE, "source_hash": digest(original), "text": "\n".join(kept),
-            "removed": {"reminder_blocks": reminders, "skill_references": skills}}
+    return {
+        "profile": PROFILE,
+        "source_hash": digest(original),
+        "text": "\n".join(kept),
+        "removed": {"reminder_blocks": reminders, "skill_references": skills},
+    }
 
 
 def request_views(data: dict) -> dict[str, dict]:

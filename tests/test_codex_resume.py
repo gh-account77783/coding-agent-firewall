@@ -1,4 +1,5 @@
 """User-facing resume shortcuts retain exact native identity and operator state."""
+
 import io
 from unittest.mock import patch
 
@@ -14,8 +15,13 @@ def saved(root, name="firewall-one", native="native-one", *, integration="hooks"
     directory.mkdir(parents=True)
     workspace = root.parent / "original workspace"
     workspace.mkdir(exist_ok=True)
-    manifest = {"session": name, "native_session": native if manifest_native else None, "workspace": str(workspace),
-                "integration": integration, "settings": {"FIREWALL_POLICY": str(root.parent / "original-policy.md")}}
+    manifest = {
+        "session": name,
+        "native_session": native if manifest_native else None,
+        "workspace": str(workspace),
+        "integration": integration,
+        "settings": {"FIREWALL_POLICY": str(root.parent / "original-policy.md")},
+    }
     launcher.save_manifest(directory, manifest)
     store = Store(directory / "sessions.sqlite3")
     try:
@@ -30,15 +36,24 @@ def saved(root, name="firewall-one", native="native-one", *, integration="hooks"
 def test_shortcut_restores_firewall_and_original_workspace_and_policy(tmp_path):
     root = tmp_path / "state"
     directory, manifest = saved(root)
-    with patch.object(launcher, "command_for", return_value=["codex.exe"]), \
-         patch.object(launcher, "native_info", return_value={"version": "codex-cli 0.166.0", "no_daemon": True, "hooks": True, "login": "chatgpt"}), \
-         patch.object(hook_launcher, "launch_hooks", return_value=0) as run:
+    with (
+        patch.object(launcher, "command_for", return_value=["codex.exe"]),
+        patch.object(
+            launcher,
+            "native_info",
+            return_value={"version": "codex-cli 0.166.0", "no_daemon": True, "hooks": True, "login": "chatgpt"},
+        ),
+        patch.object(hook_launcher, "launch_hooks", return_value=0) as run,
+    ):
         assert launcher.main(["resume", "native-one", "--state-dir", str(root)]) == 0
     args, native_args = run.call_args.args[1:3]
     assert args.firewall_session == "firewall-one"
     assert native_args == ["-C", manifest["workspace"], "resume", "native-one"]
     _, _, restored = launcher.session_directory(root, args.firewall_session, native_args)
-    assert launcher.settings_for(args, restored, {"FIREWALL_POLICY": "different"})["FIREWALL_POLICY"] == manifest["settings"]["FIREWALL_POLICY"]
+    assert (
+        launcher.settings_for(args, restored, {"FIREWALL_POLICY": "different"})["FIREWALL_POLICY"]
+        == manifest["settings"]["FIREWALL_POLICY"]
+    )
 
 
 def test_picker_shows_verified_sessions_and_selects_one(tmp_path, monkeypatch, capsys):
@@ -47,7 +62,10 @@ def test_picker_shows_verified_sessions_and_selects_one(tmp_path, monkeypatch, c
     saved(root, "retired", "native-old", integration="gateway")
     incomplete = root / "incomplete"
     incomplete.mkdir()
-    launcher.save_manifest(incomplete, {"session": "incomplete", "integration": "hooks", "native_session": None, "workspace": str(tmp_path)})
+    launcher.save_manifest(
+        incomplete,
+        {"session": "incomplete", "integration": "hooks", "native_session": None, "workspace": str(tmp_path)},
+    )
     rows = sessions.list_sessions(root)
     assert [r["session"] for r in rows] == ["firewall-one"]
     monkeypatch.setattr(sessions.sys, "stdin", io.StringIO())
@@ -77,7 +95,9 @@ def test_resume_recovers_native_binding_without_mutating_catalog(tmp_path):
     rows = sessions.list_sessions(root)
     assert rows[0]["native_session"] == "native-one"
     assert (directory / "launch.json").read_bytes() == before
-    _, _, recovered = launcher.session_directory(root, "firewall-one", ["-C", manifest["workspace"], "resume", "native-one"])
+    _, _, recovered = launcher.session_directory(
+        root, "firewall-one", ["-C", manifest["workspace"], "resume", "native-one"]
+    )
     assert recovered["native_session"] == "native-one"
     assert (directory / "launch.json").read_bytes() == before
 
@@ -113,9 +133,11 @@ def test_picker_requires_terminal_or_explicit_id(tmp_path, monkeypatch):
 
 
 def test_shortcut_off_uses_normal_native_resume_without_state_lookup(tmp_path):
-    with patch.object(launcher, "command_for", return_value=["codex.exe"]), \
-         patch.object(launcher.subprocess, "call", return_value=0) as run, \
-         patch.object(sessions, "list_sessions") as catalog:
+    with (
+        patch.object(launcher, "command_for", return_value=["codex.exe"]),
+        patch.object(launcher.subprocess, "call", return_value=0) as run,
+        patch.object(sessions, "list_sessions") as catalog,
+    ):
         assert launcher.main(["--firewall", "off", "resume", "native-one"]) == 0
         catalog.assert_not_called()
         assert run.call_args.args[0] == ["codex.exe", "resume", "native-one"]

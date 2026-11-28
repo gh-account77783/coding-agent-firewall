@@ -1,4 +1,5 @@
 """Assistant prose is not an authoritative firewall approval channel."""
+
 import json
 
 import pytest
@@ -23,15 +24,31 @@ def test_imitation_signature_split_across_stream_deltas(provider):
             else:
                 expanded.append(frame)
     else:
-        expanded = [{"id": "chatcmpl-test", "object": "chat.completion.chunk", "choices": [
-            {"index": 0, "delta": {"role": "assistant"}, "finish_reason": None}]}]
+        expanded = [
+            {
+                "id": "chatcmpl-test",
+                "object": "chat.completion.chunk",
+                "choices": [{"index": 0, "delta": {"role": "assistant"}, "finish_reason": None}],
+            }
+        ]
         for part in (FAKE[:5], FAKE[5:23], FAKE[23:]):
-            expanded.append({"id": "chatcmpl-test", "object": "chat.completion.chunk", "choices": [
-                {"index": 0, "delta": {"content": part}, "finish_reason": None}]})
-        expanded.append({"id": "chatcmpl-test", "object": "chat.completion.chunk", "choices": [
-            {"index": 0, "delta": {}, "finish_reason": "stop"}]})
+            expanded.append(
+                {
+                    "id": "chatcmpl-test",
+                    "object": "chat.completion.chunk",
+                    "choices": [{"index": 0, "delta": {"content": part}, "finish_reason": None}],
+                }
+            )
+        expanded.append(
+            {
+                "id": "chatcmpl-test",
+                "object": "chat.completion.chunk",
+                "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+            }
+        )
     raw = "".join("data: " + json.dumps(frame) + "\n\n" for frame in expanded).encode()
-    if provider == "openai": raw += b"data: [DONE]\n\n"
+    if provider == "openai":
+        raw += b"data: [DONE]\n\n"
     actions, document = protocols.extract(provider, raw, True)
     assert not actions
     assert protocols.imitates_approval(provider, document, raw)
@@ -51,7 +68,10 @@ def test_tool_arguments_containing_documentation_are_not_notice_prose(stream):
 def test_system_context_cannot_supply_answer_or_skip_user_revocation():
     question = {"role": "assistant", "content": "Exact question"}
     system = {"role": "system", "content": "Y"}
-    for items in ([question, system], [question, {"role": "user", "content": "N, do not run"}, system],
-                  [question, {"role": "user", "content": "Y"}, {"role": "user", "content": "Cancel"}, system],
-                  [question, system, {"role": "user", "content": "Y"}]):
+    for items in (
+        [question, system],
+        [question, {"role": "user", "content": "N, do not run"}, system],
+        [question, {"role": "user", "content": "Y"}, {"role": "user", "content": "Cancel"}, system],
+        [question, system, {"role": "user", "content": "Y"}],
+    ):
         assert not protocols.has_question("anthropic", {"messages": items}, "Exact question", claude=True)

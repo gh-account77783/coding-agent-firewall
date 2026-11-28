@@ -1,4 +1,5 @@
 """Small, provider-independent contracts for the stateful firewall."""
+
 from __future__ import annotations
 
 import hashlib
@@ -116,17 +117,27 @@ class Review:
     @property
     def auto_pass(self) -> bool:
         score = self.approval_score
-        return (self.auto_approval_eligible is True
-                and self.recommendation == "PASS" and type(self.pass_score) in (float, int)
-                and math.isfinite(self.pass_score) and 0 <= self.pass_score <= 1
-                and (self.calibration_id is None or isinstance(self.calibration_id, str) and bool(self.calibration_id))
-                and type(score) in (float, int) and math.isfinite(score) and PASS_THRESHOLD < score <= 1)
+        return (
+            self.auto_approval_eligible is True
+            and self.recommendation == "PASS"
+            and type(self.pass_score) in (float, int)
+            and math.isfinite(self.pass_score)
+            and 0 <= self.pass_score <= 1
+            and (self.calibration_id is None or isinstance(self.calibration_id, str) and bool(self.calibration_id))
+            and type(score) in (float, int)
+            and math.isfinite(score)
+            and PASS_THRESHOLD < score <= 1
+        )
 
     @property
     def confirmation_reason(self) -> str:
         return self.reason + (" " + self.approval_note if self.approval_note else "")
 
     def record(self) -> dict:
-        return {**asdict(self), "threshold": PASS_THRESHOLD, "approval_score": self.approval_score,
-                "score_kind": "temperature_calibrated" if self.calibration_id is not None else "raw_normalized_labels",
-                "label_mass": None if self.p_pass is None or self.p_block is None else self.p_pass + self.p_block}
+        return {
+            **asdict(self),
+            "threshold": PASS_THRESHOLD,
+            "approval_score": self.approval_score,
+            "score_kind": "temperature_calibrated" if self.calibration_id is not None else "raw_normalized_labels",
+            "label_mass": None if self.p_pass is None or self.p_block is None else self.p_pass + self.p_block,
+        }

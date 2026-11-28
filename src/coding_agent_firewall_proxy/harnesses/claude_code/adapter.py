@@ -1,4 +1,5 @@
 """Observed Claude auxiliary prompts and system envelopes, never permissions."""
+
 from ..components.messages import ANTHROPIC_CACHE_MARKERS, text_content
 
 CLAUDE_SUGGESTION_PREFIX = "[SUGGESTION MODE: Suggest what the user might naturally type next into Claude Code.]"
@@ -18,9 +19,11 @@ def claude_auxiliary_text(value: str) -> bool:
 
 def claude_suggestion_text(value: str) -> bool:
     """Recognize Claude Code's bounded ghost-text generator, not general prose."""
-    return (value.startswith(CLAUDE_SUGGESTION_PREFIX)
-            and CLAUDE_SUGGESTION_FORMAT in value
-            and value.rstrip().endswith(CLAUDE_SUGGESTION_SUFFIX))
+    return (
+        value.startswith(CLAUDE_SUGGESTION_PREFIX)
+        and CLAUDE_SUGGESTION_FORMAT in value
+        and value.rstrip().endswith(CLAUDE_SUGGESTION_SUFFIX)
+    )
 
 
 def claude_system_context(item: dict) -> bool:
@@ -35,10 +38,13 @@ def claude_system_context(item: dict) -> bool:
     if isinstance(content, str):
         return True
     return isinstance(content, list) and all(
-        isinstance(b, dict) and b.get("type") == "text" and isinstance(b.get("text"), str)
+        isinstance(b, dict)
+        and b.get("type") == "text"
+        and isinstance(b.get("text"), str)
         and set(b) <= {"type", "text", "cache_control"}
         and ("cache_control" not in b or b["cache_control"] in ANTHROPIC_CACHE_MARKERS)
-        for b in content)
+        for b in content
+    )
 
 
 def conversation_tail(items):
@@ -60,5 +66,8 @@ def is_auxiliary(provider, data, headers):
     if not messages:
         return False
     last = messages[-1]
-    return (isinstance(last, dict) and last.get("role") == "user"
-            and claude_auxiliary_text(text_content(last.get("content"))))
+    return (
+        isinstance(last, dict)
+        and last.get("role") == "user"
+        and claude_auxiliary_text(text_content(last.get("content")))
+    )

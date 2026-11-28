@@ -1,4 +1,5 @@
 """Process-owned native launcher/review locks; released by the OS on exit."""
+
 import contextlib
 import os
 
@@ -13,6 +14,7 @@ def run_lock(directory, *, name="launcher.lock"):
     try:
         if os.name == "nt":
             import msvcrt
+
             if handle.read(1) == b"":
                 handle.write(b"0")
                 handle.flush()
@@ -20,6 +22,7 @@ def run_lock(directory, *, name="launcher.lock"):
             msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
         else:
             import fcntl
+
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError as exc:
         handle.close()

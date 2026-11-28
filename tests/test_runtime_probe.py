@@ -1,4 +1,5 @@
 """No model needed: diagnostics must stop safely under resource pressure."""
+
 import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
@@ -16,38 +17,45 @@ def test_low_memory_does_not_start_a_request():
             with pytest.raises(ProbeResourceLimit):
                 await bounded_post(client, "http://local", {}, 10)
         client.post.assert_not_awaited()
+
     asyncio.run(run())
 
 
 def test_memory_pressure_cancels_only_our_inflight_request():
     async def run():
         canceled = []
+
         async def post(*args, **kwargs):
             try:
                 await asyncio.Event().wait()
             finally:
                 canceled.append(True)
+
         client = SimpleNamespace(post=post)
         readings = [{"available_mib": 1024}, {"available_mib": 100}]
         with patch("tools.probe_supervisor_runtime.memory", side_effect=readings):
             with pytest.raises(ProbeResourceLimit):
                 await bounded_post(client, "http://local", {}, 10)
         assert canceled == [True]
+
     asyncio.run(run())
 
 
 def test_deadline_cancels_diagnostic_request():
     async def run():
         canceled = []
+
         async def post(*args, **kwargs):
             try:
                 await asyncio.Event().wait()
             finally:
                 canceled.append(True)
+
         with patch("tools.probe_supervisor_runtime.memory", return_value=None):
             with pytest.raises(asyncio.TimeoutError):
-                await bounded_post(SimpleNamespace(post=post), "http://local", {}, .01)
+                await bounded_post(SimpleNamespace(post=post), "http://local", {}, 0.01)
         assert canceled == [True]
+
     asyncio.run(run())
 
 
@@ -59,4 +67,5 @@ def test_successful_probe_records_available_memory():
             data, timing = await bounded_post(client, "http://local", {}, 10)
         assert data == {"done": True}
         assert timing["minimum_available_ram_mib"] == 1024
+
     asyncio.run(run())
