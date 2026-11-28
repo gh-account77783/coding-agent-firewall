@@ -20,7 +20,7 @@ from .contracts import Action, FirewallError, MAX_BODY, Review, digest, dumps, v
 from .rules import Policy
 from .state import Store, state_path
 from .reviewers.factory import create_reviewer
-from .reviewing import ReviewService
+from .reviewing import ReviewService, rule_confirmation
 from .tool_effects import review_batch
 from .harnesses.opencode.profile import reject_retired_provider
 from .harnesses.claude_code import adapter as claude
@@ -43,6 +43,9 @@ class Firewall:
         self.client = client
         self.rules_path = rules_path
         self.policy_path = policy_path
+        # Path rules scope to the proxy's launch directory (or FIREWALL_WORKSPACE).
+        # The client's working directory is unknown, so relative paths never match.
+        self.workspace = os.getenv("FIREWALL_WORKSPACE") or os.getcwd()
         self.supervisor = supervisor
         self.lock = asyncio.Lock()
         self.claude_waiting = False
@@ -61,7 +64,7 @@ class Firewall:
                    supervisor=create_reviewer(client))
 
     def policy(self):
-        return Policy.load(self.rules_path, self.policy_path)
+        return Policy.load(self.rules_path, self.policy_path, workspace=self.workspace)
 
     async def context_messages(self, session, policy, history, batch, *, stage="current batch"):
         return await self.reviewer().context_messages(session, policy, history, batch, stage=stage)
@@ -327,7 +330,11 @@ class Firewall:
         source = "rules"
         review = None
         review_call = None
-        if "REVIEW" in outcomes:
+        if "CONFIRM" in outcomes:
+            # An "always ask me" rule: the whole atomic batch goes to the human.
+            review = rule_confirmation()
+            self.record_review(session, batch_id, review, source="rules_confirm")
+        elif "REVIEW" in outcomes:
             unknown_effects = any(a["effect_contract"]["capability"] == "unknown" for a in review_input["actions"])
             if unknown_effects:
                 review = Review(None, "Human approval required: at least one REVIEW tool has unknown or ambiguous effects. A declaration or model score cannot establish its safety.")

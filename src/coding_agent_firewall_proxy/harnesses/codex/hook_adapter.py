@@ -12,7 +12,7 @@ import time
 import uuid
 
 from ...contracts import Action, FirewallError, LockBusy, Review, digest, dumps
-from ...reviewing import ReviewService, approval_feedback
+from ...reviewing import ReviewService, approval_feedback, rule_confirmation
 from ...rules import Policy
 from ...state import Store
 from ...supervisor import current_instruction
@@ -54,8 +54,11 @@ def action_for(data):
 
 
 def policy_for(config):
+    # bind() verifies every event's cwd equals the workspace, so relative tool
+    # paths resolve against it.
     return Policy.load(Path(config["rules"]) if config.get("rules") else None,
-                       Path(config["policy"]) if config.get("policy") else None)
+                       Path(config["policy"]) if config.get("policy") else None,
+                       workspace=config["workspace"], cwd=config["workspace"])
 
 
 class HookAdapter:
@@ -217,7 +220,7 @@ class HookAdapter:
                 raise FirewallError("Native tool call ID was already released; replay denied.")
             policy = self.policy()
             outcome = policy.decide(action)
-            if outcome == "REVIEW" and any(e["seq"] > user["seq"] and e["kind"] == "canceled"
+            if outcome in ("REVIEW", "CONFIRM") and any(e["seq"] > user["seq"] and e["kind"] == "canceled"
                     and e["data"].get("reason") in {"approval deadline", "policy changed", "policy change or approval deadline", "callback interrupted", "native interrupt", "orphaned callback"}
                     for e in journal):
                 return decision("PreToolUse", False, "Approval wait ended for this instruction. Do not automatically retry; the user must submit a new task. Open codex hooks status --watch for operator details.")
@@ -232,7 +235,10 @@ class HookAdapter:
                 return decision("PreToolUse", False, "Delegation is outside the supported native hook scope.")
         # No SQLite writer transaction spans model inference or operator waiting.
         review = None
-        if outcome == "REVIEW":
+        if outcome == "CONFIRM":
+            review = rule_confirmation()
+            self.reviewer.record_review(self.session, batch["id"], review, source="rules_confirm")
+        elif outcome == "REVIEW":
             reviewed = review_batch(batch, "responses", {}, [action])
             reviewed["actions"][0]["working_directory"] = data["cwd"]
             if reviewed["actions"][0]["effect_contract"]["capability"] == "unknown":

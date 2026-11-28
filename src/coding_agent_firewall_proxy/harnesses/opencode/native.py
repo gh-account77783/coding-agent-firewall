@@ -7,7 +7,7 @@ import uuid
 from pathlib import Path
 
 from ...contracts import Action, FirewallError, Review, digest, dumps
-from ...reviewing import ReviewService, approval_feedback
+from ...reviewing import ReviewService, approval_feedback, rule_confirmation
 from ...rules import Policy
 from ...state import Store
 from ...tool_effects import contract_for
@@ -55,7 +55,8 @@ class NativeAdapter:
 
     def policy(self):
         return Policy.load(Path(self.config["rules"]) if self.config.get("rules") else None,
-                           Path(self.config["policy"]) if self.config.get("policy") else None)
+                           Path(self.config["policy"]) if self.config.get("policy") else None,
+                           workspace=self.config["workspace"], cwd=self.config["workspace"])
 
     def latest(self):
         return next((e for e in reversed(self.store.history(self.session)) if e["kind"] == "user"), None)
@@ -176,7 +177,10 @@ class NativeAdapter:
                 self.store.event(self.session, "denied", {"batch": batch["id"], "reason": reason})
                 return {"effect": "deny", "reason": reason}
         review = None
-        if outcome == "REVIEW":
+        if outcome == "CONFIRM":
+            review = rule_confirmation()
+            self.reviewer.record_review(self.session, batch["id"], review, source="rules_confirm")
+        elif outcome == "REVIEW":
             contract = effect_for(action)
             if contract["capability"] == "unknown":
                 review = Review(None, "Human approval required: tool effects are outside supported contracts.")

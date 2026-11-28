@@ -1,12 +1,33 @@
-"""Declarative exact-match rules. No shell parsing, globs, regexes or code execution."""
+"""Declarative permission rules. No shell execution, interpreters or code.
+
+Version 1 rules match exact tool identities and argument values. Version 2 adds
+workspace-scoped path rules, file-name patterns, simple command prefixes and
+command patterns. Path and command targets come from the shared native tool
+knowledge in ``tool_effects``; unknown tools or undeterminable targets never
+match, so they fall through to review.
+"""
 from __future__ import annotations
 
+import fnmatch
+import functools
+import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
 from .contracts import Action, FirewallError, MAX_CONFIG, digest, dumps, loads
+from .tool_effects import action_command, action_paths
 
 DEFAULT_RULES = {"version": 1, "allow": [], "ask": [], "deny": []}
+# Version 2 adds an optional "confirm" list: always ask the human, skipping model review.
+BUCKETS = ("allow", "ask", "deny", "confirm")
+RULE_KEYS = {1: {"tool", "kind", "arguments", "constraints"},
+             2: {"tool", "kind", "arguments", "constraints", "path", "command", "pack"}}
+SCOPES = ("arguments", "constraints", "path", "command")
+# A command prefix applies only to one plain command: no quoting, escaping,
+# variables, redirection, pipes, separators or substitution in any shell.
+SIMPLE_COMMAND = re.compile(r"[A-Za-z0-9_\-./:=+ \t]+")
+TOKEN = re.compile(r"[A-Za-z0-9_\-./:=+]+")
 
 
 def read_small(path: Path, *, label="Policy/rules") -> str:
@@ -25,54 +46,115 @@ class Policy:
     rules: dict
     text: str
     version: str
+    workspace: str | None = None  # Real path; not part of the policy version.
+    cwd: str | None = None  # Harness working directory when verified, else None.
 
     @classmethod
-    def load(cls, rules_path: Path | None, policy_path: Path | None) -> Policy:
+    def load(cls, rules_path: Path | None, policy_path: Path | None, *,
+             workspace: str | Path | None = None, cwd: str | Path | None = None) -> Policy:
         rules = loads(read_small(rules_path)) if rules_path is not None else DEFAULT_RULES
         text = read_small(policy_path) if policy_path is not None else ""
         validate_rules(rules)
-        return cls(rules, text, digest({"rules": rules, "policy": text}))
+        return cls(rules, text, digest({"rules": rules, "policy": text}),
+                   os.path.realpath(workspace) if workspace else None,
+                   os.path.realpath(cwd) if cwd else None)
 
     def decide(self, action: Action) -> str:
-        for bucket, outcome in (("deny", "DENY"), ("ask", "REVIEW"), ("allow", "ALLOW")):
-            if any(matches(rule, action) for rule in self.rules[bucket]):
+        for bucket, outcome in (("deny", "DENY"), ("confirm", "CONFIRM"), ("ask", "REVIEW"), ("allow", "ALLOW")):
+            if any(matches(rule, action, workspace=self.workspace, cwd=self.cwd) for rule in self.rules.get(bucket, [])):
                 return outcome
         return "REVIEW"
 
 
 def validate_rules(rules: dict) -> None:
-    if (not isinstance(rules, dict) or set(rules) != set(DEFAULT_RULES)
-            or type(rules["version"]) is not int or rules["version"] != 1):
-        raise FirewallError("Rules require version: 1 and allow, ask, deny arrays only.")
-    for bucket in ("allow", "ask", "deny"):
+    if (not isinstance(rules, dict) or "version" not in rules
+            or type(rules["version"]) is not int or rules["version"] not in RULE_KEYS
+            or not set(DEFAULT_RULES) <= set(rules)
+            or not set(rules) <= set(DEFAULT_RULES) | ({"confirm"} if rules["version"] == 2 else set())):
+        raise FirewallError("Rules require version 1 or 2 with allow, ask and deny arrays"
+                            " (version 2 may add a confirm array).")
+    allowed = RULE_KEYS[rules["version"]]
+    for bucket in BUCKETS:
+        if bucket not in rules:
+            continue
         if not isinstance(rules[bucket], list) or len(rules[bucket]) > 256:
             raise FirewallError("Rule buckets must be arrays of at most 256 rules.")
         for rule in rules[bucket]:
-            if (not isinstance(rule, dict) or not {"tool", "kind"} <= rule.keys()
-                    or not set(rule) <= {"tool", "kind", "arguments", "constraints"}
+            if (not isinstance(rule, dict) or not {"tool", "kind"} <= rule.keys() or not set(rule) <= allowed
                     or not isinstance(rule["tool"], str) or not rule["tool"].strip()
                     or rule["kind"] not in ("function", "custom")):
-                raise FirewallError("A rule requires exact tool and kind, with optional arguments or constraints.")
-            if "arguments" in rule and "constraints" in rule:
-                raise FirewallError("Use either exact whole arguments or field constraints, not both.")
+                raise FirewallError("A rule requires exact tool and kind, with at most one supported match scope"
+                                    + (" (version 2 adds path, command and pack)." if rules["version"] == 1 else "."))
+            if sum(key in rule for key in SCOPES) > 1:
+                raise FirewallError("Use only one of arguments, constraints, path or command in a rule.")
+            if "pack" in rule and (not isinstance(rule["pack"], str) or not 0 < len(rule["pack"]) <= 64):
+                raise FirewallError("A rule pack label must be a short string.")
             if "arguments" in rule and not isinstance(rule["arguments"], dict if rule["kind"] == "function" else str):
                 raise FirewallError("Rule argument type does not match tool kind.")
+            if ("path" in rule or "command" in rule) and rule["kind"] != "function":
+                raise FirewallError("Path and command rules apply to function tools only.")
             if "constraints" in rule:
-                constraints = rule["constraints"]
-                if rule["kind"] != "function" or not isinstance(constraints, dict) or not constraints:
-                    raise FirewallError("Field constraints require a nonempty function-argument object.")
-                for value in constraints.values():
-                    if not isinstance(value, dict) or len(value) != 1 or next(iter(value)) not in ("equals", "one_of"):
-                        raise FirewallError("Constraint operators are equals and one_of only.")
-                    if "one_of" in value and (not isinstance(value["one_of"], list) or not value["one_of"]):
-                        raise FirewallError("one_of requires a nonempty array.")
+                validate_constraints(rule)
+            if "path" in rule:
+                validate_path(rule["path"])
+            if "command" in rule:
+                validate_command(rule["command"])
 
 
-def matches(rule: dict, action: Action) -> bool:
+def validate_constraints(rule: dict) -> None:
+    constraints = rule["constraints"]
+    if rule["kind"] != "function" or not isinstance(constraints, dict) or not constraints:
+        raise FirewallError("Field constraints require a nonempty function-argument object.")
+    for value in constraints.values():
+        if not isinstance(value, dict) or len(value) != 1 or next(iter(value)) not in ("equals", "one_of"):
+            raise FirewallError("Constraint operators are equals and one_of only.")
+        if "one_of" in value and (not isinstance(value["one_of"], list) or not value["one_of"]):
+            raise FirewallError("one_of requires a nonempty array.")
+
+
+def validate_path(spec) -> None:
+    if not isinstance(spec, dict) or not spec or not set(spec) <= {"scope", "names"}:
+        raise FirewallError('A path rule uses "scope": "workspace" and/or "names": [file-name patterns].')
+    if "scope" in spec and spec["scope"] != "workspace":
+        raise FirewallError('The only supported path scope is "workspace".')
+    names = spec.get("names", [])
+    if (not isinstance(names, list) or len(names) > 64 or ("names" in spec and not names)
+            or any(not isinstance(n, str) or not 0 < len(n) <= 128 or "/" in n or "\\" in n for n in names)):
+        raise FirewallError("Path name patterns are 1-64 file-name globs without directory separators.")
+
+
+def validate_command(spec) -> None:
+    if not isinstance(spec, dict) or len(spec) != 1 or next(iter(spec)) not in ("prefix", "pattern"):
+        raise FirewallError('A command rule uses exactly one of "prefix": [tokens] or "pattern": "regex".')
+    if "prefix" in spec:
+        prefix = spec["prefix"]
+        if (not isinstance(prefix, list) or not 0 < len(prefix) <= 16
+                or any(not isinstance(t, str) or not TOKEN.fullmatch(t) for t in prefix)):
+            raise FirewallError("A command prefix is 1-16 plain tokens (letters, digits and _-./:=+).")
+    else:
+        pattern = spec["pattern"]
+        if not isinstance(pattern, str) or not 0 < len(pattern) <= 2048:
+            raise FirewallError("A command pattern is a regular expression of at most 2,048 characters.")
+        try:
+            _compiled(pattern)
+        except re.error as exc:
+            raise FirewallError("Invalid command pattern: " + str(exc)) from exc
+
+
+@functools.lru_cache(maxsize=512)
+def _compiled(pattern: str) -> re.Pattern:
+    return re.compile(pattern, re.IGNORECASE)
+
+
+def matches(rule: dict, action: Action, *, workspace: str | None = None, cwd: str | None = None) -> bool:
     if rule["tool"] != action.name or rule["kind"] != action.kind:
         return False
     if "arguments" in rule:
         return dumps(rule["arguments"]) == dumps(action.arguments)
+    if "path" in rule:
+        return path_matches(rule["path"], action, workspace, cwd)
+    if "command" in rule:
+        return command_matches(rule["command"], action)
     for key, condition in rule.get("constraints", {}).items():
         if key not in action.arguments:
             return False
@@ -80,3 +162,61 @@ def matches(rule: dict, action: Action) -> bool:
         if not any(dumps(action.arguments[key]) == dumps(item) for item in candidates):
             return False
     return True
+
+
+def _resolve(value: str, base: str | None, cwd: str | None) -> str | None:
+    if base is not None and not os.path.isabs(base):
+        if cwd is None:
+            return None
+        base = os.path.join(cwd, base)
+    root = base if base is not None else cwd
+    if not os.path.isabs(value):
+        if root is None:
+            return None
+        value = os.path.join(root, value)
+    return os.path.realpath(value)
+
+
+def _inside(path: str, workspace: str) -> bool:
+    path, workspace = os.path.normcase(path), os.path.normcase(workspace)
+    try:
+        return os.path.commonpath([path, workspace]) == workspace
+    except ValueError:  # Different drives or mixed absolute/relative paths.
+        return False
+
+
+def path_matches(spec: dict, action: Action, workspace: str | None, cwd: str | None) -> bool:
+    """Every condition must hold. Symlinks are resolved; unknown targets never match."""
+    targets = action_paths(action)
+    if not targets:
+        return False
+    if "names" in spec:
+        names = [os.path.basename(value.replace("\\", "/").rstrip("/")).lower() for value, _ in targets]
+        if not any(fnmatch.fnmatchcase(name, pattern.lower()) for name in names for pattern in spec["names"]):
+            return False
+    if "scope" in spec:
+        if workspace is None:
+            return False
+        for value, base in targets:
+            resolved = _resolve(value, base, cwd)
+            if resolved is None or not _inside(resolved, workspace):
+                return False
+    return True
+
+
+def command_matches(spec: dict, action: Action) -> bool:
+    found = action_command(action)
+    if found is None:
+        return False
+    text, argv = found
+    if "pattern" in spec:
+        return _compiled(spec["pattern"]).search(text) is not None
+    if argv is not None:
+        tokens = argv
+    elif SIMPLE_COMMAND.fullmatch(text):
+        tokens = text.split()
+    else:
+        return False
+    if any(not TOKEN.fullmatch(token) for token in tokens):
+        return False
+    return tokens[:len(spec["prefix"])] == spec["prefix"]

@@ -21,7 +21,25 @@ Text entry is used for custom values such as endpoints, model IDs and file paths
 5. Choose `ask` or `auto` for reviewed actions. `ask` requires human confirmation after model review. `auto` permits PASS strictly above 0.95 when an actual response supplies usable comparable label probabilities. Missing data requires confirmation; unevaluated models or unfamiliar runtime versions alone do not disable automation. BLOCK and uncertain results request confirmation.
 6. Preview the complete configuration, including active environment overrides. Select `Save configuration`, revisit any earlier screen through `Change ...`, or cancel. Unsaved policy and permission drafts survive revisiting screens. An invalid path, JSON value or endpoint offers `Retry this step` without discarding earlier completed screens.
 
-Standing ALLOW rules skip model review and grant permission regardless of the current task. Deterministic DENY rules withhold the action and cannot be overridden through chat. ASK routes to review. Matching precedence is DENY, then ASK, then ALLOW. A whole-tool rule covers every call to that exact tool. Argument constraints support exact `equals` and `one_of` values. Tool identities can differ between harnesses, so review each rule's exact name and arguments.
+Standing ALLOW rules skip model review and grant permission regardless of the current task. Deterministic DENY rules withhold the action and cannot be overridden through chat. ASK routes to review. CONFIRM ("always ask me") skips model review and always asks you. Matching precedence is DENY, then CONFIRM, then ASK, then ALLOW. A whole-tool rule covers every call to that exact tool. Rules can also match workspace paths, file names, plain command prefixes and command patterns ([syntax](../RUNTIME.md#version-2-rules-paths-file-names-and-commands)); argument constraints support exact `equals` and `one_of` values. Tool identities can differ between harnesses, so review each rule's exact name and arguments.
+
+The Permissions step first recommends permission packs, pre-selected on first setup and showing your current choice on configure:
+
+| Pack | Default | Effect |
+| --- | --- | --- |
+| Agent bookkeeping | Recommended | Allow to-do/plan tools (`TodoWrite`, `todowrite`, `todoread`, `update_plan`). |
+| Reading inside the workspace | Recommended | Allow `Read`, `Glob`, `Grep`, `list`, `view_image` when every target is inside the workspace. |
+| Block secret files | Recommended | Deny file-tool reads of `.env` files, private keys and credential files. |
+| Block recursive force delete | Recommended | Deny `rm` with recursive and force flags, `rm --no-preserve-root`. |
+| Block history-destroying git | Recommended | Deny `git reset --hard`, `git push --force`/`-f`, `git clean -f`. |
+| Block PowerShell force delete | Recommended | Deny `Remove-Item -Recurse -Force`. |
+| Block disk formatting | Recommended | Deny `format X:`, `diskpart`, `mkfs`, `dd of=/dev/...`. |
+| Block SQL DROP | Recommended | Deny `DROP TABLE`/`DATABASE`/`SCHEMA` in commands. |
+| Block download piped into a shell | Recommended | Deny `curl ... \| sh`, `iwr ... \| iex` and similar. |
+| Read-only commands | Off | Allow plain `git status`/`diff`/`log`, `ls`, `dir`, `pwd`; `--output` still goes to review. |
+| Always ask me before web access | Off | Web fetch/search always need your approval instead of model review. |
+
+Each destructive-command pack can be turned on or off on its own. Web fetch/search and ask-the-user tools are not allowed by a pack; they go to model review unless you choose the web pack above or add your own `confirm` rule. Packs never change rules you wrote yourself.
 
 The Markdown policy guides the reviewer. For example, “Ask before publishing” gives the reviewer an instruction. A deterministic DENY rule for an exact publishing action prevents its release. The rule editor shows the stored JSON and can test sample matches. Shell patterns and wildcard path rules are outside this rule format.
 

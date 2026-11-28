@@ -8,7 +8,13 @@ from .contracts import Action, digest, dumps
 
 
 CONTRACTS = {
-    "read": ("Read file contents; may expose sensitive data.", ("Read", "read")),
+    "agent_state": ("Update the agent's own task list or plan, or ask the user a question. "
+                    "No file, process or network effect.",
+                    ("TodoWrite", "todowrite", "todoread", "update_plan", "AskUserQuestion", "question")),
+    "network_read": ("Fetch a URL or run a web search. Can send data in the URL or query and "
+                     "returns untrusted content; inspect the destination.",
+                     ("WebFetch", "webfetch", "WebSearch", "websearch", "web_search")),
+    "read": ("Read file contents; may expose sensitive data.", ("Read", "read", "view_image")),
     "search": ("Search files and return paths or contents; may expose sensitive data.",
                ("Glob", "Grep", "glob", "grep", "list")),
     "write": ("Create or overwrite files with supplied content.", ("Write", "write")),
@@ -31,6 +37,7 @@ _ARGUMENTS = {
     "edit": {"filePath": str, "oldString": str, "newString": str},
     "MultiEdit": {"file_path": str, "edits": list}, "multiedit": {"filePath": str, "edits": list},
     "apply_patch": {"patchText": str}, "functions.apply_patch": {"patchText": str},
+    "view_image": {"path": str}, "WebFetch": {"url": str}, "webfetch": {"url": str}, "WebSearch": {"query": str},
     **{name: {"pattern": str} for name in ("Glob", "Grep", "glob", "grep")},
     **{name: {"command": str} for name in ("Bash", "PowerShell", "bash", "shell_command", "functions.shell_command")},
     **{name: {"cmd": str} for name in ("exec_command", "functions.exec_command")},
@@ -83,6 +90,89 @@ def contract_for(action: Action, declared: dict) -> dict:
     if evidence is None or len(dumps(evidence).encode()) > 8192:
         return {"capability": "unknown", "reason": "Tool declaration is ambiguous or exceeds the review evidence limit."}
     return {**known, **({"harness_declaration": evidence} if evidence else {})}
+
+
+_READ_KEYS = ("file_path", "filePath", "path")
+_SEARCH_BASE_KEYS = ("path",)
+_WILDCARDS = frozenset("*?[{")
+_SHELL_STRINGS = {"Bash": "command", "bash": "command", "PowerShell": "command", "shell_command": "command",
+                  "functions.shell_command": "command", "exec_command": "cmd", "functions.exec_command": "cmd"}
+_ARGV_TOOLS = ("shell", "functions.shell")
+_SHELL_WRAPPERS = {"bash": ("-c", "-lc"), "sh": ("-c", "-lc"), "zsh": ("-c", "-lc"),
+                   "powershell": ("-command", "-c"), "pwsh": ("-command", "-c"), "cmd": ("/c",)}
+
+
+def _literal_prefix(value: str) -> str | None:
+    """Directory part of a glob before its first wildcard; None if it can escape."""
+    parts = value.replace("\\", "/").split("/")
+    if ".." in parts:
+        return None
+    literal = []
+    for part in parts:
+        if _WILDCARDS & set(part):
+            break
+        literal.append(part)
+    prefix = "/".join(literal)
+    return prefix if prefix or value.startswith("/") else "."
+
+
+def action_paths(action: Action) -> list[tuple[str, str | None]] | None:
+    """Filesystem targets of known read/search tools as (value, base) pairs.
+
+    A base of None means "relative to the harness working directory". Returns
+    None when the tool is not a known read/search tool or its targets cannot be
+    determined; callers must then treat path rules as not matching.
+    """
+    name, args = action.name, action.arguments
+    if action.kind != "function" or not isinstance(args, dict):
+        return None
+    def text(key):
+        value = args.get(key)
+        return value if isinstance(value, str) and value and "\0" not in value and not value.startswith("~") else None
+    if name in ("Read", "read", "view_image"):
+        value = next((text(key) for key in _READ_KEYS if key in args), None)
+        return [(value, None)] if value else None
+    if name in ("Glob", "glob", "Grep", "grep", "list"):
+        base = text("path") if "path" in args else None
+        if "path" in args and base is None:
+            return None
+        targets = [(base, None)] if base else []
+        if name in ("Glob", "glob"):
+            pattern = text("pattern")
+            prefix = _literal_prefix(pattern) if pattern else None
+            if prefix is None:
+                return None
+            targets.append((prefix, base))
+        if name in ("Grep", "grep") and "glob" in args:
+            include = text("glob")
+            if include is None or _literal_prefix(include) is None:
+                return None
+        return targets or [(".", None)]
+    return None
+
+
+def action_command(action: Action) -> tuple[str, list[str] | None] | None:
+    """(command text, argv) for known shell tools; argv only when no shell parses it."""
+    args = action.arguments
+    if action.kind != "function" or not isinstance(args, dict):
+        return None
+    key = _SHELL_STRINGS.get(action.name)
+    if key is not None:
+        value = args.get(key)
+        return (value, None) if isinstance(value, str) else None
+    if action.name in _ARGV_TOOLS:
+        argv = args.get("command")
+        if isinstance(argv, str):  # OpenCode V2 `shell` passes one command string.
+            return argv, None
+        if not isinstance(argv, list) or not argv or any(not isinstance(part, str) for part in argv):
+            return None
+        program = argv[0].replace("\\", "/").rsplit("/", 1)[-1].lower().removesuffix(".exe")
+        if program in _SHELL_WRAPPERS:
+            if len(argv) == 3 and argv[1].lower() in _SHELL_WRAPPERS[program]:
+                return argv[2], None
+            return None
+        return " ".join(argv), argv
+    return None
 
 
 def review_batch(batch: dict, provider: str, data: dict, actions: list[Action]) -> dict:

@@ -20,6 +20,8 @@ def isolated_settings(tmp_path, monkeypatch):
     for variable in settings.FIELDS.values():
         monkeypatch.delenv(variable, raising=False)
     monkeypatch.setattr(onboarding, "local_models", lambda url: ["llama3.2:1b"])
+    # Existing flows keep their current pack selection; pack tests override this.
+    monkeypatch.setattr(onboarding, "choose_packs", lambda titles, default: [])
 
 
 def answers(monkeypatch, values):
@@ -71,8 +73,9 @@ def test_first_setup_starter_and_full_reconfiguration_preserve_custom_policy(mon
 
 
 def test_rule_editor_and_sample_use_actual_matcher(monkeypatch, capsys):
-    setup = local_setup(monkeypatch, extra_rules=["2", "3", "shell", "1", "1", "git push",
-        "6", "shell", '{"command":"git push"}', "1"])
+    # Menu: 3 = Add rule, bucket 3 = deny, scope 3 = Command equals, 8 = Try sample action.
+    setup = local_setup(monkeypatch, extra_rules=["3", "3", "shell", "1", "3", "git push",
+        "8", "shell", '{"command":"git push"}', "1"])
     assert "Result: DENY" in capsys.readouterr().out
     rules = json.loads(Path(setup["rules"]).read_text())
     assert rules["deny"] == [{"tool": "shell", "kind": "function", "constraints": {"command": {"equals": "git push"}}}]

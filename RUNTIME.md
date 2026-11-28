@@ -29,8 +29,9 @@ Without selected files the rules are empty and every tool goes to REVIEW. A sele
 missing, malformed or oversized file fails closed. Both files are reread during
 the session; save edits atomically to avoid transient failures.
 
-Rule precedence is DENY > ASK/REVIEW > ALLOW > unmatched REVIEW. The `ask` bucket
-requests model review, not an immediate human question. ALLOW is standing permission
+Rule precedence is DENY > CONFIRM > ASK/REVIEW > ALLOW > unmatched REVIEW. The `ask` bucket
+requests model review, not an immediate human question. The version-2 `confirm`
+bucket ("always ask me") skips model review and always asks the human. ALLOW is standing permission
 independent of the task or policy prose. DENY cannot be overridden by chat Y.
 
 A prose policy asking for "confirmation" can be interpreted as satisfied by the
@@ -86,11 +87,60 @@ wire names/namespaces are preserved. Tool aliases do not automatically share per
 string; extra fields prevent that match. Alternatively, `constraints` maps top-level
 argument names to `{"equals": value}` or `{"one_of": [values]}`. With constraints,
 unmentioned fields are unrestricted. A rule with neither matches all arguments of
-that tool: broad shell ALLOW rules are dangerous. There are no regexes, shell
-substrings, globs, executable predicates or inferred filesystem effects.
-Path constraints also compare literal strings: `file.txt`, `./file.txt` and an
-absolute path are different rule values. They are not filesystem access controls;
-an unmatched spelling goes to REVIEW, where explicit human Y can authorize it.
+that tool: broad shell ALLOW rules are dangerous. Version 1 `constraints` compare
+literal strings: `file.txt`, `./file.txt` and an absolute path are different
+values. An unmatched spelling goes to REVIEW, where explicit human Y can authorize it.
+
+### Version 2 rules: paths, file names and commands
+
+`"version": 2` files accept everything above plus one of these match scopes per
+rule (a rule still uses at most one scope):
+
+```json
+{
+  "version": 2,
+  "allow": [
+    {"tool": "Read", "kind": "function", "path": {"scope": "workspace"}},
+    {"tool": "Bash", "kind": "function", "command": {"prefix": ["git", "status"]}}
+  ],
+  "ask": [{"tool": "Bash", "kind": "function", "command": {"pattern": "(^|\\s)--output"}}],
+  "deny": [
+    {"tool": "Read", "kind": "function", "path": {"names": [".env", "*.pem"]}},
+    {"tool": "Bash", "kind": "function", "command": {"pattern": "\\bgit\\s+reset\\s[^;&|\\n]*--hard"}}
+  ]
+}
+```
+
+- `path.scope: "workspace"` matches known read/search tools (`Read`/`read`,
+  `view_image`, `Glob`/`glob`, `Grep`/`grep`, `list`) only when **every** target
+  resolves inside the workspace. Symlinks are resolved, `..` in glob patterns and
+  `~` paths never match, and Windows comparisons ignore case. Native Codex and
+  OpenCode sessions resolve relative paths against the verified workspace. The
+  provider proxy uses its launch directory (or `FIREWALL_WORKSPACE`) and, because
+  the client's working directory is unknown, only matches absolute paths.
+  Recursive searches can still follow a symlink inside the workspace that points
+  outside it.
+- `path.names` matches when a target's file name matches a case-insensitive glob
+  such as `.env` or `*.pem`. It covers file tools only; a shell `cat .env` or a
+  directory-wide search is judged by review.
+- `command.prefix` matches known shell tools only for **one plain command**: the
+  command text may contain only letters, digits, spaces and `_-./:=+`. Quotes,
+  escapes, variables, pipes, separators, redirection and substitution never match,
+  so `git status; rm x` goes to review. Codex argument-vector commands are matched
+  token by token, and `bash -lc "<command>"` style wrappers apply the same check to
+  the wrapped command.
+- `command.pattern` is a case-insensitive regular expression searched anywhere in
+  the command text (at most 2,048 characters). It suits DENY and ASK, where an
+  over-broad match only withholds or reviews a call.
+
+A version-2 file may also contain a `confirm` array. Its rules use the same match
+scopes; a matching call is never sent to the model and always opens a human
+approval (for the proxy, the whole atomic batch). DENY still wins over CONFIRM.
+
+Unknown tools and targets that cannot be determined never match a path or command
+rule, so they fall through to review. Setup's recommended permission packs expand
+into ordinary version-2 rules labelled with `"pack"`; configure shows and changes
+that selection without touching your own rules.
 
 ## Sessions and approval
 

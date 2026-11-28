@@ -24,7 +24,7 @@ from . import credentials
 from .contracts import FirewallError, dumps
 from .reviewers.factory import KEY_ENVIRONMENTS, add_arguments, create_reviewer
 from .reviewers.hosted import PROVIDERS
-from .rules import DEFAULT_RULES, Policy, read_small, validate_rules
+from .rules import BUCKETS, DEFAULT_RULES, Policy, read_small, validate_rules
 from .settings import FIELDS, atomic_write, config_directory, launch_defaults, load_settings, save_settings
 
 STYLE = questionary.Style([
@@ -63,6 +63,12 @@ def choose_harnesses(current):
         for name in ("claude", "codex", "opencode")],
         style=STYLE, instruction="(↑/↓ move · Space toggles · Enter continues · Ctrl+C cancels)",
         validate=lambda values: bool(values) or "Select at least one harness.").unsafe_ask()
+
+
+def choose_packs(titles, default):
+    return questionary.checkbox("Permission packs", choices=[questionary.Choice(title, value=name,
+        checked=name in default) for name, title in titles.items()], style=STYLE,
+        instruction="(↑/↓ move · Space toggles · Enter continues · Ctrl+C cancels)").unsafe_ask()
 
 
 def required(label, default=""):
@@ -228,19 +234,87 @@ def policy_step(draft, text=None):
     return text if path is None else None
 
 
+def pack_step(rules):
+    """Recommend permission packs; the user's choice is applied as labelled rules."""
+    from .permission_packs import PACKS, apply_packs, recommended_packs, selected_packs
+    current = selected_packs(rules)
+    default = current or recommended_packs()
+    print("\nRecommended permission packs" + (" (your current selection is pre-selected):" if current
+                                             else " (recommended packs are pre-selected):"))
+    previous = None
+    for pack in PACKS.values():
+        print(f"- {pack['title']}{' [recommended]' if pack['recommended'] else ''}")
+        if pack["description"] != previous:  # Related packs share one explanation.
+            print("  " + pack["description"])
+        previous = pack["description"]
+    chosen = choose_packs({name: pack["title"] for name, pack in PACKS.items()}, default)
+    if chosen == current:
+        return rules, False
+    return apply_packs(rules, chosen), True
+
+
+def show_rules(rules):
+    from .permission_packs import PACKS, selected_packs
+    packs = selected_packs(rules)
+    print("\nPermission packs: " + (", ".join(PACKS[name]["title"] for name in packs) if packs else "none"))
+    own = {bucket: [rule for rule in rules.get(bucket, []) if "pack" not in rule] for bucket in BUCKETS}
+    print("Your own rules:\n" + json.dumps(own, indent=2))
+
+
+def rule_editor(old):
+    """Ask for one rule. Returns None when the user declines the scope."""
+    tool = required("Exact tool name (for example Bash, PowerShell, shell, Read)", old.get("tool", ""))
+    kind = choose("Tool kind", ["function", "custom"], old.get("kind", "function"))
+    match = choose("Match scope", ["Command prefix (plain commands only)", "Command pattern (regular expression)",
+                                   "Command equals", "Path inside workspace", "File names (glob patterns)",
+                                   "Exact arguments JSON", "Field constraints JSON", "Entire tool"])
+    rule = {"tool": tool, "kind": kind}
+    if match.startswith("Command prefix"):
+        print("Matches one plain command only: no quotes, pipes, separators, redirection or variables.")
+        rule["command"] = {"prefix": required("Leading command words, e.g. git status").split()}
+    elif match.startswith("Command pattern"):
+        print("Case-insensitive regular expression searched anywhere in the command text.")
+        rule["command"] = {"pattern": required("Pattern")}
+    elif match == "Command equals":
+        rule["constraints"] = {"command": {"equals": required("Exact command")}}
+    elif match == "Path inside workspace":
+        print("Matches known read/search tools when every target path resolves inside the workspace.")
+        rule["path"] = {"scope": "workspace"}
+    elif match.startswith("File names"):
+        names = [name.strip() for name in required("Comma-separated file-name patterns, e.g. .env, *.pem").split(",")]
+        rule["path"] = {"names": [name for name in names if name]}
+    elif match == "Exact arguments JSON":
+        rule["arguments"] = json.loads(required("Arguments JSON", dumps(old["arguments"]) if "arguments" in old else ""))
+    elif match == "Field constraints JSON":
+        rule["constraints"] = json.loads(required('Constraints JSON, e.g. {"path":{"equals":"notes.txt"}}'))
+    elif not yes("This matches every call to this exact tool, regardless of task. Save this scope"):
+        return None
+    return rule
+
+
 def rule_step(draft, existing=None):
     path = Path(draft["rules"]) if draft.get("rules") else None
     rules = json.loads(existing) if existing is not None else json.loads(read_small(path)) if path else copy.deepcopy(DEFAULT_RULES)
     validate_rules(rules)
-    print("\nRules match exact tool identities and supported argument values. Precedence is DENY, ASK, ALLOW.")
-    print("ASK and unmatched calls go to model review. A rule applies only to the matching harness tool identity.")
-    changed = path is None or existing is not None
+    print("\nRules match tool identities with optional workspace paths, file names, command prefixes, command")
+    print("patterns or exact argument values. Precedence is DENY, CONFIRM, ASK, ALLOW. ASK and unmatched calls")
+    print("go to model review; CONFIRM always asks you. A rule applies only to the matching harness tool identity.")
+    rules, packs_changed = pack_step(rules)
+    changed = path is None or existing is not None or packs_changed
     while True:
-        print(json.dumps(rules, indent=2))
-        option = choose("Permissions", ["Continue", "Add rule", "Edit rule", "Remove rule", "Select existing rules file", "Try sample action"])
+        show_rules(rules)
+        option = choose("Permissions", ["Continue", "Choose permission packs", "Add rule", "Edit rule", "Remove rule",
+                                        "Show all rules", "Select existing rules file", "Try sample action"])
         if option == "Continue":
             draft["rules"] = "" if changed else str(path)
             return json.dumps(rules, indent=2) + "\n" if changed else None
+        if option == "Choose permission packs":
+            rules, packs_changed = pack_step(rules)
+            changed = changed or packs_changed
+            continue
+        if option == "Show all rules":
+            print(json.dumps(rules, indent=2))
+            continue
         if option == "Select existing rules file":
             path = Path(required("Permissions JSON path")).expanduser().resolve()
             rules = json.loads(read_small(path))
@@ -254,33 +328,31 @@ def rule_step(draft, existing=None):
             kind = "function" if isinstance(arguments, dict) else "custom"
             action = Action("sample", tool, kind, arguments, {})
             action.validate()
-            print("Result: " + Policy(rules, "", "sample").decide(action))
+            here = os.path.realpath(os.getcwd())
+            print("Result: " + Policy(rules, "", "sample", here, here).decide(action)
+                  + " (the current directory is used as the workspace)")
             continue
-        bucket = choose("Rule list", ["allow", "ask", "deny"])
+        print("allow: run without review · ask: model review · deny: always blocked · "
+              "confirm: always ask me (no model review)")
+        bucket = choose("Rule list", ["allow", "ask", "deny", "confirm"])
         index = None
         if option in ("Edit rule", "Remove rule"):
-            if not rules[bucket]:
-                print("This list is empty.")
+            own = [i for i, rule in enumerate(rules.get(bucket, [])) if "pack" not in rule]
+            if not own:
+                print("This list has no rules of your own. Use Choose permission packs to change packs.")
                 continue
-            selected = choose("Select rule", [str(i + 1) + ". " + dumps(rule) for i, rule in enumerate(rules[bucket])])
+            selected = choose("Select rule", [str(i + 1) + ". " + dumps(rules[bucket][i]) for i in own])
             index = int(selected.split(".", 1)[0]) - 1
         if option == "Remove rule":
             del rules[bucket][index]
         else:
-            old = rules[bucket][index] if index is not None else {}
-            tool = required("Exact tool name (for example Bash, PowerShell, shell)", old.get("tool", ""))
-            kind = choose("Tool kind", ["function", "custom"], old.get("kind", "function"))
-            match = choose("Match scope", ["Command equals", "Exact arguments JSON", "Field constraints JSON", "Entire tool"])
-            rule = {"tool": tool, "kind": kind}
-            if match == "Command equals":
-                rule["constraints"] = {"command": {"equals": required("Exact command")}}
-            elif match == "Exact arguments JSON":
-                rule["arguments"] = json.loads(required("Arguments JSON", dumps(old["arguments"]) if "arguments" in old else ""))
-            elif match == "Field constraints JSON":
-                rule["constraints"] = json.loads(required('Constraints JSON, e.g. {"path":{"equals":"notes.txt"}}'))
-            elif not yes("This matches every call to this exact tool, regardless of task. Save this scope"):
+            rule = rule_editor(rules[bucket][index] if index is not None else {})
+            if rule is None:
                 continue
             candidate = copy.deepcopy(rules)
+            if "path" in rule or "command" in rule or bucket == "confirm":
+                candidate["version"] = 2
+            candidate.setdefault(bucket, [])
             if index is None:
                 candidate[bucket].append(rule)
             else:
