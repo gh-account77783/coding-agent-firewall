@@ -167,13 +167,62 @@ def test_one_step_form_maps_accept_decline_and_escape():
 
         return SimpleNamespace(session=SimpleNamespace(elicit_form=elicit), request_id=7)
 
-    saved = {"id": "batch", "actions": [{"name": "Bash", "arguments": {"command": "rm -rf build"}}]}
+    saved = {
+        "id": "batch",
+        "actions": [{"name": "Bash", "arguments": {"command": "rm -rf build", "description": "Clean"}}],
+        "recommendation": "BLOCK",
+        "reason": "Deletes the build folder, which the user did not ask for.",
+        "review_summary": "Supervisor recommendation: BLOCK\nRaw normalized PASS score: 0.010000 (gate > 0.95)\n"
+        "Confirmation required: The reviewer recommends BLOCK.",
+    }
     outcomes = [
         asyncio.run(mcp_approval.confirm_action(ctx(a), saved, "claude")) for a in ("accept", "decline", "cancel")
     ]
     assert outcomes == ["approved", "denied", "dismissed"]
     assert seen["schema"] == {"type": "object", "properties": {}}
-    assert "Accept runs this exact action once" in seen["message"] and "rm -rf build" in seen["message"]
+    # Claude Code shows about three lines and cannot expand the rest: exactly three.
+    lines = seen["message"].splitlines()
+    assert lines == [
+        "Run Bash: rm -rf build?",
+        "Reviewer: BLOCK, score 0.01 (runs on its own above 0.95). Deletes the build folder, which the user did not "
+        "ask for.",
+        "Accept = run once. Decline or Esc = deny.",
+    ]
+
+
+def test_form_points_to_the_full_action_when_it_cannot_show_it(tmp_path):
+    write = {"name": "Write", "arguments": {"file_path": str(tmp_path / "docs" / "a.md"), "content": "hello"}}
+    message = mcp_approval.claude_message({"workspace": str(tmp_path), "actions": [write]}, [write])
+    lines = message.splitlines()
+    assert len(lines) == 3
+    assert lines[0] == f"Run Write: {Path('docs/a.md')} (5 characters of content)?"
+    assert lines[1] == "Reviewer: unavailable"
+    assert lines[2].endswith("Full action: coding-agent-firewall claude hooks pending")
+    # Real backslashes stay readable; control characters are escaped, never sent raw to the terminal.
+    windows = {"name": "Bash", "arguments": {"command": "type C:\\dir\\f.txt\x1b[31m"}}
+    assert mcp_approval.action_summary(windows) == ("Bash: type C:\\dir\\f.txt\\x1b[31m", True)
+    long = {"name": "Bash", "arguments": {"command": "echo " + "x" * 400}}
+    text, complete = mcp_approval.action_summary(long)
+    assert text.endswith("...") and len(text) < 120 and not complete
+
+
+def test_pending_without_config_lists_waiting_approvals(tmp_path, capsys):
+    directory = tmp_path / "claude_one"
+    directory.mkdir()
+    store = Store(directory / "sessions.sqlite3")
+    try:
+        store.select("claude_one", create=True)
+        store.set_pending("claude_one", {"id": "batch", "deadline": 9e12, "actions": [{"name": "Write"}]})
+    finally:
+        store.close()
+    from coding_agent_firewall_proxy.harnesses.components.launching import save_manifest
+
+    save_manifest(
+        directory,
+        {"workspace": str(tmp_path), "native_session": None, "session": "claude_one", "integration": "hooks"},
+    )
+    assert hooks.main(["pending", "--state-dir", str(tmp_path)]) == 0
+    assert '"id":"batch"' in capsys.readouterr().out
 
 
 def test_launch_settings_fail_closed_and_cannot_be_disabled_by_project_files(tmp_path):

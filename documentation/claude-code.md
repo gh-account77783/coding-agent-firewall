@@ -46,11 +46,21 @@ model-review and allow rules, then the reviewer model. See
 
 ## Approvals
 
-When the firewall needs you, a form appears in the Claude Code terminal showing
-the reviewer's recommendation and the exact action:
+When the firewall needs you, a three-line form appears in the Claude Code terminal:
+
+```
+Run Bash: rm -rf build?
+Reviewer: BLOCK, score 0.01 (runs on its own above 0.95). Deletes the build folder, which the user did not ask for.
+Accept = run once. Decline or Esc = deny.
+```
 
 - **Accept** runs this exact action once.
 - **Decline** or **Esc** denies it. The model is told not to retry.
+
+Claude Code shows only about three lines of a form and cuts long lines at the
+terminal width, so long commands and file contents are shortened. When the form
+cannot show the whole action, its last line says so; see it in full with
+`coding-agent-firewall claude hooks pending` in another terminal.
 
 Typing Y or N in the chat does not answer a firewall approval. Approvals wait
 until you answer (up to about 24 hours, then they are denied).

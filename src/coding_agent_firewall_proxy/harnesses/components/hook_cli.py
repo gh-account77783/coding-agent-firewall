@@ -125,7 +125,8 @@ def main(argv, *, prog, client, events, default_root, harness):
     cb.add_argument("--config", required=True)
     cb.add_argument("--event", required=True, choices=events)
     view = commands.add_parser("pending", help="read-only view of the exact tool awaiting native confirmation")
-    view.add_argument("--config", required=True)
+    view.add_argument("--config", help="one exact operator config; default: every session in the state root")
+    view.add_argument("--state-dir", help="same state root used by the launcher")
     view.add_argument(
         "--watch", action="store_true", help="watch until interrupted; private tool arguments are displayed"
     )
@@ -142,18 +143,36 @@ def main(argv, *, prog, client, events, default_root, harness):
             for row in list_sessions(root, resumable_only=False, harness=harness):
                 print(dumps({key: value for key, value in row.items() if key != "last_used"}))
             return 0
-        config = load_config(args.config)
+        if args.config and args.state_dir:
+            raise FirewallError("Use --config or --state-dir, not both.")
         last = None
         while True:
+            if args.config:
+                configs = [load_config(args.config)]
+            else:
+                root = Path(args.state_dir).expanduser().resolve() if args.state_dir else default_root
+                configs = [
+                    {"directory": str(Path(row["config"]).parent), "session": row["session"]}
+                    for row in list_sessions(root, resumable_only=False, harness=harness)
+                ]
+            found = []
             try:
-                current = pending(config)
+                for config in configs:
+                    try:
+                        current = pending(config)
+                    except (OSError, sqlite3.Error, FirewallError):
+                        if args.config:
+                            raise
+                        continue  # Another session's journal is busy or incomplete.
+                    if current:
+                        found.append(current)
             except FirewallError:
                 # A bounded review transaction can temporarily own the journal.
                 if not args.watch:
                     raise
                 time.sleep(0.5)
                 continue
-            output = dumps(current) if current else "No native tool approval is pending."
+            output = "\n".join(dumps(item) for item in found) if found else "No native tool approval is pending."
             if output != last:
                 print(output, flush=True)  # JSON escapes terminal control characters.
                 last = output
