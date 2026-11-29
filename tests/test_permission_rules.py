@@ -173,6 +173,7 @@ def test_recommended_packs_never_allow_content_search_of_secrets(tmp_path):
     assert p.decide(call("grep", pattern="API_KEY", path=".")) == "REVIEW"
     assert p.decide(call("Read", file_path=str(workspace / "notes.txt"))) == "ALLOW"
     assert p.decide(call("Read", file_path=str(workspace / ".env"))) == "DENY"
+    assert p.decide(call("SubagentHandback", message="done")) == "ALLOW"
 
 
 @pytest.mark.parametrize(
@@ -339,6 +340,8 @@ def test_opencode_confirm_rules_skip_model(tmp_path):
 
 def test_new_effect_contracts():
     assert contract_for(call("TodoWrite", todos=[]), {})["capability"] == "agent_state"
+    # Claude Code subagents report back through this tool; it has no external effect.
+    assert contract_for(call("SubagentHandback", message="done"), {})["capability"] == "agent_state"
     assert contract_for(call("WebFetch", url="https://example.com", prompt="x"), {})["capability"] == "network_read"
     assert contract_for(call("WebFetch", address="https://example.com"), {})["capability"] == "unknown"
     assert contract_for(call("NotebookEdit", notebook_path="x"), {})["capability"] == "unknown"

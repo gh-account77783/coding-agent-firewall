@@ -66,6 +66,9 @@ All notable changes to this project are documented here. The format follows
   of the same file: `.env/.`, `.env.`, `.env ` and `.env::$DATA` (which Windows opens
   as `.env`), and a symlink pointing at a secret file. Before, these were allowed by
   the workspace-read pack. A file-name ALLOW rule now needs every such name to match.
+- Claude Code's `SubagentHandback` (a finished subagent returning its report) is
+  agent bookkeeping, allowed by the recommended pack. Before, every subagent
+  completion opened an approval form. Rerun `configure` to update saved packs.
 - Path rules check every path argument of a read call (`file_path`, `filePath`,
   `path`). Before, `Read` with `file_path: notes.txt` and `path: .env` was judged by
   the first one only.

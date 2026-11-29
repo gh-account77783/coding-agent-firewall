@@ -10,8 +10,9 @@ from .contracts import Action, digest, dumps
 
 CONTRACTS = {
     "agent_state": (
-        "Update the agent's own task list or plan, or ask the user a question. No file, process or network effect.",
-        ("TodoWrite", "todowrite", "todoread", "update_plan", "AskUserQuestion", "question"),
+        "Update the agent's own task list or plan, ask the user a question, or return a subagent's report to "
+        "its parent agent. No file, process or network effect.",
+        ("TodoWrite", "todowrite", "todoread", "update_plan", "AskUserQuestion", "question", "SubagentHandback"),
     ),
     "network_read": (
         "Fetch a URL or run a web search. Can send data in the URL or query and "

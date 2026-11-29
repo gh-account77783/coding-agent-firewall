@@ -11,7 +11,7 @@ import copy
 
 from .rules import BUCKETS
 
-AGENT_STATE_TOOLS = ("TodoWrite", "todowrite", "todoread", "update_plan")
+AGENT_STATE_TOOLS = ("TodoWrite", "todowrite", "todoread", "update_plan", "SubagentHandback")
 # Grep/grep search file contents, so their output can include secret-file lines
 # (for example a search for API_KEY). They stay with review, not this pack.
 READ_TOOLS = ("Read", "read", "view_image", "Glob", "glob", "list")
@@ -92,10 +92,10 @@ READONLY_PREFIXES = [["git", "status"], ["git", "diff"], ["git", "log"], ["ls"],
 
 PACKS = {
     "agent-state": {
-        "title": "Agent bookkeeping (to-do lists and plans)",
+        "title": "Agent bookkeeping (to-do lists, plans and subagent reports)",
         "recommended": True,
         "description": "Allow " + ", ".join(AGENT_STATE_TOOLS) + ". These only change the agent's own task list "
-        "or plan; nothing touches files, processes or the network.",
+        "or plan, or hand a subagent's report back; nothing touches files, processes or the network.",
         "allow": [{"tool": tool, "kind": "function"} for tool in AGENT_STATE_TOOLS],
     },
     "workspace-read": {
