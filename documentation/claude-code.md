@@ -14,6 +14,7 @@ coding-agent-firewall claude -- --model sonnet     # Claude Code's own flags go 
 coding-agent-firewall claude resume [ID]           # resume a guarded conversation (picker without ID)
 coding-agent-firewall claude -- --continue         # latest guarded conversation in this folder
 coding-agent-firewall claude hooks status --watch  # firewall activity from another terminal
+coding-agent-firewall claude --check               # check install, rules and reviewer; starts nothing
 ```
 
 ## Resuming

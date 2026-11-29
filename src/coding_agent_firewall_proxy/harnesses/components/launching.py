@@ -102,3 +102,43 @@ def settings_for(args, manifest, env):
     selected = base_settings(args, previous, env)
     settings.update(SUPERVISOR_URL=selected["supervisor_url"], SUPERVISOR_MODEL=selected["supervisor_model"])
     return settings
+
+
+def check_configuration(args, env):
+    """Read-only launcher check: saved defaults, rules, policy and reviewer metadata.
+
+    Never loads model weights, generates a response or starts the coding agent.
+    Raises FirewallError for an invalid rules/policy file or reviewer selection.
+    """
+    import asyncio
+
+    from ...reviewers.factory import create_reviewer, extra_settings
+    from ...rules import Policy
+    from ...settings import launch_defaults
+    from ...supervisor import status_text
+
+    launch_defaults(args, env=env)
+    Policy.load(
+        Path(args.rules).expanduser().resolve() if args.rules else None,
+        Path(args.policy).expanduser().resolve() if args.policy else None,
+    )
+
+    async def reviewer_status():
+        async with httpx.AsyncClient() as client:
+            reviewer = create_reviewer(
+                client,
+                {
+                    **extra_settings(args, env=env),
+                    "supervisor_url": args.supervisor_url or env.get("SUPERVISOR_URL", "http://127.0.0.1:11434"),
+                    "supervisor_model": args.supervisor_model or env.get("SUPERVISOR_MODEL", "gemma4:e4b"),
+                    "review_timeout": 30,
+                },
+            )
+            await reviewer.context_counter()
+            return reviewer.deployment
+
+    return [
+        "Rules and policy: " + ("valid" if args.rules or args.policy else "none selected (every tool goes to review)"),
+        status_text(asyncio.run(reviewer_status())),
+        "No model was run and the coding agent was not started; a live session is the only end-to-end check.",
+    ]

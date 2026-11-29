@@ -245,6 +245,9 @@ def main(argv):
     add_arguments(parser)
     parser.add_argument("--firewall", choices=("on", "off"), default="on")
     parser.add_argument("--watch", action="store_true")
+    parser.add_argument(
+        "--check", action="store_true", help="read-only install, rules and reviewer checks; starts nothing"
+    )
     before, separator, native = list(argv), False, []
     if "--" in before:
         index = before.index("--")
@@ -326,6 +329,15 @@ def main(argv):
 
             args.opencode_path = load_settings().get("opencode_path") or None
         command = command_for(args.opencode_path, state_dir=args.state_dir)
+        if args.check:
+            if native:
+                raise FirewallError("Use --check on its own.")
+            from ..components.launching import check_configuration
+
+            print(f"OpenCode: {command[0]} ({verify_version(command, env)})")
+            for line in check_configuration(args, env):
+                print(line)
+            return 0
         if args.firewall == "off":
             print("Firewall OFF: unchanged native OpenCode invocation.", file=sys.stderr)
             return subprocess.call(command + native, cwd=Path(args.workspace).resolve(), env=env)

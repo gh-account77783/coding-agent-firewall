@@ -314,32 +314,11 @@ def main(argv):
         info = native_info(command, env)
         print(f"Codex: {command[-1]} ({info['version']}); native login={info['login']}", file=sys.stderr)
         if args.check:
-            from ...settings import launch_defaults
+            from ..components.launching import check_configuration
 
-            launch_defaults(args, env=env)
             print("Native Codex hooks: callbacks can fail open on crash/timeout/malformed output.")
-            # Only metadata; this does not load the model or generate a response.
-            import asyncio
-            from ...supervisor import status_text
-            from ...reviewers.factory import create_reviewer, extra_settings
-
-            async def check_reviewer():
-                async with httpx.AsyncClient() as client:
-                    reviewer = create_reviewer(
-                        client,
-                        {
-                            **extra_settings(args, env=env),
-                            "supervisor_url": args.supervisor_url
-                            or env.get("SUPERVISOR_URL", "http://127.0.0.1:11434"),
-                            "supervisor_model": args.supervisor_model or env.get("SUPERVISOR_MODEL", "gemma4:e4b"),
-                            "review_timeout": 30,
-                        },
-                    )
-                    await reviewer.context_counter()
-                    return reviewer.deployment
-
-            print(status_text(asyncio.run(check_reviewer())))
-            print("Execution coverage is not verified by --check; native callbacks/traffic require a live check.")
+            for line in check_configuration(args, env):
+                print(line)
             return 0 if compatible(info) and info["login"] == "chatgpt" else 1
         if not info["no_daemon"]:
             raise FirewallError("This Codex CLI lacks --no-daemon; invocation-only isolation is unsupported.")

@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `--check` for the Claude Code and OpenCode launchers, like Codex: read-only checks of the
+  installed agent, rules, policy and reviewer metadata that start nothing.
 - Version 2 permission rules: workspace-scoped path rules (`path.scope`), file-name
   patterns (`path.names`), plain command prefixes (`command.prefix`) and command
   patterns (`command.pattern`). Version 1 rule files remain valid.

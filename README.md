@@ -99,6 +99,7 @@ coding-agent-firewall configure          # change any saved setting
 coding-agent-firewall doctor             # check installs and the reviewer without running a model
 coding-agent-firewall info               # where settings, rules, policy and journals live
 coding-agent-firewall reviewer check     # what the selected reviewer can do (automatic or advisory)
+coding-agent-firewall claude --check     # or codex/opencode: install, rules and reviewer, starts nothing
 ```
 
 ## Limits

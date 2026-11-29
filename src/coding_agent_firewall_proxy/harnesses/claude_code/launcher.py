@@ -277,6 +277,9 @@ def main(argv):
     parser.add_argument("--firewall", choices=("on", "off"), default="on")
     parser.add_argument("--claude-path", help="installed claude executable")
     parser.add_argument(
+        "--check", action="store_true", help="read-only install, rules and reviewer checks; starts nothing"
+    )
+    parser.add_argument(
         "--state-dir", default=str(default_state_dir()), help="operator-owned root for guarded conversations"
     )
     parser.add_argument("--rules", help="operator permissions JSON; live reloaded")
@@ -296,6 +299,8 @@ def main(argv):
     native_args = actual[split + 1 :]
     if args.native_session and args.command != "resume":
         parser.error("A conversation ID requires the resume command.")
+    if args.check and (args.command or native_args):
+        parser.error("Use --check on its own.")
     try:
         env = dict(os.environ)
         if args.claude_path is None:
@@ -320,6 +325,17 @@ def main(argv):
                 "Update Claude Code with: claude update"
             )
         print(f"Claude Code: {command[-1]} ({'.'.join(map(str, version))})", file=sys.stderr)
+        if args.check:
+            from ..components.launching import check_configuration
+
+            owners = reserved_server_owners(str(Path.cwd().resolve()), env)
+            if owners:
+                raise FirewallError(
+                    f"An MCP server named {SERVER_NAME!r} is defined in " + ", ".join(owners) + "; remove or rename it."
+                )
+            for line in check_configuration(args, env):
+                print(line)
+            return 0
         row = resolve_resume(args, mode, native_id)
         if row is None and (mode is not None or args.command == "resume"):
             return 0  # Picker cancelled.

@@ -114,6 +114,12 @@ Implicit `--continue`, forks, external servers and `--auto` are rejected in this
 initial profile. Arguments after `--` belong to the native CLI. Use the OFF path
 for other native commands.
 
+## Checking the setup
+
+`coding-agent-firewall opencode --check` checks the OpenCode version, your rules
+and policy, and the reviewer's metadata without starting OpenCode or running a
+model.
+
 ## Logs and state
 
 In a second terminal, from the same workspace:
