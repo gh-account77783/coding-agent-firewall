@@ -12,7 +12,7 @@ from mcp.client.stdio import stdio_client
 
 from coding_agent_firewall_proxy.contracts import FirewallError, Review
 from coding_agent_firewall_proxy.harnesses.codex.hook_adapter import HookAdapter
-from coding_agent_firewall_proxy.harnesses.codex.hook_launcher import validate_hook_args
+from coding_agent_firewall_proxy.harnesses.codex.hook_launcher import approval_routing, validate_hook_args
 from coding_agent_firewall_proxy.harnesses.codex.hooks import callback, hook_overrides, main
 from coding_agent_firewall_proxy.harnesses.codex import mcp_approval
 from coding_agent_firewall_proxy.state import Store
@@ -210,14 +210,17 @@ def test_internal_reviewer_tool_cannot_be_used_by_model_even_under_allow(setup):
         adapter.close()
 
 
-def test_mcp_hook_preserves_argument_types_and_forces_human_routing(tmp_path):
+def test_mcp_hook_preserves_argument_types_and_respects_user_reviewer(tmp_path):
     overrides = hook_overrides(tmp_path / "config.json")
-    assert 'approvals_reviewer="user"' in overrides
+    assert "approvals_reviewer" not in str(overrides)
     assert '"type"="mcp_tool"' in str(overrides)
     assert '"tool_input"="${tool_input}"' in str(overrides)
     assert '"required"=true' in str(overrides)
+    validate_hook_args(["-c", 'approvals_reviewer="auto_review"'])
+    # Codex auto-review takes over only empty-schema forms tagged as approval
+    # requests; ours must stay non-empty so it always reaches the human.
+    assert mcp_approval.CONFIRMATION_SCHEMA["properties"] and "_meta" not in mcp_approval.CONFIRMATION_SCHEMA
     for values in (
-        ["-c", 'approvals_reviewer="auto_review"'],
         ["-c", "mcp_servers.coding_agent_firewall.enabled=false"],
         ["-c", "mcp_servers . coding_agent_firewall . enabled=false"],
         ["-c", "mcp_servers={}"],
@@ -226,6 +229,23 @@ def test_mcp_hook_preserves_argument_types_and_forces_human_routing(tmp_path):
             validate_hook_args(values)
     with pytest.raises(SystemExit):
         main(["answer", "--config", "unused", "old-batch", "Y"])
+
+
+@pytest.mark.skipif(sys.version_info < (3, 11), reason="config display needs tomllib")
+def test_banner_reports_user_reviewer_and_rejected_forms(tmp_path):
+    env = {"CODEX_HOME": str(tmp_path)}
+    assert "approvals_reviewer=user" in approval_routing([], env)[0]
+    (tmp_path / "config.toml").write_text('approvals_reviewer = "auto_review"\n', encoding="utf-8")
+    assert "approvals_reviewer=auto_review" in approval_routing([], env)[0]
+    assert "approvals_reviewer=user" in approval_routing(["-c", 'approvals_reviewer="user"'], env)[0]
+    # Windows PowerShell 5.1 strips the inner quotes; Codex reads a bare string.
+    assert "approvals_reviewer=user" in approval_routing(["-c", "approvals_reviewer=user"], env)[0]
+    (tmp_path / "strict.config.toml").write_text(
+        "[approval_policy.granular]\nmcp_elicitations = false\n", encoding="utf-8"
+    )
+    lines = approval_routing(["--profile", "strict"], env)
+    assert len(lines) == 2 and "will be denied" in lines[1]
+    assert len(approval_routing(["--profile", "strict", "-c", 'approval_policy="on-request"'], env)) == 1
 
 
 @pytest.mark.parametrize("response,release", [("Approve once", True), ("Deny", False), ("cancel", False)])

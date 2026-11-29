@@ -276,7 +276,8 @@ def test_handled_callback_error_is_supported_denial(tmp_path):
 
 def test_overrides_are_invocation_only_and_native_routing_is_untouched(tmp_path):
     values = hook_overrides(tmp_path / "space path" / "hook-config.json")
-    assert values.count("-c") == 4
+    assert values.count("-c") == 3
+    assert "approvals_reviewer" not in str(values)
     assert "model_provider" not in str(values)
     assert "chatgpt_base_url" not in str(values)
     assert "dangerously" not in str(values)

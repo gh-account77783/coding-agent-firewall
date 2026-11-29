@@ -12,6 +12,25 @@ from ...rules import Policy
 from ...state import Store
 
 
+def _override_value(args, index):
+    """The `key=value` text of a native -c/--config override at args[index], else ""."""
+    arg = args[index]
+    return (
+        args[index + 1]
+        if arg in {"-c", "--config"} and index + 1 < len(args)
+        else arg.split("=", 1)[1]
+        if arg.startswith("--config=")
+        else arg[2:]
+        if arg.startswith("-c") and arg != "-c"
+        else ""
+    )
+
+
+def _override_key(value):
+    key = value.split("=", 1)[0].strip().replace('"', "").replace("'", "")
+    return re.sub(r"\s*\.\s*", ".", key)
+
+
 def validate_hook_args(args):
     from .launcher import validate_args
 
@@ -23,25 +42,91 @@ def validate_hook_args(args):
             raise FirewallError("Review firewall hooks in native /hooks; the launcher does not bypass hook trust.")
         if (arg == "--disable" and index + 1 < len(args) and args[index + 1] == "hooks") or arg == "--disable=hooks":
             raise FirewallError("The firewall cannot run with hooks disabled.")
-        value = (
-            args[index + 1]
-            if arg in {"-c", "--config"} and index + 1 < len(args)
-            else arg.split("=", 1)[1]
-            if arg.startswith("--config=")
-            else arg[2:]
-            if arg.startswith("-c") and arg != "-c"
-            else ""
-        )
-        key = value.split("=", 1)[0].strip().replace('"', "").replace("'", "")
-        key = re.sub(r"\s*\.\s*", ".", key)
+        key = _override_key(_override_value(args, index))
         if (
             key == "hooks"
             or key.startswith("hooks.")
-            or key in {"features", "features.hooks", "allow_managed_hooks_only", "approvals_reviewer", "mcp_servers"}
+            or key in {"features", "features.hooks", "allow_managed_hooks_only", "mcp_servers"}
             or key == "mcp_servers.coding_agent_firewall"
             or key.startswith("mcp_servers.coding_agent_firewall.")
         ):
             raise FirewallError("A native hook override conflicts with the firewall configuration.")
+
+
+def _toml(text):
+    try:
+        import tomllib
+    except ImportError:  # Python 3.10: display falls back to "your setting".
+        return None
+    try:
+        return tomllib.loads(text)
+    except tomllib.TOMLDecodeError:
+        return None
+
+
+def approval_routing(native_args, env):
+    """Display-only view of the user's own Codex approval routing.
+
+    The firewall no longer overrides approvals_reviewer. Its own confirmation is
+    a form elicitation with a non-empty schema and no approval metadata, which
+    Codex auto-review does not take over, so it always reaches the human. This
+    reads config.toml, a --profile overlay and -c overrides; organization-managed
+    requirements are not visible here. Returns banner lines.
+    """
+    home = Path(env.get("CODEX_HOME") or Path.home() / ".codex")
+    layers = []
+    profile = None
+    for index, arg in enumerate(native_args):
+        if arg == "--":
+            break
+        if arg in {"-p", "--profile"} and index + 1 < len(native_args):
+            profile = native_args[index + 1]
+        elif arg.startswith("--profile="):
+            profile = arg.split("=", 1)[1]
+    for path in [home / "config.toml"] + ([home / f"{profile}.config.toml"] if profile else []):
+        try:
+            data = _toml(path.read_text(encoding="utf-8"))
+        except OSError:
+            continue
+        if data is None:
+            return ["Codex native approvals use your own approvals_reviewer setting."]
+        layers.append(data)
+    for index, arg in enumerate(native_args):
+        if arg == "--":
+            break
+        value = _override_value(native_args, index)
+        key = _override_key(value)
+        if key in {"approvals_reviewer", "approval_policy", "approval_policy.granular.mcp_elicitations"}:
+            if "=" not in value:
+                return ["Codex native approvals use your own approvals_reviewer setting."]
+            raw = value.split("=", 1)[1].strip()
+            data = _toml("value = " + raw)
+            # Like Codex, a -c value that is not valid TOML is a plain string
+            # (PowerShell 5.1 strips inner quotes: approvals_reviewer=auto_review).
+            node = data["value"] if data is not None else raw
+            for part in reversed(key.split(".")):
+                node = {part: node}
+            layers.append(node)
+    reviewer, elicitations = "user", True
+    for layer in layers:
+        reviewer = layer.get("approvals_reviewer", reviewer)
+        policy = layer.get("approval_policy")
+        if isinstance(policy, dict):
+            granular = policy.get("granular")
+            if isinstance(granular, dict) and "mcp_elicitations" in granular:
+                elicitations = granular["mcp_elicitations"] is not False
+        elif policy is not None:
+            elicitations = True
+    lines = [
+        f"Codex native approvals follow your setting (approvals_reviewer={reviewer}); "
+        "firewall approval forms always come to you."
+    ]
+    if not elicitations:
+        lines.append(
+            "Warning: your approval_policy rejects MCP forms (granular mcp_elicitations=false), "
+            "so every action the firewall asks you about will be denied."
+        )
+    return lines
 
 
 def launch_hooks(command, args, native_args, env):
@@ -119,10 +204,8 @@ def launch_hooks(command, args, native_args, env):
         from ..components.messages import SUBAGENT_NOTICE
 
         print(SUBAGENT_NOTICE, file=sys.stderr)
-        print(
-            "This launch routes native approvals to you (approvals_reviewer=user); saved settings and sandbox permissions are unchanged.",
-            file=sys.stderr,
-        )
+        for line in approval_routing(native_args, env):
+            print(line, file=sys.stderr)
         print(f"Read-only activity config: {path}", file=sys.stderr)
         print(
             "Backend activity: coding-agent-firewall codex hooks status --watch (add the same --state-dir if customized).",

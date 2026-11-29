@@ -83,10 +83,15 @@ The adapter uses the official MCP Python SDK **1.30.0** (MIT, copyright Anthropi
 PBC), pinned in both dependency manifests. It is installed with this package;
 no upstream repository or native Codex source is copied into the active product.
 
-For this invocation, the launcher sets `approvals_reviewer="user"` so native
-automatic review cannot answer the human confirmation on your behalf. This also
-routes other native permission requests to you. Saved configuration, sandbox and
-permission restrictions are unchanged. A native policy that disallows MCP
+The launcher keeps your own `approvals_reviewer` setting. With
+`approvals_reviewer="auto_review"`, Codex auto-review answers Codex's own native
+approval requests (sandbox escalations, network access and similar), as you
+configured. It does not answer the firewall's form: Codex auto-review only takes
+over MCP forms that carry an approval tag and have no fields, and the firewall
+form has a Deny / Approve once field and no tag, so it always comes to you. The
+launch banner shows the reviewer it found in `config.toml`, a `--profile`
+overlay or `-c` overrides; organization-managed settings are not shown. Saved
+configuration, sandbox and permission restrictions are unchanged. A native policy that disallows MCP
 elicitation (including noninteractive `never` mode) can reject the form; no
 affirmative response means no firewall approval. Managed restrictions still apply.
 

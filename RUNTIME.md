@@ -6,9 +6,10 @@ complete. The proxy never executes a tool and cannot verify execution independen
 
 The default [Codex integration](documentation/codex.md) uses official native hooks
 with shared rules, reviewer and SQLite state at individual supported tool calls.
-Approvals use native MCP forms in the same Codex terminal, not chat Y/N. This
-launch uses `approvals_reviewer="user"`; other native approval requests also go
-to you, without editing saved settings or widening sandbox permissions. **Native hook
+Approvals use native MCP forms in the same Codex terminal, not chat Y/N. Your own
+`approvals_reviewer` setting is kept: Codex auto-review, if you enabled it, answers
+Codex's own approval requests but not the firewall's form, which always comes to
+you. Saved settings and sandbox permissions are not edited. **Native hook
 crashes, timeouts, malformed output or skipped untrusted hooks can let tools run
 without firewall review.** This is an accepted limitation; keep native permissions
 and sandboxing enabled. Reported post-tool metadata is not independent execution

@@ -17,6 +17,9 @@ from ...contracts import FirewallError, MAX_BODY, dumps
 
 # Codex 0.166 rejects additional top-level fields (notably the Pydantic helper's
 # `title`) in the standard MCP form schema. Use the supported subset directly.
+# Keep this schema non-empty and send no approval `_meta`: Codex auto-review only
+# takes over empty-schema forms tagged request_type=approval_request, so this
+# form always reaches the human even with approvals_reviewer="auto_review".
 CONFIRMATION_SCHEMA = {
     "type": "object",
     "properties": {

@@ -28,6 +28,10 @@ All notable changes to this project are documented here. The format follows
 - Native approvals wait until answered. OpenCode has no approval deadline. Codex
   uses a 24-hour native hook timeout and denies an unanswered approval shortly
   before it, because a timed-out Codex hook would let the tool run.
+- Codex launches keep your own `approvals_reviewer` setting instead of forcing
+  `user`. Codex auto-review answers Codex's own approvals; firewall approval forms
+  still always come to you. The banner shows the detected reviewer and warns when
+  `approval_policy` would reject the firewall's forms.
 - Provider request validation and response/stream parsing moved from `middleware`
   into `provider_protocol`; upstream settings moved into `upstream_http` and mock
   responses into `mock_upstream`. `middleware` re-exports the previous names.

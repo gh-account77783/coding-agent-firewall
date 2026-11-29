@@ -133,12 +133,13 @@ def hook_overrides(config_path):
         "tool_timeout_sec": HOOK_TIMEOUT,
     }
     # Only invocation overrides: native settings files/login/sandbox are not
-    # edited. Human routing is required: auto_review must not answer our form.
+    # edited. The user's approvals_reviewer is respected: auto-review does not
+    # take over our form (non-empty schema, no approval metadata; see
+    # mcp_approval.CONFIRMATION_SCHEMA), so firewall confirmations stay human.
     values = [
         "features.hooks=true",
         "hooks=" + toml(hooks),
         "mcp_servers.coding_agent_firewall=" + toml(server),
-        'approvals_reviewer="user"',
     ]
     return [part for value in values for part in ("-c", value)]
 
