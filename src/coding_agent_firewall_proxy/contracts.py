@@ -141,3 +141,32 @@ class Review:
             "score_kind": "temperature_calibrated" if self.calibration_id is not None else "raw_normalized_labels",
             "label_mass": None if self.p_pass is None or self.p_block is None else self.p_pass + self.p_block,
         }
+
+
+class CancelReason:
+    """Journal reasons for a canceled approval. They are matched later, so never inline them."""
+
+    APPROVAL_DEADLINE = "approval deadline"
+    POLICY_CHANGED = "policy changed"
+    CALLBACK_INTERRUPTED = "callback interrupted"
+    NATIVE_INTERRUPT = "native interrupt"
+    ORPHANED_CALLBACK = "orphaned callback"
+    NEW_SUBMISSION = "new user submission"
+    NEW_SUBMISSION_DURING_REVIEW = "new user submission during review"
+    LAUNCHER_ENDED = "hook launcher ended"
+    SESSION_SWITCH = "session switch"
+    # Written by Codex hook versions before 2026-11; kept so their journals resume correctly.
+    LEGACY_POLICY_OR_DEADLINE = "policy change or approval deadline"
+
+    # The approval wait for the current instruction is over: later tools in that turn
+    # are withheld until the user sends a new instruction.
+    ENDS_TURN = frozenset(
+        {
+            APPROVAL_DEADLINE,
+            POLICY_CHANGED,
+            CALLBACK_INTERRUPTED,
+            NATIVE_INTERRUPT,
+            ORPHANED_CALLBACK,
+            LEGACY_POLICY_OR_DEADLINE,
+        }
+    )

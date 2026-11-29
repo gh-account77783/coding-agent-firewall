@@ -22,7 +22,7 @@ import uuid
 import httpx
 
 from .messages import SUBAGENT_DENIAL
-from ...contracts import Action, FirewallError, LockBusy, MAX_BODY, Review, digest, dumps, loads
+from ...contracts import Action, CancelReason, FirewallError, LockBusy, MAX_BODY, Review, digest, dumps, loads
 from ...reviewing import ReviewService, approval_feedback, rule_confirmation
 from ...rules import Policy, read_small
 from ...state import Store
@@ -261,7 +261,7 @@ class HookAdapter:
     def expire_pending(self):
         pending = self.store.pending(self.session)
         if pending and time.time() >= pending["deadline"]:
-            self.cancel_pending("approval deadline")
+            self.cancel_pending(CancelReason.APPROVAL_DEADLINE)
 
     @asynccontextmanager
     async def tool_slot(self):
@@ -303,7 +303,7 @@ class HookAdapter:
                         with self.store.transaction():
                             pending = self.store.pending(self.session)
                             if pending and pending["id"] == expected["id"]:
-                                self.cancel_pending("callback interrupted")
+                                self.cancel_pending(CancelReason.CALLBACK_INTERRUPTED)
                     raise
         with self.store.transaction():
             self.bind(data)
@@ -317,7 +317,7 @@ class HookAdapter:
                 self.activity("coding_model_request", status=status, turn_id=data["turn_id"])
                 return {}
             if event == "Interrupt":
-                self.cancel_pending("native interrupt")
+                self.cancel_pending(CancelReason.NATIVE_INTERRUPT)
                 return {}
             if event == "UserPromptSubmit":
                 prompt = data.get("prompt")
@@ -339,7 +339,7 @@ class HookAdapter:
                     return {}
                 # A native turn can receive steering/continuation submissions.
                 # The turn ID is correlation, not a unique prompt identity.
-                self.cancel_pending("new user submission")
+                self.cancel_pending(CancelReason.NEW_SUBMISSION)
                 self.store.event(
                     self.session,
                     "user",
@@ -390,7 +390,7 @@ class HookAdapter:
             pending = self.store.pending(self.session)
             if pending and pending.get("guarded"):
                 # Owning review.lock proves the previous guarded callback ended.
-                self.cancel_pending("orphaned callback")
+                self.cancel_pending(CancelReason.ORPHANED_CALLBACK)
             elif pending:
                 raise FirewallError(
                     "An older callback still owns a live approval. Cancel it or submit a new instruction."
@@ -417,17 +417,7 @@ class HookAdapter:
             policy = self.policy(data["cwd"])
             outcome = policy.decide(action)
             if outcome in ("REVIEW", "CONFIRM") and any(
-                e["seq"] > user["seq"]
-                and e["kind"] == "canceled"
-                and e["data"].get("reason")
-                in {
-                    "approval deadline",
-                    "policy changed",
-                    "policy change or approval deadline",
-                    "callback interrupted",
-                    "native interrupt",
-                    "orphaned callback",
-                }
+                e["seq"] > user["seq"] and e["kind"] == "canceled" and e["data"].get("reason") in CancelReason.ENDS_TURN
                 for e in journal
             ):
                 return self.decision(
@@ -484,7 +474,9 @@ class HookAdapter:
         with self.store.transaction():
             if self.last_submission()["seq"] != user["seq"]:
                 self.store.event(
-                    self.session, "canceled", {"batch": batch["id"], "reason": "new user submission during review"}
+                    self.session,
+                    "canceled",
+                    {"batch": batch["id"], "reason": CancelReason.NEW_SUBMISSION_DURING_REVIEW},
                 )
                 return self.decision(
                     "PreToolUse", False, "User instruction changed during review; old action withheld."
@@ -549,14 +541,14 @@ class HookAdapter:
                             "PreToolUse", False, "Pending action was canceled or replaced; no tool released."
                         )
                     if self.policy().version != pending["policy"]:
-                        self.cancel_pending("policy changed")
+                        self.cancel_pending(CancelReason.POLICY_CHANGED)
                         return self.decision(
                             "PreToolUse",
                             False,
                             "Operator policy changed while awaiting approval; submit a new task. No tool released.",
                         )
                     if time.time() >= pending["deadline"]:
-                        self.cancel_pending("approval deadline")
+                        self.cancel_pending(CancelReason.APPROVAL_DEADLINE)
                         return self.decision(
                             "PreToolUse", False, "Firewall approval expired; submit a new task. No tool released."
                         )

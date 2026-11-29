@@ -23,7 +23,7 @@ from .hooks import MINIMUM_VERSION, launch_arguments, launch_settings, mcp_confi
 from ..components.launching import save_manifest, settings_for, state_root, stop_owned, write_private_json
 from ..components.messages import CLAUDE_SUBAGENT_NOTICE
 from ..components.native_hooks import CLAUDE, SERVER_NAME
-from ...contracts import FirewallError, loads
+from ...contracts import CancelReason, FirewallError, loads
 from ...rules import Policy, read_small
 from ...state import Store
 
@@ -255,7 +255,7 @@ def run(command, args, native_args, env, name, directory, workspace, manifest):
                     manifest["native_session"] = bindings[0]["native_session"]
                 pending = store.pending(name)
                 if pending:
-                    store.event(name, "canceled", {"batch": pending["id"], "reason": "hook launcher ended"})
+                    store.event(name, "canceled", {"batch": pending["id"], "reason": CancelReason.LAUNCHER_ENDED})
                     store.set_pending(name, None)
         finally:
             store.close()

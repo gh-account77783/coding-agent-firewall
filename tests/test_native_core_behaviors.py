@@ -62,3 +62,11 @@ def test_ask_mode_requests_a_human_even_for_a_confident_pass(setup, answer):  # 
         assert len(released(adapter)) == int(answer)
     finally:
         adapter.close()
+
+
+def test_older_journals_cancel_reason_still_ends_the_turn():
+    from coding_agent_firewall_proxy.contracts import CancelReason
+
+    # Earlier Codex hook versions wrote this reason; resumed journals must keep withholding.
+    assert "policy change or approval deadline" in CancelReason.ENDS_TURN
+    assert CancelReason.NEW_SUBMISSION not in CancelReason.ENDS_TURN

@@ -9,7 +9,7 @@ from pathlib import Path
 
 from ..components.approval_text import headline
 from ..components.messages import SUBAGENT_DENIAL
-from ...contracts import Action, FirewallError, Review, digest, dumps
+from ...contracts import Action, CancelReason, FirewallError, Review, digest, dumps
 from ...reviewing import ReviewService, approval_feedback, rule_confirmation
 from ...rules import Policy
 from ...state import Store
@@ -141,7 +141,7 @@ class NativeAdapter:
                     if prior["data"]["text"] != text:
                         raise FirewallError("Native user message identity was reused with different text.")
                     return {"effect": "allow"}
-                self.cancel("new user submission")
+                self.cancel(CancelReason.NEW_SUBMISSION)
                 self.store.event(
                     self.session, "user", {"text": text, "messageID": message, "provider": "opencode-native"}
                 )

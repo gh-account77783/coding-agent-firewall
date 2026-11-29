@@ -7,7 +7,7 @@ import sys
 import shlex
 
 from .hooks import hook_overrides
-from ...contracts import FirewallError
+from ...contracts import CancelReason, FirewallError
 from ...rules import Policy
 from ...state import Store
 
@@ -236,7 +236,7 @@ def launch_hooks(command, args, native_args, env):
                         manifest["native_session"] = bindings[0]["native_session"]
                     pending = store.pending(name)
                     if pending:
-                        store.event(name, "canceled", {"batch": pending["id"], "reason": "hook launcher ended"})
+                        store.event(name, "canceled", {"batch": pending["id"], "reason": CancelReason.LAUNCHER_ENDED})
                         store.set_pending(name, None)
                 observed = any(e["kind"] == "user" for e in store.history(name))
             finally:

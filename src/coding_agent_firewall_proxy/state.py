@@ -13,7 +13,7 @@ import time
 from contextlib import closing, contextmanager
 from pathlib import Path
 
-from .contracts import FirewallError, digest, dumps, loads
+from .contracts import CancelReason, FirewallError, digest, dumps, loads
 
 
 class Store:
@@ -77,7 +77,7 @@ class Store:
                 raise FirewallError("Unknown session; create it explicitly first.")
             old = self.selected
             if old != session and self.pending(old):
-                self.event(old, "canceled", {"batch": self.pending(old)["id"], "reason": "session switch"})
+                self.event(old, "canceled", {"batch": self.pending(old)["id"], "reason": CancelReason.SESSION_SWITCH})
                 self.set_pending(old, None)
             self.db.execute("UPDATE settings SET value=? WHERE key='selected'", (session,))
 
