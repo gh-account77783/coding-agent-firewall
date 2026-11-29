@@ -1,0 +1,69 @@
+name: Bug report
+description: Something does not work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. **Security vulnerabilities** (a way to make a tool run without
+        the review or approval it should get) go through private reporting instead: see
+        the Security tab and SECURITY.md.
+
+        Remove API keys, tokens, private code and personal paths from anything you paste.
+        Session journals and logs contain exact tool arguments; share only the relevant lines.
+  - type: dropdown
+    id: harness
+    attributes:
+      label: Coding agent
+      options:
+        - Claude Code
+        - Codex
+        - OpenCode
+        - HTTP proxy (other client)
+        - Setup / configure / doctor
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Output of `coding-agent-firewall info`, and the coding agent's version.
+      placeholder: "coding-agent-firewall 0.1.0, Claude Code 2.1.332"
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: "Windows 11 / macOS 15 / Ubuntu 24.04"
+    validations:
+      required: true
+  - type: input
+    id: reviewer
+    attributes:
+      label: Reviewer model
+      description: For example gemma4:e4b through Ollama, or a hosted reviewer.
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Run `coding-agent-firewall claude`
+        2. Ask the agent to ...
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened instead
+      description: Include error messages or the relevant lines from `hooks status` or `status --watch`.
+    validations:
+      required: true

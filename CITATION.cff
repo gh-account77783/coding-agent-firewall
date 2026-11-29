@@ -1,0 +1,14 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it using these metadata."
+title: "Coding Agent Firewall Proxy"
+abstract: "An experimental tool-call guard for coding agents combining deterministic rules, model review, a persistent authorization journal and human approval."
+type: software
+authors:
+  - given-names: Gaurav
+license: Apache-2.0
+repository-code: "https://github.com/gh-account77783/coding-agent-firewall-proxy"
+keywords:
+  - llm-security
+  - coding-agent
+  - tool-calls
+  - agentic-ai

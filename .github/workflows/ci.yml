@@ -4,14 +4,21 @@ on:
   push:
     branches: [master]
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
+
+# A newer push to the same pull request cancels its older, unfinished run.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   python:
     name: Python ${{ matrix.python }} on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -36,6 +43,7 @@ jobs:
   node:
     name: Node contract tests
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -45,30 +53,46 @@ jobs:
         run: node --test tests/contracts/*.test.mjs
 
   package:
-    name: Build and inspect wheel
+    name: Build and inspect packages
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - name: Build wheel
-        run: python -m pip wheel . --no-deps -w dist
+      - name: Build wheel and source package
+        run: |
+          python -m pip install build==1.2.2.post1
+          python -m build
+      - name: Check packaged files exclude private material
+        run: python tools/check_dist.py dist
       - name: Install and import outside the source tree
         run: |
           python -m venv /tmp/wheel-venv
           /tmp/wheel-venv/bin/python -m pip install dist/*.whl
           cd /tmp && /tmp/wheel-venv/bin/python -c "import coding_agent_firewall_proxy.cli, coding_agent_firewall_proxy.permission_packs"
           /tmp/wheel-venv/bin/coding-agent-firewall --help > /dev/null
-      - name: Check packaged files exclude private material
+
+  dco:
+    name: DCO sign-off
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Every commit in the pull request has a Signed-off-by line
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          python - <<'PY'
-          import glob, zipfile
-          names = zipfile.ZipFile(glob.glob("dist/*.whl")[0]).namelist()
-          banned = (".env", "train-model/", ".codex/", ".claude/", "docs/", ".cache/", "legacy/", ".sqlite3")
-          leaked = [n for n in names if any(b in n for b in banned)]
-          assert not leaked, leaked
-          assert any(n.endswith("templates/starter-policy.md") for n in names)
-          assert any(n.endswith("plugin/index.mjs") for n in names)
-          print(len(names), "files checked")
-          PY
+          missing=0
+          for commit in $(git rev-list --no-merges "$BASE..$HEAD"); do
+            if ! git show -s --format=%B "$commit" | grep -q '^Signed-off-by: '; then
+              echo "::error::Commit $commit has no Signed-off-by line. See CONTRIBUTING.md (git commit -s)."
+              missing=1
+            fi
+          done
+          exit $missing
