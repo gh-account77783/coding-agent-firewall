@@ -350,14 +350,8 @@ class HookAdapter:
             if event == "PostToolUse":
                 action = action_for(data)
                 released = any(
-                    e["kind"] == "release_attempted"
-                    and any(
-                        a["call_id"] == action.call_id
-                        and a["arguments"] == action.arguments
-                        and a["name"] == action.name
-                        for a in e["data"]["actions"]
-                    )
-                    for e in self.store.history(self.session)
+                    a["arguments"] == action.arguments and a["name"] == action.name
+                    for a in self.store.released(self.session, action.call_id)
                 )
                 output = data.get("tool_response")
                 self.store.event(
@@ -409,10 +403,7 @@ class HookAdapter:
             if not user or user["data"].get("turn_id") != data["turn_id"] or current_instruction(history) is None:
                 raise FirewallError("No current native user instruction was recorded; no action approved.")
             journal = self.store.history(self.session)
-            if any(
-                e["kind"] == "release_attempted" and any(a["call_id"] == action.call_id for a in e["data"]["actions"])
-                for e in journal
-            ):
+            if self.store.released(self.session, action.call_id):
                 raise FirewallError("Native tool call ID was already released; replay denied.")
             policy = self.policy(data["cwd"])
             outcome = policy.decide(action)

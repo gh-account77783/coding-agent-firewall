@@ -97,6 +97,16 @@ class Store:
             "INSERT INTO events(session,created,kind,data) VALUES (?,?,?,?)", (session, time.time(), kind, dumps(data))
         )
 
+    def released(self, session: str, call_id: str) -> list[dict]:
+        """Action records already released under this native call ID (replay and result checks)."""
+        return [
+            action
+            for event in self.history(session)
+            if event["kind"] == "release_attempted"
+            for action in event["data"]["actions"]
+            if action["call_id"] == call_id
+        ]
+
     def history(self, session: str) -> list[dict]:
         return [
             {"seq": row["seq"], "kind": row["kind"], "data": loads(row["data"])}

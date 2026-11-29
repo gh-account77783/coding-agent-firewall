@@ -201,10 +201,7 @@ class NativeAdapter:
             return {"effect": "deny", "reason": reason}
         if operation == "result":
             action = action_for(event)
-            released = any(
-                e["kind"] == "release_attempted" and action.record() in e["data"]["actions"]
-                for e in self.store.history(self.session)
-            )
+            released = action.record() in self.store.released(self.session, action.call_id)
             self.store.event(
                 self.session,
                 "result" if released else "unmatched_result",
@@ -232,10 +229,7 @@ class NativeAdapter:
                 # A plugin lease serializes tools; leftover pending means a prior
                 # process ended. Never transfer its human decision to this call.
                 self.cancel("orphaned native callback")
-            if any(
-                e["kind"] == "release_attempted" and any(a["call_id"] == action.call_id for a in e["data"]["actions"])
-                for e in self.store.history(self.session)
-            ):
+            if self.store.released(self.session, action.call_id):
                 raise FirewallError("Native call ID was already released; replay denied.")
             policy = self.policy()
             outcome = policy.decide(action)
