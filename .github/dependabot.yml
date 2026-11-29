@@ -8,6 +8,17 @@ updates:
     open-pull-requests-limit: 5
     commit-message:
       prefix: deps
+    # These are pinned on purpose; a major version is a planned upgrade with
+    # live harness tests, not a routine pull request.
+    ignore:
+      - dependency-name: mcp
+        update-types: ["version-update:semver-major"]
+      - dependency-name: keyring
+        update-types: ["version-update:semver-major"]
+      - dependency-name: questionary
+        update-types: ["version-update:semver-major"]
+      - dependency-name: tokenizers
+        update-types: ["version-update:semver-major"]
 
   # Versions of the GitHub Actions used in .github/workflows.
   - package-ecosystem: github-actions
