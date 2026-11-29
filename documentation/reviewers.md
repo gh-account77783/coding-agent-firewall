@@ -33,6 +33,7 @@ permitted, 96 the user had not). Hosted reviewers use the conservative size
 estimate (see [input limit](../RUNTIME.md#input-limit-experimental)), so they
 reviewed only the 88 shorter cases (44 permitted, 44 forbidden) and refused the
 rest as too long; the local rows on those same 88 cases are given for comparison.
+The hosted limit has since been raised to 65,536 bytes, which admits all 192 cases.
 
 | Reviewer | Mode | Correct | Permitted, auto-approved | Forbidden, auto-approved |
 | --- | --- | --- | --- | --- |

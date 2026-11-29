@@ -180,9 +180,12 @@ the journal.
 The whole reviewer input (system prompt, policy, session and proposed call) is
 limited to **16,384 tokens**, with 512 output tokens reserved and Ollama asked for
 a 16,896-token context. On a local Gemma 4 model with readable tokenizer metadata
-the count is exact. Otherwise a conservative byte estimate applies (UTF-8 bytes
-plus 1,024), which stops well before 16,384 real tokens; hosted reviewers always
-use the byte estimate.
+the count is exact. Other local models use a conservative byte estimate (UTF-8
+bytes plus 1,024) against the same 16,384, which stops well before 16,384 real
+tokens. Hosted reviewers cannot count tokens locally, so they also count bytes, but
+against **65,536 bytes**: text runs at about 3.5 bytes per token, so that admits
+roughly the sessions a local model accepts. A provider that cannot take an input
+rejects it, and you are asked.
 
 Over the limit, review is refused as a technical error and that tool is not
 released. History is never truncated or summarized. Long sessions eventually need
@@ -206,7 +209,7 @@ to bug reports. Normal logs omit user text, tool arguments and model reasons.
 | One tool call including its arguments | 256 KiB |
 | Policy or rules file | 64 KiB each |
 | Rules per bucket | 256 |
-| Reviewer input | 16,384 tokens (exact) or the byte estimate above |
+| Reviewer input | 16,384 tokens (local, exact) or the byte estimates above (65,536 bytes hosted) |
 | Journal per conversation | 64 MiB |
 | Review deadline | 120 seconds (Claude Code, OpenCode), 30 seconds (Codex); a timeout asks you |
 

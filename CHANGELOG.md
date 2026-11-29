@@ -37,6 +37,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- Hosted reviewers accept inputs up to 65,536 bytes instead of 16,384. They count bytes
+  because provider tokenizers are not available locally, and the old limit, chosen for
+  local memory, refused long sessions at about a quarter of the local size.
 - In Claude Code and Codex, a reviewer connection failure now opens an approval form, as in
   OpenCode, instead of failing the tool. All three share one review step.
 - Native approvals wait until answered. OpenCode has no approval deadline. Codex

@@ -16,6 +16,12 @@ MAX_CONFIG = 64 * 1024
 # probe hit low RAM. 16K completed synthetically; real guard quality is unvalidated.
 # Includes the entire rendered supervisor input, not only user text. See RUNTIME.md.
 INPUT_TOKEN_LIMIT = 16_384
+# Hosted reviewers cannot count tokens locally, so they count UTF-8 bytes (+1,024), an
+# upper bound on tokens. The 16,384 limit above was chosen for local memory; applied to
+# bytes it cut hosted sessions at about a quarter of that. Text runs at about 3.5 bytes
+# per token, so this admits roughly the same sessions; a provider that cannot take it
+# rejects the request, which asks the user.
+HOSTED_INPUT_BYTE_LIMIT = 65_536
 OUTPUT_RESERVE = 512
 PASS_THRESHOLD = 0.95
 

@@ -6,7 +6,7 @@ import re
 
 import httpx
 
-from ..contracts import ContextFull, INPUT_TOKEN_LIMIT, OUTPUT_RESERVE, Review, digest
+from ..contracts import ContextFull, HOSTED_INPUT_BYTE_LIMIT, OUTPUT_RESERVE, Review, digest
 from .advisory import ADVISORY_SCHEMA, ByteBudget, advisory_messages
 from .http import read_json
 from .advisory import CompatibilityError
@@ -63,7 +63,7 @@ class HostedSupervisor:
         self.output_format = output_format or ("json_schema" if provider == "mistral" else "json_object")
         if self.output_format not in {"json_schema", "json_object", "text"}:
             raise CompatibilityError("Reviewer format must be json_schema, json_object or text.")
-        self.counter = ByteBudget(INPUT_TOKEN_LIMIT, profile="hosted-advisory-bytes-v1")
+        self.counter = ByteBudget(HOSTED_INPUT_BYTE_LIMIT, profile="hosted-advisory-bytes-v2")
         self.deployment = {
             "provider": provider,
             "model": model,
@@ -76,7 +76,7 @@ class HostedSupervisor:
             "auto_approval_eligible": False,
             "accounting_mode": "conservative_bytes",
             "tokenizer_profile": self.counter.profile,
-            "input_token_limit": INPUT_TOKEN_LIMIT,
+            "input_token_limit": HOSTED_INPUT_BYTE_LIMIT,  # Bytes bound tokens from above.
             "output_reserve": OUTPUT_RESERVE,
             "output_contract": "pass-block-logprobs-v1",
             "response_format": self.output_format,
@@ -152,10 +152,8 @@ class HostedSupervisor:
                     None, "Not reviewed: hosted response lacks valid bounded token usage.", auto_approval_eligible=False
                 )
             self.deployment["usage"] = {k: usage[k] for k in ("prompt_tokens", "completion_tokens")}
-            if usage["prompt_tokens"] > INPUT_TOKEN_LIMIT:
-                raise ContextFull(
-                    "Hosted reviewer reported input beyond the experimental input limit. No tools released."
-                )
+            if usage["prompt_tokens"] > HOSTED_INPUT_BYTE_LIMIT:
+                raise ContextFull("Hosted reviewer reported input beyond the hosted input limit. No tools released.")
             choices = data.get("choices")
             if not isinstance(choices, list) or len(choices) != 1 or not isinstance(choices[0], dict):
                 return Review(

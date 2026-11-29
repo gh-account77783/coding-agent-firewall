@@ -130,11 +130,12 @@ def check_budget(messages: list[dict], counter=None, *, stage="supervisor input"
     # Offline / unsupported deployments retain the old conservative bound for
     # deterministic rules. Model auto-approval requires the exact counter below.
     count = counter.count(messages) if counter is not None else conservative_count(messages)
-    if count > INPUT_TOKEN_LIMIT:
+    limit = getattr(counter, "limit", INPUT_TOKEN_LIMIT)  # A byte budget carries its own limit.
+    if count > limit:
         if counter is None:
             raise ContextFull(
                 f"Supervisor context budget refused at {stage}: conservative byte fallback "
-                f"count={count:,} (UTF-8 message bytes + 1,024 reserve), limit={INPUT_TOKEN_LIMIT:,}. "
+                f"count={count:,} (UTF-8 message bytes + 1,024 reserve), limit={limit:,}. "
                 "Exact token accounting is unavailable; this is NOT a measured token count. "
                 "Check supervisor compatibility/availability; a new session may not help if its first request is too large. "
                 "No history was truncated."
