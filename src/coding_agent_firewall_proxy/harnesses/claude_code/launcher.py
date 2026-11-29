@@ -1,0 +1,294 @@
+"""Launch the installed Claude Code with firewall hooks for this run only.
+
+No Claude Code settings file, login or model traffic is changed: the hooks and
+the reviewer MCP server are passed with --settings and --mcp-config, which apply
+to this launch only.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import uuid
+
+import httpx
+
+from .hooks import MINIMUM_VERSION, launch_arguments, launch_settings, mcp_config
+from ..components.launching import save_manifest, settings_for, state_root, stop_owned, write_private_json
+from ..components.messages import CLAUDE_SUBAGENT_NOTICE
+from ..components.native_hooks import CLAUDE
+from ...contracts import FirewallError, loads
+from ...rules import Policy, read_small
+from ...state import Store
+
+# Flags that would drop or replace the firewall's launch settings, or open a
+# conversation whose identity this launch cannot bind to its journal.
+FORBIDDEN = {
+    "--settings": "The firewall passes its own --settings; put your settings in Claude Code's settings files.",
+    "--setting-sources": "Choosing setting sources can drop the firewall's hooks.",
+    "--bare": "--bare skips hooks.",
+    "--safe-mode": "--safe-mode disables hooks.",
+    "--fork-session": "A forked conversation gets a new identity the firewall journal is not bound to. "
+    "Resume the original conversation, or start a new one.",
+    "--from-pr": "Resuming from a pull request can open a conversation that was not started with the firewall.",
+}
+RESUME_FLAGS = {"--resume", "-r"}
+CONTINUE_FLAGS = {"--continue", "-c"}
+
+
+def resume_request(native_args):
+    """Take Claude Code's own resume flags out of the native arguments.
+
+    Returns (mode, native_id, remaining) where mode is None, "resume" or
+    "continue". The firewall resolves the conversation itself and passes the
+    exact --resume ID, so Claude Code's picker cannot open an unguarded one.
+    """
+    mode, native_id, remaining = None, None, []
+    index = 0
+    while index < len(native_args):
+        arg = native_args[index]
+        if arg == "--":
+            remaining += native_args[index:]
+            break
+        name, _, value = arg.partition("=")
+        if name in RESUME_FLAGS | CONTINUE_FLAGS:
+            if mode is not None:
+                raise FirewallError("Pass one resume or continue flag.")
+            mode = "resume" if name in RESUME_FLAGS else "continue"
+            if mode == "resume":
+                if value:
+                    native_id = value
+                elif index + 1 < len(native_args) and not native_args[index + 1].startswith("-"):
+                    native_id = native_args[index + 1]
+                    index += 1
+            index += 1
+            continue
+        remaining.append(arg)
+        index += 1
+    return mode, native_id, remaining
+
+
+def default_state_dir():
+    return state_root() / "claude"
+
+
+def command_for(path=None):
+    resolved = str(Path(path).expanduser().resolve()) if path else shutil.which("claude")
+    if not resolved or not Path(resolved).is_file():
+        raise FirewallError("Claude Code was not found. Use --claude-path with your installed claude executable.")
+    candidate = Path(resolved)
+    if candidate.suffix.lower() in {".cmd", ".bat", ".ps1"}:
+        script = candidate.parent / "node_modules" / "@anthropic-ai" / "claude-code" / "cli.js"
+        runtime = shutil.which("node")
+        if not script.is_file() or not runtime:
+            raise FirewallError("Cannot resolve the npm Claude Code shim. Pass the native claude executable.")
+        return [runtime, str(script)]
+    return [resolved]
+
+
+def installed_version(command, env):
+    try:
+        result = subprocess.run(
+            command + ["--version"], env=env, capture_output=True, text=True, errors="replace", timeout=15
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise FirewallError("Installed Claude Code diagnostics could not run.") from exc
+    match = re.match(r"\s*(\d+)\.(\d+)\.(\d+)", result.stdout)
+    return tuple(int(part) for part in match.groups()) if result.returncode == 0 and match else None
+
+
+def validate_args(args):
+    for arg in args:
+        if arg == "--":
+            break
+        name = arg.split("=", 1)[0]
+        if name in FORBIDDEN:
+            raise FirewallError(FORBIDDEN[name])
+
+
+def resolve_resume(args, mode, native_id):
+    """The saved guarded conversation to resume, or None for a new one."""
+    if mode is None and args.command != "resume":
+        return None
+    from ..components.hook_sessions import list_sessions, select_session
+
+    rows = list_sessions(Path(args.state_dir).expanduser().resolve(), harness=CLAUDE.provider)
+    if mode == "continue":
+        # Claude Code's --continue means the latest conversation in this folder.
+        here = str(Path.cwd().resolve())
+        rows = [row for row in rows if row["workspace"] == here]
+        if not rows:
+            raise FirewallError("No guarded Claude Code conversation exists for this folder. Start a new one.")
+        return rows[0]
+    return select_session(rows, native_id or args.native_session)
+
+
+def launch(command, args, native_args, env, row=None):
+    validate_args(native_args)
+    from ..components.locking import run_lock
+
+    if row is None:
+        name = "claude_" + uuid.uuid4().hex
+        directory = Path(args.state_dir).expanduser().resolve() / name
+        workspace = str(Path.cwd().resolve())
+        manifest = {"workspace": workspace, "native_session": None, "session": name, "integration": "hooks"}
+        directory.mkdir(parents=True)
+    else:
+        name, directory, workspace = row["session"], Path(row["config"]).parent, row["workspace"]
+        manifest = loads(read_small(directory / "launch.json", label="Launch manifest"))
+        if manifest.get("workspace") != workspace or manifest.get("session") != name:
+            raise FirewallError("Saved conversation manifest is inconsistent; start a new conversation.")
+        # The exact bound conversation, in its original folder.
+        native_args = ["--resume", row["native_session"]] + native_args
+    with run_lock(directory):
+        return run(command, args, native_args, env, name, directory, workspace, manifest)
+
+
+def run(command, args, native_args, env, name, directory, workspace, manifest):
+    settings = settings_for(args, manifest, env)
+    Policy.load(
+        Path(settings["FIREWALL_RULES"]) if settings["FIREWALL_RULES"] else None,
+        Path(settings["FIREWALL_POLICY"]) if settings["FIREWALL_POLICY"] else None,
+    )
+    from ...reviewers.factory import create_reviewer, extra_settings
+
+    reviewer_settings = extra_settings(args, manifest.get("reviewer", {}), env)
+    manifest.update(approval_transport="mcp_elicitation", settings=settings, reviewer=reviewer_settings)
+    config = {
+        "version": 1,
+        "harness": CLAUDE.name,
+        "directory": str(directory),
+        "session": name,
+        "workspace": workspace,
+        "rules": settings["FIREWALL_RULES"],
+        "policy": settings["FIREWALL_POLICY"],
+        "supervisor_url": settings["SUPERVISOR_URL"] or "http://127.0.0.1:11434",
+        "supervisor_model": settings["SUPERVISOR_MODEL"] or "gemma4:e4b",
+        "review_timeout": 120,
+        "approval_timeout": None,
+        **reviewer_settings,
+    }
+    create_reviewer(None, config)  # Static configuration validation only.
+    config_path = write_private_json(directory / "hook-config.json", config)
+    settings_path = write_private_json(directory / "claude-settings.json", launch_settings(config_path))
+    mcp_path = write_private_json(directory / "claude-mcp.json", mcp_config(config_path))
+    store = Store(directory / "sessions.sqlite3")
+    try:
+        if store.selected != name:
+            store.select(name, create=True)
+    finally:
+        store.close()
+    save_manifest(directory, manifest)
+    if config.get("supervisor_provider") not in ("", "ollama", None):
+        print(
+            "Hosted reviewer selected: policy, session history and exact tool arguments leave this PC; automatic review requires usable PASS/BLOCK probabilities and operator auto mode.",
+            file=sys.stderr,
+        )
+    for line in (
+        "Firewall ON: Claude Code hooks for this launch only. If the firewall fails, Claude Code blocks the tool.",
+        "Approvals appear as a form in this terminal: Accept runs the action once; Decline or Esc denies it.",
+        CLAUDE_SUBAGENT_NOTICE,
+        "Claude Code's own deny/ask rules and protected paths still apply after the firewall allows a tool.",
+        f"Backend activity: coding-agent-firewall {CLAUDE.status_hint} (add the same --state-dir if customized).",
+    ):
+        print(line, file=sys.stderr)
+    native = None
+    try:
+        native = subprocess.Popen(
+            command + launch_arguments(settings_path, mcp_path) + native_args, env=env, cwd=workspace
+        )
+        return native.wait()
+    except KeyboardInterrupt:
+        if native is not None:
+            try:
+                native.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                pass
+        return 130
+    finally:
+        stop_owned(native)
+        store = Store(directory / "sessions.sqlite3")
+        try:
+            with store.transaction():
+                bindings = [e["data"] for e in store.history(name) if e["kind"] == "harness_binding"]
+                if bindings:
+                    manifest["native_session"] = bindings[0]["native_session"]
+                pending = store.pending(name)
+                if pending:
+                    store.event(name, "canceled", {"batch": pending["id"], "reason": "hook launcher ended"})
+                    store.set_pending(name, None)
+        finally:
+            store.close()
+        save_manifest(directory, manifest)
+        print(f"Firewall journal: {directory}", file=sys.stderr)
+        if manifest.get("native_session"):
+            print(f"Resume: coding-agent-firewall claude resume {manifest['native_session']}", file=sys.stderr)
+
+
+def main(argv):
+    if argv and argv[0] == "hooks":
+        from .hooks import main as hooks_main
+
+        return hooks_main(argv[1:])
+    parser = argparse.ArgumentParser(
+        prog="coding-agent-firewall claude",
+        description="Launch installed Claude Code with firewall hooks. Pass Claude Code's own arguments after --.",
+    )
+    parser.add_argument("--firewall", choices=("on", "off"), default="on")
+    parser.add_argument("--claude-path", help="installed claude executable")
+    parser.add_argument(
+        "--state-dir", default=str(default_state_dir()), help="operator-owned root for guarded conversations"
+    )
+    parser.add_argument("--rules", help="operator permissions JSON; live reloaded")
+    parser.add_argument("--policy", help="operator policy Markdown; live reloaded")
+    parser.add_argument("--supervisor-url", help="reviewer base URL (or inherited SUPERVISOR_URL)")
+    parser.add_argument("--supervisor-model", help="reviewer model; the coding model remains Claude Code's choice")
+    from ...reviewers.factory import add_arguments
+
+    add_arguments(parser)
+    parser.add_argument(
+        "command", nargs="?", choices=("resume",), help="resume a guarded conversation; omit its ID for a picker"
+    )
+    parser.add_argument("native_session", nargs="?", help="Claude Code conversation ID to resume")
+    actual = list(argv)
+    split = actual.index("--") if "--" in actual else len(actual)
+    args = parser.parse_intermixed_args(actual[:split])
+    native_args = actual[split + 1 :]
+    if args.native_session and args.command != "resume":
+        parser.error("A conversation ID requires the resume command.")
+    try:
+        env = dict(os.environ)
+        command = command_for(args.claude_path)
+        if args.firewall == "off":
+            if args.command == "resume":
+                native_args = ["--resume"] + ([args.native_session] if args.native_session else []) + native_args
+            print("Firewall OFF: launching Claude Code with your arguments and environment.", file=sys.stderr)
+            return subprocess.call(command + native_args, env=env)
+        mode, native_id, native_args = resume_request(native_args)
+        if mode is not None and args.command == "resume":
+            raise FirewallError("Use either the resume command or Claude Code's --resume/--continue, not both.")
+        validate_args(native_args)
+        version = installed_version(command, env)
+        if version is None or version < MINIMUM_VERSION:
+            required = ".".join(map(str, MINIMUM_VERSION))
+            raise FirewallError(
+                f"Claude Code {required} or newer is required (hooks that block the tool when the firewall fails). "
+                "Update Claude Code with: claude update"
+            )
+        print(f"Claude Code: {command[-1]} ({'.'.join(map(str, version))})", file=sys.stderr)
+        row = resolve_resume(args, mode, native_id)
+        if row is None and (mode is not None or args.command == "resume"):
+            return 0  # Picker cancelled.
+        return launch(command, args, native_args, env, row)
+    except KeyboardInterrupt:
+        return 130
+    except (FirewallError, OSError, ValueError, httpx.HTTPError) as exc:
+        # Deliberately omit lower-level exception strings that can contain secrets.
+        message = str(exc) if isinstance(exc, FirewallError) else type(exc).__name__ + ": launch failed."
+        print("Firewall: " + message, file=sys.stderr)
+        return 1

@@ -15,19 +15,19 @@ import uuid
 import httpx
 
 from ...contracts import FirewallError
+from ..components.launching import (  # noqa: F401 - compatibility exports
+    save_manifest as save_manifest,
+    settings_for as settings_for,
+    state_root,
+    stop_owned as stop_owned,
+)
 
 SUPPORTED_VERSIONS = frozenset({"codex-cli 0.166.0", "codex-cli 0.167.0"})
 # Reference evidence only. Installed interfaces, not this set, decide readiness.
 
 
 def default_state_dir():
-    if sys.platform == "win32":
-        base = Path(os.getenv("LOCALAPPDATA", Path.home() / "AppData" / "Local")) / "CodingAgentFirewall"
-    elif sys.platform == "darwin":
-        base = Path.home() / "Library" / "Application Support" / "CodingAgentFirewall"
-    else:
-        base = Path(os.getenv("XDG_STATE_HOME", Path.home() / ".local" / "state")) / "coding-agent-firewall"
-    return base / "codex"
+    return state_root() / "codex"
 
 
 def command_for(path=None):
@@ -240,79 +240,6 @@ def session_directory(root, name, native_args):
     elif directory.exists() or "resume" in native_args:
         raise FirewallError("Unknown/incomplete firewall conversation. Start a new guarded conversation.")
     return name, directory, {"workspace": workspace, "native_session": None, "session": name, "integration": "hooks"}
-
-
-def save_manifest(directory, value):
-    temporary = directory / "launch.json.tmp"
-    with temporary.open("w", encoding="utf-8") as handle:
-        if os.name != "nt":
-            os.chmod(temporary, 0o600)
-        json.dump(value, handle, ensure_ascii=True, indent=2)
-    temporary.replace(directory / "launch.json")
-
-
-def stop_owned(process):
-    if process is not None and process.poll() is None:
-        if os.name == "nt":
-            # npm's Node entry point owns the native exe child. Terminate only
-            # this recorded process tree, never every process named codex/node.
-            subprocess.run(
-                ["taskkill.exe", "/PID", str(process.pid), "/T", "/F"],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                creationflags=subprocess.CREATE_NO_WINDOW,
-                timeout=10,
-            )
-        else:
-            process.terminate()
-        try:
-            process.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            process.kill()
-            process.wait(timeout=5)
-
-
-def settings_for(args, manifest, env):
-    """Resume keeps operator restrictions even when flags are omitted."""
-    settings = dict(manifest.get("settings", {}))
-    from ...settings import launch_defaults
-
-    previous_defaults = {
-        **manifest.get("reviewer", {}),
-        **{
-            "supervisor_" + key.removeprefix("SUPERVISOR_").lower(): value
-            for key, value in settings.items()
-            if key.startswith("SUPERVISOR_")
-        },
-        "rules": settings.get("FIREWALL_RULES"),
-        "policy": settings.get("FIREWALL_POLICY"),
-    }
-    previous_defaults = {key: value for key, value in previous_defaults.items() if value is not None}
-    launch_defaults(args, previous_defaults, env=env)
-    for value, variable in (
-        (args.rules, "FIREWALL_RULES"),
-        (args.policy, "FIREWALL_POLICY"),
-        (args.supervisor_url, "SUPERVISOR_URL"),
-        (args.supervisor_model, "SUPERVISOR_MODEL"),
-    ):
-        value = value if value is not None else settings.get(variable, env.get(variable, ""))
-        if value and variable.startswith("FIREWALL_"):
-            value = str(Path(value).expanduser().resolve())
-        if value and variable == "SUPERVISOR_URL":
-            url = httpx.URL(value)
-            if url.userinfo or url.query or url.fragment:
-                raise FirewallError("Supervisor URL must not contain credentials, query parameters or a fragment.")
-        settings[variable] = value or ""
-    from ...reviewers.factory import base_settings
-
-    previous = {
-        **manifest.get("reviewer", {}),
-        "supervisor_url": manifest.get("settings", {}).get("SUPERVISOR_URL"),
-        "supervisor_model": manifest.get("settings", {}).get("SUPERVISOR_MODEL"),
-    }
-    selected = base_settings(args, previous, env)
-    settings.update(SUPERVISOR_URL=selected["supervisor_url"], SUPERVISOR_MODEL=selected["supervisor_model"])
-    return settings
 
 
 def main(argv):

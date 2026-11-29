@@ -32,7 +32,7 @@ supervisor. Uncertain or BLOCK recommendations ask the user for approval.
 | Default proxy network binding | Loopback only: `127.0.0.1:8080`; Codex hooks need no gateway listener |
 | Bundled supervisor model | None |
 | Published training/evaluation data | None in the initial public preview |
-| Subagents / delegation | Not supported yet; delegated calls are denied or need approval |
+| Subagents / delegation | Covered for Claude Code (`coding-agent-firewall claude`); not supported yet elsewhere (denied or need approval) |
 | Production support | None |
 
 The new stateful runtime is under validation. End-to-end acceptance with current
@@ -261,8 +261,13 @@ opportunistic, not guaranteed for appended history.
 
 ## Experimental Claude Code integration
 
-Claude Code can be pointed at the proxy by setting its Anthropic base URL rather than
-launching it directly through Ollama:
+Recommended: `coding-agent-firewall claude` starts your installed Claude Code
+(2.1.328 or newer) with the firewall in Claude Code's own hooks. It fails closed,
+covers subagents and asks you with a one-step Accept/Decline form. See
+[Claude Code usage](documentation/claude-code.md).
+
+The older route below points Claude Code at the HTTP proxy by setting its Anthropic
+base URL rather than launching it directly through Ollama:
 
 ```powershell
 $env:ANTHROPIC_AUTH_TOKEN = "ollama"

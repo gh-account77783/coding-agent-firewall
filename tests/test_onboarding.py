@@ -238,6 +238,10 @@ def test_doctor_metadata_has_no_generation_and_hides_credentials(monkeypatch, ca
 
     monkeypatch.setattr(onboarding, "create_reviewer", lambda *a, **kw: MetadataOnly())
     monkeypatch.setattr(onboarding.shutil, "which", lambda name: "fixture")
+    from coding_agent_firewall_proxy.harnesses.claude_code import launcher as claude
+
+    monkeypatch.setattr(claude, "command_for", lambda path=None: ["claude"])
+    monkeypatch.setattr(claude, "installed_version", lambda command, env: (2, 1, 332))
     assert onboarding.main(["doctor"]) == 0
     assert "Fixture metadata" in capsys.readouterr().out
 

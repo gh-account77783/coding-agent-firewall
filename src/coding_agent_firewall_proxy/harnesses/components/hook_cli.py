@@ -1,0 +1,167 @@
+"""Read-only operator views and the command-hook entry point for native hooks."""
+
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+import sqlite3
+import sys
+import time
+
+from .hook_sessions import list_sessions
+from .native_hooks import load_config, run_callback
+from ...contracts import FirewallError, dumps
+from ...state import Store
+
+
+def pending(config):
+    saved = Store.inspect_pending(Path(config["directory"]) / "sessions.sqlite3", config["session"])
+    return saved if saved and time.time() < saved["deadline"] else None
+
+
+def status_snapshot(config, *, event_limit=100):
+    state = Store.inspect_session(
+        Path(config["directory"]) / "sessions.sqlite3", config["session"], event_limit=event_limit
+    )
+    saved = state["pending"]
+    approval = (
+        None
+        if not saved
+        else {
+            "id": saved["id"],
+            "recommendation": saved.get("recommendation"),
+            "status": "expired" if time.time() >= saved["deadline"] else "awaiting_native_confirmation",
+            "tools": [action["name"] for action in saved.get("actions", [])],
+        }
+    )
+    snapshot = {
+        "session": config["session"],
+        "native_session": (state["binding"] or {}).get("native_session"),
+        "approval": approval,
+        "config": str(Path(config["directory"]) / "hook-config.json"),
+    }
+    activity = []
+    for event in state["events"]:
+        data = event["data"]
+        row = {"seq": event["seq"], "created": event["created"], "kind": event["kind"], "session": config["session"]}
+        # Keep prompts, arguments, model output/reasons and authentication out of
+        # the backend view. Inspect exact private proposals with `pending`.
+        fields = (
+            (
+                "phase",
+                "event",
+                "tool_name",
+                "tool_use_id",
+                "turn_id",
+                "agent_id",
+                "method",
+                "path",
+                "status",
+                "status_code",
+                "error",
+            )
+            if event["kind"] == "hook_activity"
+            else ("batch", "call_id", "recommendation", "pass_score", "source", "answer")
+        )
+        row.update({key: data[key] for key in fields if key in data})
+        if event["kind"] == "proposed":
+            row.update(batch=data["id"], tools=[a["name"] for a in data["actions"]])
+        activity.append(row)
+    return snapshot, activity
+
+
+def status_command(args, *, default_root, harness="codex-hooks"):
+    seen, summaries = {}, {}
+    print(
+        "Hook activity, native model-request outcomes and local supervisor HTTP status. Coding-model HTTPS is not intercepted."
+    )
+    while True:
+        if args.config:
+            targets = [load_config(args.config)]
+        else:
+            root = Path(args.state_dir).expanduser().resolve() if args.state_dir else default_root
+            targets = [
+                {"directory": str(Path(row["config"]).parent), "session": row["session"]}
+                for row in list_sessions(root, resumable_only=False, harness=harness)
+                if not args.firewall_session or row["session"] == args.firewall_session
+            ]
+        if not targets and not args.watch:
+            raise FirewallError("No native hook sessions found; use the same --state-dir as the launcher.")
+        for config in targets:
+            try:
+                summary, rows = status_snapshot(config)
+            except (FirewallError, OSError, sqlite3.Error):
+                continue  # An initializing/writing session can be polled again.
+            key = config["session"]
+            for row in rows:
+                if row["seq"] > seen.get(key, 0):
+                    print(dumps(row), flush=True)
+            if rows:
+                seen[key] = rows[-1]["seq"]
+            if summaries.get(key) != summary:
+                print(dumps(summary), flush=True)
+                summaries[key] = summary
+        if not args.watch:
+            return 0
+        time.sleep(0.5)
+
+
+def main(argv, *, prog, client, events, default_root, harness):
+    parser = argparse.ArgumentParser(
+        prog=prog,
+        description=f"Native hook activity; approvals appear in the {client} terminal.",
+    )
+    commands = parser.add_subparsers(dest="command", required=True)
+    listing = commands.add_parser(
+        "list", help="find hook session/config paths after the native TUI clears startup output"
+    )
+    listing.add_argument("--state-dir", help="same operator state root used by the launcher")
+    status = commands.add_parser("status", help="watch hook decisions, approvals and local supervisor HTTP status")
+    status.add_argument("--config", help="one exact operator config, instead of discovering the state root")
+    status.add_argument("--state-dir", help="same state root used by the launcher")
+    status.add_argument("--firewall-session", help="optional exact session filter")
+    status.add_argument("--watch", action="store_true")
+    cb = commands.add_parser("callback", help="internal synchronous native hook handler")
+    cb.add_argument("--config", required=True)
+    cb.add_argument("--event", required=True, choices=events)
+    view = commands.add_parser("pending", help="read-only view of the exact tool awaiting native confirmation")
+    view.add_argument("--config", required=True)
+    view.add_argument(
+        "--watch", action="store_true", help="watch until interrupted; private tool arguments are displayed"
+    )
+    args = parser.parse_args(argv)
+    if args.command == "callback":
+        return run_callback(args)
+    try:
+        if args.command == "status":
+            if args.config and (args.state_dir or args.firewall_session):
+                raise FirewallError("Use --config or state-directory/session selection, not both.")
+            return status_command(args, default_root=default_root, harness=harness)
+        if args.command == "list":
+            root = Path(args.state_dir).expanduser().resolve() if args.state_dir else default_root
+            for row in list_sessions(root, resumable_only=False, harness=harness):
+                print(dumps({key: value for key, value in row.items() if key != "last_used"}))
+            return 0
+        config = load_config(args.config)
+        last = None
+        while True:
+            try:
+                current = pending(config)
+            except FirewallError:
+                # A bounded review transaction can temporarily own the journal.
+                if not args.watch:
+                    raise
+                time.sleep(0.5)
+                continue
+            output = dumps(current) if current else "No native tool approval is pending."
+            if output != last:
+                print(output, flush=True)  # JSON escapes terminal control characters.
+                last = output
+            if not args.watch:
+                return 0
+            time.sleep(0.5)
+    except KeyboardInterrupt:
+        return 130
+    except (FirewallError, OSError, sqlite3.Error) as exc:
+        print("Firewall: " + (str(exc) if isinstance(exc, FirewallError) else type(exc).__name__), file=sys.stderr)
+        return 1

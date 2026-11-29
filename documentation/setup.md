@@ -86,6 +86,6 @@ coding-agent-firewall codex
 coding-agent-firewall opencode
 ```
 
-Keep using the harness's existing login and coding-model configuration. OpenCode requires the supported executable described in its guide. Codex requires the supported CLI version and ChatGPT login described in its guide. For Claude Code, start `coding-agent-firewall`, set `ANTHROPIC_BASE_URL=http://127.0.0.1:8080` in the Claude terminal and launch Claude with its existing model configuration. The proxy's upstream endpoint is configured separately with `UPSTREAM_ANTHROPIC_URL`.
+Keep using the harness's existing login and coding-model configuration. OpenCode requires the supported executable described in its guide. Codex requires the supported CLI version and ChatGPT login described in its guide. For Claude Code, run `coding-agent-firewall claude` (Claude Code 2.1.328 or newer); see [Claude Code usage](claude-code.md). The older HTTP proxy route (`coding-agent-firewall` plus `ANTHROPIC_BASE_URL=http://127.0.0.1:8080`, upstream set with `UPSTREAM_ANTHROPIC_URL`) remains for other Anthropic-compatible clients.
 
 See the [Codex guide](codex.md), [OpenCode guide](opencode.md), and [reviewer modes](reviewers.md). Windows credential storage and installed-package flows have been exercised. macOS/Linux credential integration still needs native platform validation.

@@ -1,0 +1,75 @@
+# Claude Code
+
+`coding-agent-firewall claude` starts your installed Claude Code with the firewall
+attached through Claude Code's own hooks. Your Claude Code login, model and
+settings files are not changed: the hooks and the firewall's approval server are
+passed with `--settings` and `--mcp-config` for this launch only.
+
+```powershell
+coding-agent-firewall claude                       # new conversation in the current folder
+coding-agent-firewall claude -- --model sonnet     # Claude Code's own flags go after --
+coding-agent-firewall claude resume [ID]           # resume a guarded conversation (picker without ID)
+coding-agent-firewall claude -- --continue         # latest guarded conversation in this folder
+coding-agent-firewall claude hooks status --watch  # firewall activity from another terminal
+```
+
+## Resuming
+
+`resume ID`, Claude Code's own `--resume ID` and `--continue` all work. The firewall
+finds the journal of that conversation and relaunches Claude Code in the original
+folder with the exact `--resume ID`, so the reviewer keeps the earlier history.
+`--resume` without an ID shows the firewall's list of guarded conversations instead
+of Claude Code's picker, because that picker can also open conversations started
+without the firewall. Those, and forked conversations (`--fork-session`), cannot be
+resumed under the firewall; start a new one. The launcher prints the resume command
+when Claude Code exits.
+
+Requires Claude Code 2.1.328 or newer (`claude --version`; update with
+`claude update`). `coding-agent-firewall doctor` checks this.
+
+## What is checked
+
+Every tool call, in every permission mode, goes through the same order as the
+other harnesses: your deny rules, then your "always ask me" rules, then your
+model-review and allow rules, then the reviewer model. See
+[setup](setup.md) for rules and permission packs.
+
+- **Subagents are covered.** Starting a subagent (the Agent tool) is reviewed like
+  any other action, and every tool call the subagent makes is checked separately.
+- **Fails closed.** If the firewall crashes, times out or returns something
+  unusable, Claude Code blocks the tool (`onFailure: "block"`).
+- **Cannot be switched off by the project.** The launch sets
+  `disableAllHooks: false` above project and local settings files.
+- **Claude Code's own rules still apply.** When the firewall allows a tool, Claude
+  Code still applies your settings' deny/ask rules and its protected paths (for
+  example its own `.claude` settings).
+
+## Approvals
+
+When the firewall needs you, a form appears in the Claude Code terminal showing
+the reviewer's recommendation and the exact action:
+
+- **Accept** runs this exact action once.
+- **Decline** or **Esc** denies it. The model is told not to retry.
+
+Typing Y or N in the chat does not answer a firewall approval. Approvals wait
+until you answer (up to about 24 hours, then they are denied).
+
+Mouse clicks on the form work only if Claude Code's fullscreen renderer supports
+them (`/tui fullscreen`, a Claude Code research preview); the keyboard always works.
+
+## Limits
+
+- Flags that would drop the firewall's hooks or change the conversation's
+  identity are refused: `--settings`, `--setting-sources`, `--bare`,
+  `--safe-mode`, `--fork-session`, `--from-pr`.
+- In print mode (`-p`) Claude Code cannot show the form, so anything that needs
+  your approval is denied.
+- Claude Code does not send hooks for files you attach with `@` or for shell
+  commands that skills inject; those are outside the firewall.
+- A background subagent that is still working after you send a new message has
+  its remaining tool calls refused, because they belong to the earlier instruction.
+
+The older route, pointing Claude Code at the HTTP proxy with
+`ANTHROPIC_BASE_URL`, still works for other Anthropic-compatible clients but does
+not cover subagents. Prefer `coding-agent-firewall claude`.

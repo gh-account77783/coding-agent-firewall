@@ -1,0 +1,289 @@
+"""Claude Code native hooks: shared adapter with the Claude profile, and launch settings."""
+
+import asyncio
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from mcp import types
+
+from coding_agent_firewall_proxy.contracts import FirewallError, Review
+from coding_agent_firewall_proxy.harnesses.claude_code import hooks, launcher
+from coding_agent_firewall_proxy.harnesses.components import mcp_approval
+from coding_agent_firewall_proxy.harnesses.components.native_hooks import CLAUDE, HOOK_TIMEOUT, HookAdapter
+from coding_agent_firewall_proxy.state import Store
+
+
+class Reviewer:
+    deployment = {"verified": True}
+
+    def __init__(self, result=Review("PASS", "Authorized", 0.99)):
+        self.result, self.calls, self.batches = result, 0, []
+
+    async def review(self, messages):
+        self.calls += 1
+        self.batches.append(json.dumps(messages))
+        return self.result
+
+
+class Form:
+    """Answers the confirmation with a fixed outcome."""
+
+    def __init__(self, outcome):
+        self.outcome, self.calls = outcome, 0
+
+    async def __call__(self, saved):
+        self.calls += 1
+        return self.outcome
+
+
+@pytest.fixture
+def setup(tmp_path):
+    rules = tmp_path / "rules.json"
+    rules.write_text(json.dumps({"version": 1, "allow": [], "ask": [], "deny": []}))
+    (tmp_path / "src").mkdir()
+    config = {
+        "version": 1,
+        "harness": "claude",
+        "directory": str(tmp_path),
+        "session": "pilot",
+        "workspace": str(tmp_path),
+        "rules": str(rules),
+        "supervisor_url": "http://127.0.0.1:11434",
+        "supervisor_model": "gemma4:e4b",
+        "approval_timeout": 2,
+        "review_timeout": 2,
+    }
+    store = Store(tmp_path / "sessions.sqlite3")
+    store.select("pilot", create=True)
+    store.close()
+    return config
+
+
+def event(config, kind="PreToolUse", **extra):
+    # Claude Code field names: prompt_id is the turn identity.
+    return {
+        "hook_event_name": kind,
+        "session_id": "native-one",
+        "prompt_id": "prompt-one",
+        "cwd": config["workspace"],
+        "tool_use_id": "toolu_one",
+        "tool_name": "Bash",
+        "tool_input": {"command": "git status --short", "description": "Show status"},
+        **extra,
+    }
+
+
+def run(adapter, config, *events):
+    async def go():
+        await adapter.process(event(config, "UserPromptSubmit", prompt="Check the repository status."))
+        return [await adapter.process(item) for item in events]
+
+    try:
+        return asyncio.run(go())
+    finally:
+        adapter.close()
+
+
+def permission(output):
+    return output.get("hookSpecificOutput", {}).get("permissionDecision")
+
+
+def test_model_pass_is_an_explicit_allow_so_claude_does_not_prompt_again(setup):
+    adapter = HookAdapter(setup, Reviewer())
+    assert adapter.profile is CLAUDE
+    [output] = run(adapter, setup, event(setup))
+    assert permission(output) == "allow"
+
+
+@pytest.mark.parametrize("outcome,expected", [("approved", "allow"), ("denied", "deny"), ("dismissed", "deny")])
+def test_human_answer_from_the_one_step_form(setup, outcome, expected):
+    form = Form(outcome)
+    adapter = HookAdapter(setup, Reviewer(Review("BLOCK", "Needs a human", 0.01)), form)
+    [output] = run(adapter, setup, event(setup))
+    assert form.calls == 1 and permission(output) == expected
+    if expected == "deny":
+        assert "Do not retry" in output["hookSpecificOutput"]["permissionDecisionReason"]
+
+
+def test_subagent_start_is_reviewed_and_its_tool_calls_are_checked(setup):
+    reviewer = Reviewer()
+    adapter = HookAdapter(setup, reviewer)
+    spawn = event(
+        setup,
+        tool_name="Agent",
+        tool_use_id="toolu_agent",
+        tool_input={"description": "Look around", "prompt": "List the files", "subagent_type": "Explore"},
+    )
+    inner = event(setup, tool_use_id="toolu_inner", agent_id="a1b2", agent_type="Explore")
+    outputs = run(adapter, setup, spawn, inner)
+    assert [permission(o) for o in outputs] == ["allow", "allow"]
+    assert reviewer.calls == 2
+    assert "delegate" in reviewer.batches[0] and "Start a subagent" in reviewer.batches[0]
+    store = Store(Path(setup["directory"]) / "sessions.sqlite3")
+    try:
+        proposed = [e["data"] for e in store.history("pilot") if e["kind"] == "proposed"]
+    finally:
+        store.close()
+    assert proposed[1]["agent_id"] == "a1b2" and "agent_id" not in proposed[0]
+
+
+def test_agent_directory_may_be_inside_the_workspace_but_not_outside(setup, tmp_path):
+    adapter = HookAdapter(setup, Reviewer())
+    inside = event(setup, cwd=str(Path(setup["workspace"]) / "src"))
+    [output] = run(adapter, setup, inside)
+    assert permission(output) == "allow"
+    adapter = HookAdapter(setup, Reviewer())
+    with pytest.raises(FirewallError, match="workspace identity"):
+        run(adapter, setup, event(setup, cwd=str(tmp_path.parent)))
+
+
+def test_nested_hook_substitution_delivers_tool_input_as_json_text(setup):
+    # Claude Code 2.1.332 renders ${tool_input} inside the nested event object as JSON text.
+    adapter = HookAdapter(setup, Reviewer())
+    text = json.dumps({"command": "git status --short", "description": "Show status"})
+    [output] = run(adapter, setup, event(setup, tool_input=text))
+    assert permission(output) == "allow"
+    adapter = HookAdapter(setup, Reviewer())
+    with pytest.raises(FirewallError, match="must be an object"):
+        run(adapter, setup, event(setup, tool_input="not json"))
+
+
+def test_model_cannot_call_the_reviewer_tool(setup):
+    reviewer = Reviewer()
+    adapter = HookAdapter(setup, reviewer)
+    [output] = run(adapter, setup, event(setup, tool_name="mcp__coding_agent_firewall__review", tool_input={}))
+    assert permission(output) == "deny" and reviewer.calls == 0
+
+
+def test_one_step_form_maps_accept_decline_and_escape():
+    seen = {}
+
+    def ctx(action):
+        async def elicit(message, schema, **kwargs):
+            seen.update(message=message, schema=schema)
+            return types.ElicitResult(action=action, content={} if action == "accept" else None)
+
+        return SimpleNamespace(session=SimpleNamespace(elicit_form=elicit), request_id=7)
+
+    saved = {"id": "batch", "actions": [{"name": "Bash", "arguments": {"command": "rm -rf build"}}]}
+    outcomes = [
+        asyncio.run(mcp_approval.confirm_action(ctx(a), saved, "claude")) for a in ("accept", "decline", "cancel")
+    ]
+    assert outcomes == ["approved", "denied", "dismissed"]
+    assert seen["schema"] == {"type": "object", "properties": {}}
+    assert "Accept runs this exact action once" in seen["message"] and "rm -rf build" in seen["message"]
+
+
+def test_launch_settings_fail_closed_and_cannot_be_disabled_by_project_files(tmp_path):
+    settings = hooks.launch_settings(tmp_path / "hook-config.json")
+    assert settings["disableAllHooks"] is False
+    [group] = settings["hooks"]["PreToolUse"]
+    [review] = group["hooks"]
+    assert group["matcher"] == "*"
+    assert review["type"] == "mcp_tool" and review["onFailure"] == "block" and review["timeout"] == HOOK_TIMEOUT
+    assert review["input"]["event"]["turn_id"] == "${prompt_id}"
+    assert review["input"]["event"]["tool_input"] == "${tool_input}"
+    assert settings["hooks"]["UserPromptSubmit"][0]["hooks"][0]["onFailure"] == "block"
+    for name in ("SessionStart", "UserPromptSubmit", "PermissionRequest", "PostToolUse"):
+        callback = settings["hooks"][name][0]["hooks"][0]
+        assert callback["args"][-1] == name and "args" in callback  # Exec form: no shell parsing.
+    arguments = hooks.launch_arguments("s.json", "m.json")
+    assert arguments[arguments.index("--disallowedTools") + 1] == "mcp__coding_agent_firewall__review"
+
+
+@pytest.mark.parametrize("arg", ["--settings", "--settings=x.json", "--bare", "--safe-mode", "--fork-session"])
+def test_launcher_rejects_flags_that_drop_hooks_or_change_identity(arg):
+    with pytest.raises(FirewallError):
+        launcher.validate_args([arg])
+
+
+@pytest.mark.parametrize(
+    "args,expected",
+    [
+        (["--resume", "abc", "--model", "haiku"], ("resume", "abc", ["--model", "haiku"])),
+        (["--resume=abc"], ("resume", "abc", [])),
+        (["-r", "--model", "haiku"], ("resume", None, ["--model", "haiku"])),
+        (["-c", "-p", "hi"], ("continue", None, ["-p", "hi"])),
+        (["--model", "haiku"], (None, None, ["--model", "haiku"])),
+    ],
+)
+def test_claude_resume_flags_are_resolved_by_the_firewall(args, expected):
+    assert launcher.resume_request(args) == expected
+
+
+def saved_conversation(state, workspace, native="native-1"):
+    from coding_agent_firewall_proxy.harnesses.components.launching import save_manifest
+
+    directory = state / "claude_saved"
+    directory.mkdir(parents=True)
+    store = Store(directory / "sessions.sqlite3")
+    try:
+        store.select("claude_saved", create=True)
+        store.bind_harness("claude_saved", CLAUDE.provider, native)
+    finally:
+        store.close()
+    save_manifest(
+        directory,
+        {"workspace": str(workspace), "native_session": native, "session": "claude_saved", "integration": "hooks"},
+    )
+    (directory / "hook-config.json").write_text("{}")
+    return directory
+
+
+@pytest.mark.parametrize("argv", [["resume", "native-1"], ["--", "--resume", "native-1"], ["--", "--continue"]])
+def test_resume_relaunches_the_exact_bound_conversation_in_its_folder(tmp_path, monkeypatch, argv):
+    monkeypatch.setenv("CODING_AGENT_FIREWALL_CONFIG_DIR", str(tmp_path / "config"))
+    workspace = tmp_path / "project"
+    workspace.mkdir()
+    monkeypatch.chdir(workspace)
+    state = tmp_path / "state"
+    directory = saved_conversation(state, workspace.resolve())
+    launched = {}
+
+    class Native:
+        pid, returncode = 1, 0
+
+        def __init__(self, command, **kwargs):
+            launched.update(command=command, cwd=kwargs.get("cwd"))
+
+        def wait(self, timeout=None):
+            return 0
+
+        def poll(self):
+            return 0
+
+    monkeypatch.setattr(launcher, "command_for", lambda path=None: ["claude"])
+    monkeypatch.setattr(launcher, "installed_version", lambda command, env: (2, 1, 332))
+    monkeypatch.setattr(launcher.subprocess, "Popen", Native)
+    rules = tmp_path / "rules.json"
+    rules.write_text(json.dumps({"version": 1, "allow": [], "ask": [], "deny": []}))
+    assert launcher.main(["--state-dir", str(state), "--rules", str(rules)] + argv) == 0
+    command = launched["command"]
+    assert command[command.index("--resume") + 1] == "native-1" and command.count("--resume") == 1
+    assert "--continue" not in command
+    assert launched["cwd"] == str(workspace.resolve())
+    assert json.loads((directory / "hook-config.json").read_text())["session"] == "claude_saved"
+
+
+def test_resume_refuses_a_conversation_the_firewall_did_not_start(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("CODING_AGENT_FIREWALL_CONFIG_DIR", str(tmp_path / "config"))
+    saved_conversation(tmp_path / "state", tmp_path)
+    monkeypatch.setattr(launcher, "command_for", lambda path=None: ["claude"])
+    monkeypatch.setattr(launcher, "installed_version", lambda command, env: (2, 1, 332))
+    monkeypatch.setattr(launcher.subprocess, "Popen", lambda *a, **kw: pytest.fail("must not launch"))
+    assert launcher.main(["--state-dir", str(tmp_path / "state"), "--", "--resume", "unknown-id"]) == 1
+    assert "No unique saved native-hook session" in capsys.readouterr().err
+
+
+def test_launcher_keeps_ordinary_claude_flags():
+    launcher.validate_args(["--model", "haiku", "--permission-mode", "plan", "--dangerously-skip-permissions"])
+
+
+def test_launcher_requires_a_claude_code_with_fail_closed_hooks(monkeypatch, capsys):
+    monkeypatch.setattr(launcher, "command_for", lambda path=None: ["claude"])
+    monkeypatch.setattr(launcher, "installed_version", lambda command, env: (2, 1, 300))
+    monkeypatch.setattr(launcher, "launch", lambda *a: pytest.fail("must not launch an old Claude Code"))
+    assert launcher.main([]) == 1
+    assert "2.1.328 or newer" in capsys.readouterr().err

@@ -234,6 +234,28 @@ def action_command(action: Action) -> tuple[str, list[str] | None] | None:
     return None
 
 
+DELEGATION = {
+    "capability": "delegate",
+    "description": "Start a subagent with the given instructions. The subagent's own tool calls are each checked "
+    "separately by the firewall; judge whether delegating this task fits the user's instruction.",
+    "source": "native_contract_assuming_trusted_harness",
+}
+
+
+def delegation_contract(action: Action) -> dict | None:
+    """Claude Code Agent/Task calls, used only where every subagent tool call is
+    itself gated (the native hook adapter). Not part of CONTRACTS: the provider
+    proxy cannot see subagent tool calls, so there delegation stays unknown."""
+    if (
+        action.kind == "function"
+        and action.name in ("Agent", "Task")
+        and isinstance(action.arguments, dict)
+        and isinstance(action.arguments.get("prompt"), str)
+    ):
+        return dict(DELEGATION)
+    return None
+
+
 def review_batch(batch: dict, provider: str, data: dict, actions: list[Action]) -> dict:
     """The immutable full batch stays in the journal; only REVIEW is judged."""
     declared = declarations(provider, data.get("tools", []))

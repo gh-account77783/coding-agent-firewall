@@ -560,18 +560,13 @@ def wizard():
     print("Policy: " + draft["policy"] + "\nPermissions: " + draft["rules"])
     print("Policy/rules edits are checked live. Relaunch to apply reviewer and approval settings.")
     for harness in draft["harnesses"]:
-        print("Launch: coding-agent-firewall" + ("" if harness == "claude" else " " + harness))
-        if harness == "claude":
-            print(
-                "In the Claude Code terminal set ANTHROPIC_BASE_URL=http://127.0.0.1:8080, then run claude with your configured upstream model."
-            )
-        else:
-            print(
-                "Activity: coding-agent-firewall "
-                + harness
-                + (" hooks" if harness == "codex" else "")
-                + " status --watch"
-            )
+        print("Launch: coding-agent-firewall " + harness)
+        print(
+            "Activity: coding-agent-firewall "
+            + harness
+            + (" hooks" if harness in ("codex", "claude") else "")
+            + " status --watch"
+        )
     print("Run coding-agent-firewall doctor to check availability. Run configure to revisit every setting.")
     return 0
 
@@ -639,8 +634,21 @@ def doctor(args):
                     "OpenCode: V2 CLI found; launch checks actual plugin registration. Provider login remains managed by OpenCode"
                 )
             else:
-                valid = bool(shutil.which("claude"))
-                print("Claude Code: " + ("found; configure its upstream separately" if valid else "not found on PATH"))
+                from .harnesses.claude_code.hooks import MINIMUM_VERSION
+                from .harnesses.claude_code.launcher import command_for as claude_command, installed_version
+
+                version = installed_version(claude_command(), dict(os.environ))
+                valid = version is not None and version >= MINIMUM_VERSION
+                print(
+                    "Claude Code: "
+                    + (
+                        "hooks available; launch with coding-agent-firewall claude"
+                        if valid
+                        else "version "
+                        + ".".join(map(str, MINIMUM_VERSION))
+                        + " or newer is required; run claude update"
+                    )
+                )
             failures += int(not valid)
         except (FirewallError, OSError, subprocess.TimeoutExpired):
             failures += 1

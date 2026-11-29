@@ -20,6 +20,12 @@ All notable changes to this project are documented here. The format follows
 - Effect contracts for agent bookkeeping/ask-the-user tools and web fetch/search, so
   these calls go to model review instead of always requiring a human.
 - Clear on-screen notices that subagents (delegated agent calls) are not supported yet.
+- `coding-agent-firewall claude`: Claude Code through its native hooks (Claude Code
+  2.1.328 or newer). Every tool call, including each subagent tool call, goes through
+  the firewall; hook failures block the tool (`onFailure: "block"`); approvals use a
+  one-step Accept/Decline form; project settings cannot disable the hooks. Guarded
+  resume (`claude resume [ID]`, `--resume ID`, `--continue`) reuses the conversation's
+  journal. `claude hooks status|list|pending` show activity.
 - `ruff` lint configuration and a minimal CI workflow (Python tests, Node contract
   tests, lint and package build).
 
@@ -32,6 +38,10 @@ All notable changes to this project are documented here. The format follows
   `user`. Codex auto-review answers Codex's own approvals; firewall approval forms
   still always come to you. The banner shows the detected reviewer and warns when
   `approval_policy` would reject the firewall's forms.
+- The native hook adapter, MCP approval server, hook session catalog/CLI and launch
+  helpers moved from `harnesses/codex/` to `harnesses/components/` and are shared by
+  Codex and Claude Code; the Codex modules re-export the previous names.
+- Denial messages after a declined or dismissed approval tell the model not to retry.
 - Provider request validation and response/stream parsing moved from `middleware`
   into `provider_protocol`; upstream settings moved into `upstream_http` and mock
   responses into `mock_upstream`. `middleware` re-exports the previous names.

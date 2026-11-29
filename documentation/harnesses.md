@@ -6,10 +6,10 @@ Provider protocols and native client integrations have separate owners.
 
 | Client | Owned under `harnesses/` | Active boundary |
 | --- | --- | --- |
-| Claude Code | `claude_code/adapter.py` and `context.py` | Anthropic Messages proxy; known auxiliary-request and context handling |
-| Codex | `codex/` launcher, lifecycle hooks and MCP approval adapter | Native tool hooks and standard elicitation forms; installed CLI/login stay native |
+| Claude Code | `claude_code/` launcher and hook settings; `adapter.py`/`context.py` for the proxy route | Native tool hooks (fail closed, subagents covered) and one-step elicitation forms; the Anthropic Messages proxy remains for other clients |
+| Codex | `codex/` launcher and lifecycle hook overrides | Native tool hooks and standard elicitation forms; installed CLI/login stay native |
 | OpenCode | `opencode/` launcher, server/TUI plugins and reviewer bridge | V2 native before-tool hooks (2.2.5 reference) and native question forms; full TUI by default, optional `mini` |
-| Shared | `components/` text helpers/process locks and parent-package services | Exact action contracts, rules, persistence, model review and token accounting |
+| Shared | `components/`: native hook adapter, MCP approval server, hook session catalog/CLI, launch helpers, text helpers and locks | Exact action contracts, rules, persistence, model review and token accounting |
 
 The generic API proxy continues to support Anthropic Messages, Chat Completions
 and Responses JSON/SSE. Native Codex/OpenCode launchers do not intercept subscription
@@ -27,11 +27,13 @@ OpenCode's verified V2 argument shapes are adapted only for effect lookup: nativ
 identity and full arguments stay unchanged for rule matching, display and audit.
 
 Use one supported conversation/launcher at a time within its configured scope.
-Subagents are not supported yet: delegated agent calls are denied (Codex, OpenCode)
-or need approval and may be refused (Claude Code). Launchers and setup say so.
+Subagents are covered for Claude Code launched with `coding-agent-firewall claude`:
+each subagent tool call reaches the same hook. Elsewhere they are not supported yet:
+delegated calls are denied (Codex, OpenCode) or need approval (the HTTP proxy).
+Launchers and setup say so.
 Proxy batches are atomic; native hook integrations gate individual tools and do
 not undo earlier sibling actions. Native permissions remain enabled. These are
 trusted-harness integrations, not system-wide interception or verified execution.
 
-See [Codex usage](codex.md), [OpenCode usage](opencode.md),
+See [Claude Code usage](claude-code.md), [Codex usage](codex.md), [OpenCode usage](opencode.md),
 [runtime constraints](../RUNTIME.md) and [security boundaries](../SECURITY.md).

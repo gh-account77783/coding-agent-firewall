@@ -45,7 +45,7 @@ def build_parser() -> argparse.ArgumentParser:
         description=(
             "Run the Coding Agent Firewall Proxy in front of an OpenAI- or Anthropic-compatible model provider."
         ),
-        epilog="Setup paths and usage: info. Guided configuration: setup or configure. Diagnostics: doctor. Native clients: codex --help or opencode --help. Reviewer metadata: reviewer check.",
+        epilog="Setup paths and usage: info. Guided configuration: setup or configure. Diagnostics: doctor. Native clients: claude --help, codex --help or opencode --help. Reviewer metadata: reviewer check.",
     )
     parser.add_argument(
         "--host",
@@ -118,6 +118,12 @@ def main(argv: Sequence[str] | None = None) -> None:
         from .harnesses.codex.launcher import main as codex_main
 
         raise SystemExit(codex_main(actual[1:]))
+    if actual and actual[0] == "claude":
+        # Same rule as codex: dispatch before dotenv so workspace files cannot
+        # select the operator hook configuration.
+        from .harnesses.claude_code.launcher import main as claude_main
+
+        raise SystemExit(claude_main(actual[1:]))
     load_project_env()
     if actual and actual[0] == "reviewer":
         from .reviewers.cli import main as reviewer_main

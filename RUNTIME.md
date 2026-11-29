@@ -17,6 +17,13 @@ verification. The earlier subscription gateway is archived in `legacy/` and has
 no active routes or launcher fallback. Proxy-specific batch/streaming behavior
 below applies to the provider HTTP proxy, not native Codex hooks.
 
+The [Claude Code integration](documentation/claude-code.md) (`coding-agent-firewall
+claude`) uses the same shared hook adapter through Claude Code's native hooks.
+Unlike Codex, a failing firewall hook **blocks** the tool (`onFailure: "block"`),
+subagent tool calls are checked individually, and a firewall release is an explicit
+allow (Claude Code's own deny/ask rules and protected paths still apply). The
+approval form is one step: Accept runs the exact action once; Decline or Esc denies.
+
 ## Rules and policy
 
 Copy `permissions.example.json` and `policy.example.md` to local files, then select
