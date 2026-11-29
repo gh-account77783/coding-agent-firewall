@@ -9,6 +9,7 @@ policy.md
 data/*.jsonl
 models/*.gguf
 reports/*.json
+/legacy
 /legacy/data/
 /legacy/models/
 /legacy/reports/
@@ -42,5 +43,9 @@ htmlcov/
 
 # Private planning and agent workspace
 .agents/
+.claude
 .codex/
 docs/
+
+# model training
+/train-model/
