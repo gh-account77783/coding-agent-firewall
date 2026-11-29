@@ -4,5 +4,5 @@ keyring==25.7.0
 mcp==1.30.0
 python-dotenv>=1.0,<2.0
 questionary==2.1.1
-tokenizers==0.23.2
+tokenizers==0.23.3
 uvicorn[standard]>=0.29,<1.0
