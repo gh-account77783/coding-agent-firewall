@@ -71,6 +71,7 @@ class NativeAdapter:
             Path(self.config["policy"]) if self.config.get("policy") else None,
             workspace=self.config["workspace"],
             cwd=self.config["workspace"],
+            protect=(self.config["directory"],),
         )
 
     def latest(self):

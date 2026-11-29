@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .contracts import Action, FirewallError, MAX_CONFIG, digest, dumps, loads
-from .tool_effects import action_command, action_paths
+from .tool_effects import action_command, action_paths, action_write_paths
 
 DEFAULT_RULES = {"version": 1, "allow": [], "ask": [], "deny": []}
 # Version 2 adds an optional "confirm" list: always ask the human, skipping model review.
@@ -52,6 +52,8 @@ class Policy:
     version: str
     workspace: str | None = None  # Real path; not part of the policy version.
     cwd: str | None = None  # Harness working directory when verified, else None.
+    # Real paths of the firewall's own rules, policy, settings and session state.
+    protected: tuple[str, ...] = ()
 
     @classmethod
     def load(
@@ -61,6 +63,7 @@ class Policy:
         *,
         workspace: str | Path | None = None,
         cwd: str | Path | None = None,
+        protect: tuple = (),
     ) -> Policy:
         rules = loads(read_small(rules_path)) if rules_path is not None else DEFAULT_RULES
         text = read_small(policy_path) if policy_path is not None else ""
@@ -71,12 +74,20 @@ class Policy:
             digest({"rules": rules, "policy": text}),
             os.path.realpath(workspace) if workspace else None,
             os.path.realpath(cwd) if cwd else None,
+            _protected(workspace, rules_path, policy_path, *protect),
         )
 
     def decide(self, action: Action) -> str:
         for bucket, outcome in (("deny", "DENY"), ("confirm", "CONFIRM"), ("ask", "REVIEW"), ("allow", "ALLOW")):
             if any(
-                matches(rule, action, workspace=self.workspace, cwd=self.cwd, strict=bucket == "allow")
+                matches(
+                    rule,
+                    action,
+                    workspace=self.workspace,
+                    cwd=self.cwd,
+                    strict=bucket == "allow",
+                    protected=self.protected,
+                )
                 for rule in self.rules.get(bucket, [])
             ):
                 return outcome
@@ -120,7 +131,7 @@ def validate_rules(rules: dict) -> None:
                 raise FirewallError("A rule pack label must be a short string.")
             if "arguments" in rule and not isinstance(rule["arguments"], dict if rule["kind"] == "function" else str):
                 raise FirewallError("Rule argument type does not match tool kind.")
-            if ("path" in rule or "command" in rule) and rule["kind"] != "function":
+            if ("path" in rule or "command" in rule) and rule["kind"] != "function" and not _patch_rule(rule):
                 raise FirewallError("Path and command rules apply to function tools only.")
             if "constraints" in rule:
                 validate_constraints(rule)
@@ -144,8 +155,10 @@ def validate_constraints(rule: dict) -> None:
 def validate_path(spec) -> None:
     if not isinstance(spec, dict) or not spec or not set(spec) <= {"scope", "names"}:
         raise FirewallError('A path rule uses "scope": "workspace" and/or "names": [file-name patterns].')
-    if "scope" in spec and spec["scope"] != "workspace":
-        raise FirewallError('The only supported path scope is "workspace".')
+    if "scope" in spec and spec["scope"] not in ("workspace", "firewall"):
+        raise FirewallError('Path scopes are "workspace" and "firewall".')
+    if spec.get("scope") == "firewall" and "names" in spec:
+        raise FirewallError('The "firewall" scope cannot be combined with names.')
     names = spec.get("names", [])
     if (
         not isinstance(names, list)
@@ -183,7 +196,13 @@ def _compiled(pattern: str) -> re.Pattern:
 
 
 def matches(
-    rule: dict, action: Action, *, workspace: str | None = None, cwd: str | None = None, strict: bool = False
+    rule: dict,
+    action: Action,
+    *,
+    workspace: str | None = None,
+    cwd: str | None = None,
+    strict: bool = False,
+    protected: tuple[str, ...] = (),
 ) -> bool:
     """strict (ALLOW rules): a file-name pattern must hold for every name a target could resolve to."""
     if rule["tool"] != action.name or rule["kind"] != action.kind:
@@ -191,6 +210,8 @@ def matches(
     if "arguments" in rule:
         return dumps(rule["arguments"]) == dumps(action.arguments)
     if "path" in rule:
+        if rule["path"].get("scope") == "firewall":
+            return touches_firewall(action, protected, cwd)
         return path_matches(rule["path"], action, workspace, cwd, strict=strict)
     if "command" in rule:
         return command_matches(rule["command"], action)
@@ -214,6 +235,45 @@ def _resolve(value: str, base: str | None, cwd: str | None) -> str | None:
             return None
         value = os.path.join(root, value)
     return os.path.realpath(value)
+
+
+def _protected(workspace, *paths) -> tuple[str, ...]:
+    """Firewall-owned locations. A folder that is the workspace or contains it is skipped,
+    so protecting it can never deny ordinary project work."""
+    from .settings import config_directory
+
+    real = {os.path.realpath(p) for p in (*paths, config_directory()) if p}
+    if workspace:
+        ws = os.path.realpath(workspace)
+        real = {p for p in real if not _inside(ws, p)}
+    return tuple(sorted(real))
+
+
+def _patch_rule(rule: dict) -> bool:
+    return rule["tool"] in ("apply_patch", "functions.apply_patch") and rule.get("path", {}).get("scope") == "firewall"
+
+
+def _norm(text: str) -> str:
+    text = text.replace("\\", "/")
+    return text.lower() if os.name == "nt" else text
+
+
+def touches_firewall(action: Action, protected: tuple[str, ...], cwd: str | None) -> bool:
+    """A write, edit or patch whose target resolves into a protected location, or a shell
+    command that names one (best effort: an indirect reference goes to review instead)."""
+    if not protected:
+        return False
+    for value in action_write_paths(action) or []:
+        resolved = _resolve(value, None, cwd)
+        if resolved is not None and any(
+            _inside(resolved, root) or os.path.normcase(resolved) == os.path.normcase(root) for root in protected
+        ):
+            return True
+    command = action_command(action)
+    if command is not None:
+        text = _norm(command[0])
+        return any(_norm(root) in text for root in protected)
+    return False
 
 
 def _inside(path: str, workspace: str) -> bool:

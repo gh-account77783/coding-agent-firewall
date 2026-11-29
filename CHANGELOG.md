@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- A recommended "self-protection" permission pack, using a new `"firewall"` path scope:
+  agent writes, edits and patches to the selected rules and policy files, the
+  firewall's settings folder and the conversation's firewall state are denied, as
+  are shell commands that name those paths. Rerun `configure` to add it.
 - `--check` for the Claude Code and OpenCode launchers, like Codex: read-only checks of the
   installed agent, rules, policy and reviewer metadata that start nothing.
 - Version 2 permission rules: workspace-scoped path rules (`path.scope`), file-name

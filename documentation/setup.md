@@ -30,6 +30,7 @@ The Permissions step first recommends permission packs, pre-selected on first se
 | Agent bookkeeping | Recommended | Allow to-do/plan tools (`TodoWrite`, `todowrite`, `todoread`, `update_plan`) and Claude Code's `SubagentHandback`, which returns a subagent's report. |
 | Reading inside the workspace | Recommended | Allow `Read`, `Glob`, `list`, `view_image` when every target is inside the workspace. `Grep` content searches still go to review, because their results can include lines from secret files. |
 | Block secret files | Recommended | Deny file-tool reads of `.env` files, private keys and credential files. |
+| Protect the firewall | Recommended | Deny agent writes, edits and patches to your rules and policy files, the firewall's settings folder and the conversation's firewall state, and shell commands that name those paths. Edit them yourself. |
 | Block recursive force delete | Recommended | Deny `rm` with recursive and force flags, `rm --no-preserve-root`. |
 | Block history-destroying git | Recommended | Deny `git reset --hard`, `git push --force`/`-f`, `git clean -f`. |
 | Block PowerShell force delete | Recommended | Deny `Remove-Item -Recurse -Force`. |

@@ -28,6 +28,8 @@ SHELL_TOOLS = (
     "functions.exec_command",
 )
 WEB_TOOLS = ("WebFetch", "webfetch", "WebSearch", "websearch", "web_search")
+WRITE_TOOLS = ("Write", "write", "Edit", "edit", "MultiEdit", "multiedit")
+PATCH_TOOLS = ("apply_patch", "functions.apply_patch")
 SECRET_NAMES = [
     ".env",
     ".env.local",
@@ -106,6 +108,22 @@ PACKS = {
         "always go to review, because their results can include lines from secret files. Recursive "
         "listings can follow symlinks that point outside.",
         "allow": [{"tool": tool, "kind": "function", "path": {"scope": "workspace"}} for tool in READ_TOOLS],
+    },
+    "self-protection": {
+        "title": "Protect the firewall's own rules, policy and settings",
+        "recommended": True,
+        "description": "Deny agent writes, edits and patches to the selected rules and policy files, the "
+        "firewall's settings folder and this conversation's firewall state, and shell commands that name "
+        "those paths. Change them yourself, outside the agent. A shell command that reaches them "
+        "indirectly is judged by review.",
+        "deny": [
+            {"tool": tool, "kind": "function", "path": {"scope": "firewall"}} for tool in WRITE_TOOLS + SHELL_TOOLS
+        ]
+        + [
+            {"tool": tool, "kind": kind, "path": {"scope": "firewall"}}
+            for tool in PATCH_TOOLS
+            for kind in ("function", "custom")
+        ],
     },
     "secret-files": {
         "title": "Block reading secret files",

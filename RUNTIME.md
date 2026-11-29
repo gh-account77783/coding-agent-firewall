@@ -122,6 +122,13 @@ rule:
   symlinks and without Windows trailing dots, spaces or `:stream` suffixes; DENY,
   CONFIRM and ASK match if any of these names does, ALLOW only if all do. It covers
   file tools only; a shell `cat .env` is judged by review.
+- `path.scope: "firewall"` matches writes, edits and patches (`Write`, `Edit`,
+  `MultiEdit`, OpenCode `write`/`edit`, Codex `apply_patch`) whose target is the
+  selected rules or policy file, the firewall's settings folder or this
+  conversation's firewall state, and shell commands whose text names one of those
+  paths. A command that reaches them indirectly (a variable, a relative path from
+  elsewhere) is not matched and goes to review. A folder that contains the
+  workspace is never protected. The recommended "self-protection" pack uses it.
 - `command.prefix` matches known shell tools only for **one plain command**
   containing only letters, digits, spaces and `_-./:=+`. Quotes, escapes,
   variables, pipes, separators, redirection and substitution never match, so

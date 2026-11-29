@@ -5,6 +5,8 @@ Declarations are supporting evidence, never permission or proof of an effect.
 Unrecognized identities (including arbitrary MCP namespaces) require a human.
 """
 
+import re
+
 from .contracts import Action, digest, dumps
 
 
@@ -210,6 +212,28 @@ def action_paths(action: Action) -> list[tuple[str, str | None]] | None:
                 return None
         return targets or [(".", None)]
     return None
+
+
+_WRITE_TOOLS = ("Write", "write", "Edit", "edit", "MultiEdit", "multiedit")
+_PATCH_TOOLS = ("apply_patch", "functions.apply_patch")
+_PATCH_TARGET = re.compile(r"^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+?)\s*$", re.MULTILINE)
+
+
+def action_write_paths(action: Action) -> list[str] | None:
+    """Files a known write, edit or patch tool would change; None when not such a tool or unreadable."""
+    if action.name in _PATCH_TOOLS:
+        args = action.arguments
+        if isinstance(args, dict):
+            args = args.get("patchText") or args.get("input")
+        text = args
+        if not isinstance(text, str):
+            return None
+        targets = _PATCH_TARGET.findall(text)
+        return targets or None
+    if action.kind != "function" or action.name not in _WRITE_TOOLS or not isinstance(action.arguments, dict):
+        return None
+    values = [action.arguments.get(key) for key in _READ_KEYS if key in action.arguments]
+    return values if values and all(isinstance(v, str) and v and "\0" not in v for v in values) else None
 
 
 def action_command(action: Action) -> tuple[str, list[str] | None] | None:

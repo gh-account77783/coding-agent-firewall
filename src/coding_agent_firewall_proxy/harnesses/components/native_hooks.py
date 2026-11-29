@@ -184,6 +184,7 @@ def policy_for(config, cwd=None):
         Path(config["policy"]) if config.get("policy") else None,
         workspace=config["workspace"],
         cwd=cwd or config["workspace"],
+        protect=(config["directory"],),
     )
 
 
