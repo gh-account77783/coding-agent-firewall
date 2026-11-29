@@ -63,7 +63,7 @@ Changing credentials creates a new entry. Previous entries are retained for exis
 
 Setup prints the exact settings, policy and permissions paths. The default settings directory is `%LOCALAPPDATA%\CodingAgentFirewall\config` on Windows, `~/Library/Application Support/CodingAgentFirewall/config` on macOS and `$XDG_CONFIG_HOME/coding-agent-firewall` or `~/.config/coding-agent-firewall` on Linux. `CODING_AGENT_FIREWALL_CONFIG_DIR` selects a different operator-owned directory.
 
-Resolution follows explicit launcher flags, saved conversation configuration, process environment, then saved user defaults. A fresh launch has no saved conversation configuration. Codex and OpenCode launchers do not load a coding workspace's `.env`. The provider proxy retains its existing `.env` loading behavior, so its effective environment can override saved defaults.
+Resolution follows explicit launcher flags, saved conversation configuration, process environment, then saved user defaults. A fresh launch has no saved conversation configuration. Launchers do not load a coding workspace's `.env`.
 
 ## Diagnostics and launch
 
@@ -86,6 +86,6 @@ coding-agent-firewall codex
 coding-agent-firewall opencode
 ```
 
-Keep using the harness's existing login and coding-model configuration. OpenCode requires the supported executable described in its guide. Codex requires the supported CLI version and ChatGPT login described in its guide. For Claude Code, run `coding-agent-firewall claude` (Claude Code 2.1.328 or newer); see [Claude Code usage](claude-code.md). The older HTTP proxy route (`coding-agent-firewall` plus `ANTHROPIC_BASE_URL=http://127.0.0.1:8080`, upstream set with `UPSTREAM_ANTHROPIC_URL`) remains for other Anthropic-compatible clients.
+Keep using the harness's existing login and coding-model configuration. OpenCode requires the supported executable described in its guide. Codex requires the supported CLI version and ChatGPT login described in its guide. For Claude Code, run `coding-agent-firewall claude` (Claude Code 2.1.328 or newer); see [Claude Code usage](claude-code.md).
 
 See the [Codex guide](codex.md), [OpenCode guide](opencode.md), and [reviewer modes](reviewers.md). Windows credential storage and installed-package flows have been exercised. macOS/Linux credential integration still needs native platform validation.

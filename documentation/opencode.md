@@ -126,8 +126,7 @@ coding-agent-firewall opencode status --watch
 The command prints the durable log path again, so it need not be copied before
 the TUI starts. Add the same `--state-dir` or `--workspace` if customized.
 `backend.log` records decisions, native form lifecycle and local supervisor HTTP
-status. Coding-provider HTTP requests stay inside OpenCode; they are not proxy
-access-log requests. Exact actions, human decisions and reported outcomes are in
+status. Coding-provider HTTP requests stay inside OpenCode and are not logged here. Exact actions, human decisions and reported outcomes are in
 per-native-session SQLite journals under the printed `sessions` directory.
 
 Defaults are under `%LOCALAPPDATA%\CodingAgentFirewall\opencode` on Windows,

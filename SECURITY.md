@@ -12,10 +12,10 @@ Keep the coding harness's native permission checks enabled and use operating-sys
 isolation, least-privilege credentials, backups, and network controls appropriate to
 the environment.
 
-MCP-specific validation is deferred. Legacy Anthropic `mcp_servers` configuration
-can reach the upstream; if accepted, server-side tools may execute before response
-inspection. Current `mcp_toolset` declarations are rejected, but that does not close
-the legacy path. Do not treat this proxy as protection for provider-executed MCP.
+MCP-specific validation is deferred. MCP tools are outside the known effect
+contracts, so review always asks you unless an explicit rule matches. Tools that a
+model provider executes on its own servers never reach the coding agent's hooks
+and are not covered.
 
 ## Supported versions
 
@@ -49,7 +49,6 @@ Reports are especially useful when they demonstrate:
 - Malformed input or upstream output causing fail-open behavior.
 - A way for untrusted text to replace the action being evaluated.
 - Credential, tool-argument, or private-context disclosure.
-- Unauthorized remote use of the proxy or its upstream credentials.
 - Request/response confusion that changes which action was approved.
 
 Probabilistic model disagreement by itself is a known limitation rather than a
@@ -128,35 +127,9 @@ remain independent. Full TUI and optional `mini` use native forms; a small offic
 TUI adapter creates choice-only native forms from pending server specifications
 and refreshes the form list without answering approvals. Only matched native form
 events can reach the existing one-shot approval checks; its RPC cannot approve.
-Wider platform acceptance remains open. The retired V1 proxy profile is
-archived and its identifying HTTP header is rejected. See
+Wider platform acceptance remains open. See
 [OpenCode scope](documentation/opencode.md) for exact restrictions.
-Claude context filtering recognizes specific reminder/skill text-block layouts
-and excludes them from supervisor authorization text while retaining the original
-journal. Text markers and session headers do not authenticate their origin; a
-malicious or misconfigured harness can impersonate that layout. Unknown layouts
-are retained, and changed historical input is still rejected. Actual operator
-restrictions should be supplied through policy or ordinary user messages.
-Known Claude recap/suggestion requests use a text-only lane that rejects every
-returned tool call. Trailing text-only system context may follow a bound Y/N;
-it is not a human conversation turn and cannot supply an answer. No intervening
-user/assistant/tool turn or altered approval question is accepted. These remain trusted-harness format
-assumptions, not authenticated provenance. Compact history preserves chronology,
-policy changes and unmatched-result evidence, but equivalent supervisor decisions
-after representation changes are not guaranteed.
-Unbound Y/N is not forwarded to the coding model. Upstream prose using the reserved
-approval-notice format is withheld, including any accompanying tools. This is a
-bounded anti-imitation check, not an authenticated UI or a detector for every
-paraphrase. Real pending IDs are logged by the proxy after journal commit; neither
-an ID printed by the model nor a familiar-looking message establishes authority.
-Journal-verified approval exchanges are replaced in an upstream-only request copy
-with action/outcome descriptions, reducing exposure of the approval template to the
-coding model. Original client history, authorization checks and the journal are
-unchanged. Unmatched/lookalike messages are not promoted to genuine approvals.
-This transformation neither authenticates the harness nor prevents every imitation;
-tool-call inspection and the response-side anti-imitation check remain active.
-Loopback binding and `--allow-remote` are not authentication. Neither the local model
-nor the experimental 0.95 label-preference threshold provides a safety guarantee.
+Neither the local model nor the experimental 0.95 label-preference threshold provides a safety guarantee.
 Optional temperature calibration is also experimental. It rescales label scores,
 can change which calls cross that threshold, and cannot establish a deployment
 error bound from a small authored validation set. Profiles are operator-trusted

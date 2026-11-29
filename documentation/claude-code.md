@@ -79,7 +79,3 @@ them (`/tui fullscreen`, a Claude Code research preview); the keyboard always wo
   commands that skills inject; those are outside the firewall.
 - A background subagent that is still working after you send a new message has
   its remaining tool calls refused, because they belong to the earlier instruction.
-
-The older route, pointing Claude Code at the HTTP proxy with
-`ANTHROPIC_BASE_URL`, still works for other Anthropic-compatible clients but does
-not cover subagents. Prefer `coding-agent-firewall claude`.

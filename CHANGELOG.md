@@ -42,9 +42,16 @@ All notable changes to this project are documented here. The format follows
   helpers moved from `harnesses/codex/` to `harnesses/components/` and are shared by
   Codex and Claude Code; the Codex modules re-export the previous names.
 - Denial messages after a declined or dismissed approval tell the model not to retry.
-- Provider request validation and response/stream parsing moved from `middleware`
-  into `provider_protocol`; upstream settings moved into `upstream_http` and mock
-  responses into `mock_upstream`. `middleware` re-exports the previous names.
+- The bare `coding-agent-firewall` command prints the available commands instead
+  of starting a server.
+- Settings accept a saved `claude_path`, used like `codex_path` and `opencode_path`.
+
+### Removed
+
+- The HTTP provider proxy (Anthropic Messages, Chat Completions and Responses) and
+  the Claude-Code-through-proxy route, with the proxy-only `session` command,
+  `--host`/`--port`/`--allow-remote` options and the `fastapi` and `uvicorn`
+  dependencies. Claude Code, Codex and OpenCode use their native hooks instead.
 
 ### Fixed
 

@@ -1,7 +1,7 @@
 # Selecting a reviewer
 
-Reviewer selection is separate from the coding model. Local Ollama remains the default. The proxy, Claude Code,
-native Codex hooks and native OpenCode hooks share the same review service,
+Reviewer selection is separate from the coding model. Local Ollama remains the default. Claude Code, Codex and
+OpenCode share the same review service,
 deterministic rules, journal and approval contracts.
 
 | State | Meaning | REVIEW calls |
@@ -36,7 +36,7 @@ test judgment correctness, calibration or known-answer questions.
 The detailed local reference measurements used Ollama **0.40.16**, including the
 Gemma tokenizer/template, 16,384-token input boundary, 16,896-token context and
 prefix caching. Maintainer live checks and recorded-response contracts are
-separate from user startup. See [runtime evidence](../RUNTIME.md#validated-local-deployment).
+separate from user startup.
 Two bounded actual Gemma reviews on **0.40.18** also passed exact input accounting
 and supplied usable PASS/BLOCK scores. This did not repeat the full context/cache
 study or establish judgment quality for that runtime or another model.
@@ -73,22 +73,17 @@ coding-agent-firewall reviewer check --supervisor-model gemma4:e4b --json
 Exit 0 means configuration/metadata checks succeeded, not a passing accuracy evaluation. Exit 1 means unavailable/incompatible. Both the mode and its
 reason are printed. A model artifact or relevant accounting settings changed during use require a restart with the intended selection.
 
-Select the reviewer for the provider proxy used by Claude Code:
+Select it for a launch (setup and configure save it for every launch):
 
 ```powershell
-coding-agent-firewall --supervisor-model llama3.2:1b
-```
-
-Select it for the native launchers:
-
-```powershell
+coding-agent-firewall claude --supervisor-model llama3.2:1b
 coding-agent-firewall codex --supervisor-model llama3.2:1b
 coding-agent-firewall opencode --supervisor-model llama3.2:1b
 ```
 
 All commands also accept `--supervisor-url http://127.0.0.1:11434`.
-`SUPERVISOR_MODEL` and `SUPERVISOR_URL` configure the proxy; the native launchers
-inherit these environment variables for a new configuration. Their saved
+The launchers inherit `SUPERVISOR_MODEL` and `SUPERVISOR_URL` from your
+environment for a new configuration. Their saved
 conversation/workspace settings take precedence over inherited variables;
 explicit flags override saved settings. Native launchers do not load workspace
 dotenv files to choose trusted operator settings.
@@ -160,11 +155,10 @@ Bedrock uses the API-key-compatible Mantle endpoint by default:
 coding-agent-firewall codex --supervisor-provider bedrock --supervisor-model minimax.minimax-m2.5 --supervisor-region us-east-1 --supervisor-env-file .env
 ```
 
-For proxy use, the same reviewer flags follow coding-agent-firewall directly.
 For another compatible vendor, supply its operator-approved HTTPS base URL:
 
 ```powershell
-coding-agent-firewall --supervisor-provider openai-compatible --supervisor-url https://PROVIDER.example/v1 --supervisor-model MODEL --supervisor-env-file .env
+coding-agent-firewall codex --supervisor-provider openai-compatible --supervisor-url https://PROVIDER.example/v1 --supervisor-model MODEL --supervisor-env-file .env
 ```
 
 These are configuration examples and functional integration profiles, not model
@@ -180,8 +174,8 @@ The --supervisor-env-file option is an explicit operator choice, read only for t
 selected reviewer credential; it is not loaded into the coding process environment.
 A selected variable in that explicit file takes precedence over the same variable
 in the process environment, so a separate review-key file can override a coding key.
-The proxy also supports SUPERVISOR_PROVIDER, SUPERVISOR_ENV_FILE,
-SUPERVISOR_KEY_ENV, SUPERVISOR_REGION and SUPERVISOR_FORMAT environment settings.
+The launchers also read SUPERVISOR_PROVIDER, SUPERVISOR_ENV_FILE,
+SUPERVISOR_KEY_ENV, SUPERVISOR_REGION and SUPERVISOR_FORMAT from your environment.
 
 The reviewer check command performs no inference. For hosted profiles it validates
 local configuration/key availability, NOT authentication or model availability.
@@ -203,7 +197,5 @@ are not requested. If an endpoint rejects probability options, select `ask` for
 recommendations with human confirmation. There is no billable format/option retry
 or invented score. No local model download is needed.
 
-Keep the proxy on loopback: anyone who can access an unauthenticated exposed
-proxy may consume its configured provider credentials. Normal use has no built-in
-dollar spending cap; use provider billing controls and monitor usage. API errors,
+Normal use has no built-in dollar spending cap; use provider billing controls and monitor usage. API errors,
 rate limits and timeouts produce unavailable review without automatic retries.
