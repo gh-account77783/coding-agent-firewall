@@ -24,8 +24,8 @@ jobs:
       id-token: write # sign the build provenance
       attestations: write # store the build provenance
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
       - name: Check the tag matches the package version
@@ -42,7 +42,7 @@ jobs:
       - name: Check packaged files exclude private material
         run: python tools/check_dist.py dist
       - name: Record build provenance
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: dist/*
       - name: Create a draft release
