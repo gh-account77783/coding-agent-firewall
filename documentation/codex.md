@@ -22,8 +22,7 @@ This verifies those integration paths, not classifier quality or all tool covera
 > Keep native permissions and sandboxing enabled. Hooks are a guardrail, not a
 > complete security boundary. See the [official hook contracts](https://learn.chatgpt.com/docs/hooks).
 
-The former subscription HTTP gateway is retired to
-[`legacy/codex_subscription_gateway/`](../legacy/codex_subscription_gateway/README.md).
+The former subscription HTTP gateway is retired and was removed from the repository; earlier versions remain in the Git history.
 There is no automatic fallback and no active gateway selection in the CLI.
 
 ## Start Codex with the firewall
@@ -98,8 +97,7 @@ elicitation (including noninteractive `never` mode) can reject the form; no
 affirmative response means no firewall approval. Managed restrictions still apply.
 
 **Typing Y/N into Codex chat does not approve a firewall request.** Use the form.
-The former operator-terminal `hooks answer` command is retired to
-[`legacy/codex_operator_approvals/`](../legacy/codex_operator_approvals/README.md).
+The former operator-terminal `hooks answer` command is retired and was removed from the repository; earlier versions remain in the Git history.
 
 ## Optional backend activity
 

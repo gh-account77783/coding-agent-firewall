@@ -170,9 +170,8 @@ Copy `.env.example` to `.env`, then configure the endpoints and models for your
 environment. `.env` is ignored by Git and must never contain a credential that is
 committed, pasted into an issue, or included in a log.
 
-No model weights are bundled. The local `legacy/Modelfile` is retained as an
-experimental template, but its `FROM` path refers to an excluded local GGUF. Supply and review your
-own compatible model before using it. A general chat model may ignore the required
+No model weights are bundled. Supply and review your own compatible model before
+using it. A general chat model may ignore the required
 decision contract and must not be assumed safe merely because it runs locally.
 
 Start the proxy:
@@ -324,16 +323,13 @@ src/coding_agent_firewall_proxy/
 config/harnesses/          Secret-free native client examples
 documentation/             Public integration and code-ownership guides
 tools/                     Current opt-in runtime diagnostics
-legacy/                    Retired training/evaluation scripts and Ollama template
 tests/                     Unit, protocol and focused integration tests
 pyproject.toml             Package metadata, dependencies, and CLI entry point
 ```
 
-The tracked data, training, and evaluation scripts under [legacy/](legacy/README.md)
-are historical experimental work, not a supported retraining recipe. Their optional
-ML dependencies are intentionally excluded from the public installation metadata. Do not use them to
-build or evaluate a release model; the pipeline will be replaced after the runtime
-architecture and provenance contract are decided.
+Earlier data, training and evaluation scripts, the old Ollama template and the retired
+Codex gateway and OpenCode V1 integrations were removed from the repository; earlier versions remain in the Git history.
+They are historical experimental work, not a supported retraining recipe or runtime.
 
 ## Contributing
 

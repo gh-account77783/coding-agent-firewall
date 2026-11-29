@@ -13,8 +13,7 @@ Provider protocols and native client integrations have separate owners.
 
 The generic API proxy continues to support Anthropic Messages, Chat Completions
 and Responses JSON/SSE. Native Codex/OpenCode launchers do not intercept subscription
-or coding-provider HTTP traffic. Their old integration snapshots are under
-`legacy/`, outside active packaging and test discovery. Requests identifying the
+or coding-provider HTTP traffic. Their old integration snapshots were removed from the repository; earlier versions remain in the Git history. Requests identifying the
 retired OpenCode provider profile receive a migration refusal.
 
 Compatibility exports retain one implementation. Native client quirks remain in

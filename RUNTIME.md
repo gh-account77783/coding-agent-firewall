@@ -13,7 +13,7 @@ you. Saved settings and sandbox permissions are not edited. **Native hook
 crashes, timeouts, malformed output or skipped untrusted hooks can let tools run
 without firewall review.** This is an accepted limitation; keep native permissions
 and sandboxing enabled. Reported post-tool metadata is not independent execution
-verification. The earlier subscription gateway is archived in `legacy/` and has
+verification. The earlier subscription gateway was removed from the repository; earlier versions remain in the Git history; it has
 no active routes or launcher fallback. Proxy-specific batch/streaming behavior
 below applies to the provider HTTP proxy, not native Codex hooks.
 
@@ -187,8 +187,7 @@ effect contracts, compact history and raw >0.95 scoring reuse the shared engine.
 Human approval binds one exact tool, user submission and policy version; chat Y/N
 and native Always cannot approve it. Native policy denies remain final. This is
 per-tool enforcement, not atomic approval of a whole model response. Delegation
-is outside initial scope. The old V1 provider profile is archived in
-`legacy/opencode_provider_proxy`; its session header is refused by the HTTP proxy.
+is outside initial scope. The old V1 provider profile was removed from the repository; earlier versions remain in the Git history; its session header is refused by the HTTP proxy.
 
 For native Codex on Windows, see [the Codex guide](documentation/codex.md).
 Proxy release does not bypass Codex's own sandbox or execution policy.
