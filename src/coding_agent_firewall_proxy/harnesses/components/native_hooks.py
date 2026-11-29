@@ -22,8 +22,8 @@ import uuid
 import httpx
 
 from .messages import SUBAGENT_DENIAL
-from ...contracts import Action, CancelReason, FirewallError, LockBusy, MAX_BODY, Review, digest, dumps, loads
-from ...reviewing import ReviewService, approval_feedback, rule_confirmation
+from ...contracts import Action, CancelReason, FirewallError, LockBusy, MAX_BODY, digest, dumps, loads
+from ...reviewing import ReviewService, approval_feedback
 from ...rules import Policy, read_small
 from ...state import Store
 from ...supervisor import current_instruction
@@ -437,31 +437,23 @@ class HookAdapter:
                 self.store.event(self.session, "denied", {"batch": batch["id"], "reason": "delegation unsupported"})
                 return self.decision("PreToolUse", False, SUBAGENT_DENIAL)
         # No SQLite writer transaction spans model inference or operator waiting.
-        review = None
-        if outcome == "CONFIRM":
-            review = rule_confirmation()
-            self.reviewer.record_review(self.session, batch["id"], review, source="rules_confirm")
-        elif outcome == "REVIEW":
+        reviewed = None
+        if outcome == "REVIEW":  # Only reviewed actions get an effect contract and model input.
             reviewed = review_batch(batch, "responses", {}, [action])
             if action.name in self.profile.reviewed_delegation:
                 contract = delegation_contract(action)
                 if contract is not None:
                     reviewed["actions"][0]["effect_contract"] = contract
             reviewed["actions"][0]["working_directory"] = data["cwd"]
-            if reviewed["actions"][0]["effect_contract"]["capability"] == "unknown":
-                review = Review(None, "Human approval required: native tool effects are outside supported contracts.")
-                self.reviewer.record_review(self.session, batch["id"], review, source="effect_gate")
-            else:
-                try:
-
-                    async def run_review():
-                        messages = await self.reviewer.context_messages(self.session, policy, history, reviewed)
-                        return await self.reviewer.review_actions(self.session, policy, history, reviewed, messages)
-
-                    review, _ = await asyncio.wait_for(run_review(), self.config.get("review_timeout", 120))
-                except asyncio.TimeoutError:
-                    review = Review(None, "Local review deadline exceeded; no automatic approval.")
-                    self.reviewer.record_review(self.session, batch["id"], review, source="supervisor")
+        review = await self.reviewer.judge(
+            self.session,
+            outcome,
+            batch["id"],
+            policy,
+            history,
+            reviewed,
+            timeout=self.config.get("review_timeout", 120),
+        )
         with self.store.transaction():
             if self.last_submission()["seq"] != user["seq"]:
                 self.store.event(

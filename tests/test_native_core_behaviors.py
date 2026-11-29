@@ -70,3 +70,15 @@ def test_older_journals_cancel_reason_still_ends_the_turn():
     # Earlier Codex hook versions wrote this reason; resumed journals must keep withholding.
     assert "policy change or approval deadline" in CancelReason.ENDS_TURN
     assert CancelReason.NEW_SUBMISSION not in CancelReason.ENDS_TURN
+
+
+def test_review_step_fails_closed_without_review_input():
+    import asyncio
+
+    from coding_agent_firewall_proxy.contracts import FirewallError
+    from coding_agent_firewall_proxy.reviewing import ReviewService
+
+    service = ReviewService(None, None, None)
+    with pytest.raises(FirewallError):
+        asyncio.run(service.judge("s", "REVIEW", "b", None, [], None, timeout=1))
+    assert asyncio.run(service.judge("s", "ALLOW", "b", None, [], None, timeout=1)) is None

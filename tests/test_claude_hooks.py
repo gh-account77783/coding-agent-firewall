@@ -401,3 +401,16 @@ def test_saved_claude_path_is_used_when_no_flag_is_given(monkeypatch, tmp_path):
     seen.clear()
     assert launcher.main(["--claude-path", "explicit.exe"]) == 1
     assert seen == ["explicit.exe"]
+
+
+def test_reviewer_connection_failure_asks_the_human(setup):
+    class Broken:
+        deployment = {"verified": True}
+
+        async def review(self, messages):
+            raise ConnectionError("reviewer down")
+
+    form = Form("denied")
+    adapter = HookAdapter(setup, Broken(), form)
+    [output] = run(adapter, setup, event(setup))
+    assert form.calls == 1 and permission(output) == "deny"

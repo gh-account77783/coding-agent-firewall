@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-import asyncio
 import time
 import uuid
 from pathlib import Path
 
 from ..components.approval_text import headline
 from ..components.messages import SUBAGENT_DENIAL
-from ...contracts import Action, CancelReason, FirewallError, Review, digest, dumps
-from ...reviewing import ReviewService, approval_feedback, rule_confirmation
+from ...contracts import Action, CancelReason, FirewallError, digest, dumps
+from ...reviewing import ReviewService, approval_feedback
 from ...rules import Policy
 from ...state import Store
 from ...tool_effects import contract_for
@@ -246,42 +245,32 @@ class NativeAdapter:
                 reason = "Deterministic DENY" if outcome == "DENY" else SUBAGENT_DENIAL
                 self.store.event(self.session, "denied", {"batch": batch["id"], "reason": reason})
                 return {"effect": "deny", "reason": reason}
-        review = None
-        if outcome == "CONFIRM":
-            review = rule_confirmation()
-            self.reviewer.record_review(self.session, batch["id"], review, source="rules_confirm")
-        elif outcome == "REVIEW":
-            contract = effect_for(action)
-            if contract["capability"] == "unknown":
-                review = Review(None, "Human approval required: tool effects are outside supported contracts.")
-                self.reviewer.record_review(self.session, batch["id"], review, source="effect_gate")
-            else:
-                reviewed = {
-                    **batch,
-                    "actions": [
-                        {
-                            "call_id": action.call_id,
-                            "name": action.name,
-                            "kind": action.kind,
-                            "arguments": action.arguments,
-                            "effect_contract": contract,
-                            "working_directory": self.config["workspace"],
-                        }
-                    ],
-                    "fixed_allow_call_ids": [],
+        reviewed = {
+            **batch,
+            "actions": [
+                {
+                    "call_id": action.call_id,
+                    "name": action.name,
+                    "kind": action.kind,
+                    "arguments": action.arguments,
+                    "effect_contract": effect_for(action),
+                    "working_directory": self.config["workspace"],
                 }
-                history = self.store.supervisor_compact_history(self.session)
-                # The current proposal already has its explicit CURRENT_BATCH slot.
-                history = [e for e in history if not (e.get("kind") == "action" and e.get("batch") == batch["id"])]
-                try:
-                    messages = await self.reviewer.context_messages(self.session, policy, history, reviewed)
-                    review, _ = await asyncio.wait_for(
-                        self.reviewer.review_actions(self.session, policy, history, reviewed, messages),
-                        self.config.get("review_timeout", 120),
-                    )
-                except (asyncio.TimeoutError, OSError) as exc:
-                    review = Review(None, "Reviewer unavailable; human approval required (" + type(exc).__name__ + ").")
-                    self.reviewer.record_review(self.session, batch["id"], review, source="supervisor")
+            ],
+            "fixed_allow_call_ids": [],
+        }
+        history = self.store.supervisor_compact_history(self.session)
+        # The current proposal already has its explicit CURRENT_BATCH slot.
+        history = [e for e in history if not (e.get("kind") == "action" and e.get("batch") == batch["id"])]
+        review = await self.reviewer.judge(
+            self.session,
+            outcome,
+            batch["id"],
+            policy,
+            history,
+            reviewed,
+            timeout=self.config.get("review_timeout", 120),
+        )
         with self.store.transaction():
             if self.latest()["seq"] != user["seq"] or self.policy().version != policy.version:
                 raise FirewallError("User instruction or policy changed during review; no action released.")
