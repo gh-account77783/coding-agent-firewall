@@ -156,6 +156,17 @@ def test_command_prefix_only_for_single_plain_commands(tmp_path):
     assert p.decide(call("shell", command="git log")) == "ALLOW"  # OpenCode V2 string form
 
 
+def test_recommended_packs_never_allow_content_search_of_secrets(tmp_path):
+    workspace = tmp_path / "repo"
+    workspace.mkdir()
+    p = policy(apply_packs(rules(), recommended_packs()), workspace)
+    # Grep output can contain .env lines, so the read pack must not release it.
+    assert p.decide(call("Grep", pattern="API_KEY")) == "REVIEW"
+    assert p.decide(call("grep", pattern="API_KEY", path=".")) == "REVIEW"
+    assert p.decide(call("Read", file_path=str(workspace / "notes.txt"))) == "ALLOW"
+    assert p.decide(call("Read", file_path=str(workspace / ".env"))) == "DENY"
+
+
 def test_packs_round_trip_and_keep_user_rules():
     own = {"tool": "Bash", "kind": "function", "constraints": {"command": {"equals": "make"}}}
     base = {**DEFAULT_RULES, "allow": [own]}

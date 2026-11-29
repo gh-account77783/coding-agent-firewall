@@ -244,8 +244,8 @@ DELEGATION = {
 
 def delegation_contract(action: Action) -> dict | None:
     """Claude Code Agent/Task calls, used only where every subagent tool call is
-    itself gated (the native hook adapter). Not part of CONTRACTS: the provider
-    proxy cannot see subagent tool calls, so there delegation stays unknown."""
+    itself gated (the Claude Code hook adapter). Not part of CONTRACTS: Codex and
+    OpenCode cannot gate subagent tool calls, so there delegation stays denied."""
     if (
         action.kind == "function"
         and action.name in ("Agent", "Task")

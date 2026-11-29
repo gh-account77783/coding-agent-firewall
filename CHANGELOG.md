@@ -55,5 +55,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- The recommended "reading inside the workspace" pack no longer allows `Grep`.
+  A content search with no path, or any path in the workspace, could print lines
+  from `.env` or key files without review; such searches now go to review.
 - `token_count` rejects mismatched tokenizer metadata instead of silently
   truncating it, falling back to conservative byte accounting.

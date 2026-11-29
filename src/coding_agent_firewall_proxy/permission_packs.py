@@ -12,7 +12,9 @@ import copy
 from .rules import BUCKETS
 
 AGENT_STATE_TOOLS = ("TodoWrite", "todowrite", "todoread", "update_plan")
-READ_TOOLS = ("Read", "read", "view_image", "Glob", "glob", "Grep", "grep", "list")
+# Grep/grep search file contents, so their output can include secret-file lines
+# (for example a search for API_KEY). They stay with review, not this pack.
+READ_TOOLS = ("Read", "read", "view_image", "Glob", "glob", "list")
 SECRET_READ_TOOLS = ("Read", "read", "view_image", "Grep", "grep")
 SHELL_TOOLS = (
     "Bash",
@@ -97,11 +99,12 @@ PACKS = {
         "allow": [{"tool": tool, "kind": "function"} for tool in AGENT_STATE_TOOLS],
     },
     "workspace-read": {
-        "title": "Reading and searching inside the workspace",
+        "title": "Reading and finding files inside the workspace",
         "recommended": True,
-        "description": "Allow Read, Glob, Grep, list and view_image when every target path resolves inside the "
-        "workspace (symlinks resolved). Searches without an explicit path and paths outside the "
-        "workspace still go to review. Recursive searches can follow symlinks that point outside.",
+        "description": "Allow Read, Glob, list and view_image when every target path resolves inside the "
+        "workspace (symlinks resolved). Paths outside the workspace go to review. Grep content searches "
+        "always go to review, because their results can include lines from secret files. Recursive "
+        "listings can follow symlinks that point outside.",
         "allow": [{"tool": tool, "kind": "function", "path": {"scope": "workspace"}} for tool in READ_TOOLS],
     },
     "secret-files": {

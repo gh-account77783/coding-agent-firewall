@@ -28,7 +28,7 @@ The Permissions step first recommends permission packs, pre-selected on first se
 | Pack | Default | Effect |
 | --- | --- | --- |
 | Agent bookkeeping | Recommended | Allow to-do/plan tools (`TodoWrite`, `todowrite`, `todoread`, `update_plan`). |
-| Reading inside the workspace | Recommended | Allow `Read`, `Glob`, `Grep`, `list`, `view_image` when every target is inside the workspace. |
+| Reading inside the workspace | Recommended | Allow `Read`, `Glob`, `list`, `view_image` when every target is inside the workspace. `Grep` content searches still go to review, because their results can include lines from secret files. |
 | Block secret files | Recommended | Deny file-tool reads of `.env` files, private keys and credential files. |
 | Block recursive force delete | Recommended | Deny `rm` with recursive and force flags, `rm --no-preserve-root`. |
 | Block history-destroying git | Recommended | Deny `git reset --hard`, `git push --force`/`-f`, `git clean -f`. |
