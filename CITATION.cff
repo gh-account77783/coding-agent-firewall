@@ -5,6 +5,7 @@ abstract: "An experimental tool-call guard for coding agents combining determini
 type: software
 authors:
   - given-names: Gaurav
+    family-names: Gupta
 license: Apache-2.0
 repository-code: "https://github.com/gh-account77783/coding-agent-firewall-proxy"
 keywords:
