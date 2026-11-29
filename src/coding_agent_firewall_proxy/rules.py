@@ -12,6 +12,7 @@ from __future__ import annotations
 import fnmatch
 import functools
 import os
+import posixpath
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -75,7 +76,8 @@ class Policy:
     def decide(self, action: Action) -> str:
         for bucket, outcome in (("deny", "DENY"), ("confirm", "CONFIRM"), ("ask", "REVIEW"), ("allow", "ALLOW")):
             if any(
-                matches(rule, action, workspace=self.workspace, cwd=self.cwd) for rule in self.rules.get(bucket, [])
+                matches(rule, action, workspace=self.workspace, cwd=self.cwd, strict=bucket == "allow")
+                for rule in self.rules.get(bucket, [])
             ):
                 return outcome
         return "REVIEW"
@@ -180,13 +182,16 @@ def _compiled(pattern: str) -> re.Pattern:
     return re.compile(pattern, re.IGNORECASE)
 
 
-def matches(rule: dict, action: Action, *, workspace: str | None = None, cwd: str | None = None) -> bool:
+def matches(
+    rule: dict, action: Action, *, workspace: str | None = None, cwd: str | None = None, strict: bool = False
+) -> bool:
+    """strict (ALLOW rules): a file-name pattern must hold for every name a target could resolve to."""
     if rule["tool"] != action.name or rule["kind"] != action.kind:
         return False
     if "arguments" in rule:
         return dumps(rule["arguments"]) == dumps(action.arguments)
     if "path" in rule:
-        return path_matches(rule["path"], action, workspace, cwd)
+        return path_matches(rule["path"], action, workspace, cwd, strict=strict)
     if "command" in rule:
         return command_matches(rule["command"], action)
     for key, condition in rule.get("constraints", {}).items():
@@ -219,14 +224,40 @@ def _inside(path: str, workspace: str) -> bool:
         return False
 
 
-def path_matches(spec: dict, action: Action, workspace: str | None, cwd: str | None) -> bool:
-    """Every condition must hold. Symlinks are resolved; unknown targets never match."""
+def _names(value: str, base: str | None, cwd: str | None) -> set[str]:
+    """Every file name a target could open: as written, normalized, through symlinks and Windows aliases.
+
+    `.env/.`, `.env.`, `.env ` and `.env::$DATA` all open `.env` on Windows, and a symlink
+    opens its target, so a file-name rule must consider each of these spellings.
+    """
+    written = value.replace("\\", "/")
+    paths = [written.rstrip("/"), posixpath.normpath(written)]
+    resolved = _resolve(value, base, cwd)
+    if resolved is not None:
+        paths.append(resolved.replace("\\", "/"))
+    names = set()
+    for path in paths:
+        name = posixpath.basename(path).lower()
+        names.update({name, name.split(":", 1)[0].rstrip(". ")})
+    return names - {"", ".", ".."}
+
+
+def path_matches(spec: dict, action: Action, workspace: str | None, cwd: str | None, *, strict: bool = False) -> bool:
+    """Every condition must hold. Symlinks are resolved; unknown targets never match.
+
+    A name pattern matches when any name of any target matches, or, when strict, when every
+    name of every target matches, so aliases can widen a deny but never an allow.
+    """
     targets = action_paths(action)
     if not targets:
         return False
     if "names" in spec:
-        names = [os.path.basename(value.replace("\\", "/").rstrip("/")).lower() for value, _ in targets]
-        if not any(fnmatch.fnmatchcase(name, pattern.lower()) for name in names for pattern in spec["names"]):
+        patterns = [pattern.lower() for pattern in spec["names"]]
+        hits = [
+            [any(fnmatch.fnmatchcase(name, pattern) for pattern in patterns) for name in _names(value, base, cwd)]
+            for value, base in targets
+        ]
+        if not (all(all(h) and h for h in hits) if strict else any(any(h) for h in hits)):
             return False
     if "scope" in spec:
         if workspace is None:

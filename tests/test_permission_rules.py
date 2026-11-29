@@ -175,6 +175,39 @@ def test_recommended_packs_never_allow_content_search_of_secrets(tmp_path):
     assert p.decide(call("Read", file_path=str(workspace / ".env"))) == "DENY"
 
 
+@pytest.mark.parametrize(
+    "spelling",
+    [".env/.", "./.env/.", ".env.", ".env ", ".env::$DATA", "id_rsa/.", "server.pem.", ".ENV", "sub/../.env"],
+)
+def test_secret_file_aliases_are_denied_not_allowed(tmp_path, spelling):
+    # Windows opens .env for each of these spellings; the workspace allow must not win.
+    workspace = tmp_path / "repo"
+    (workspace / "sub").mkdir(parents=True)
+    p = policy(apply_packs(rules(), recommended_packs()), workspace)
+    assert p.decide(call("Read", file_path=spelling)) == "DENY"
+
+
+def test_symlink_to_a_secret_file_is_denied(tmp_path):
+    workspace = tmp_path / "repo"
+    workspace.mkdir()
+    (workspace / ".env").write_text("KEY=1", encoding="utf-8")
+    try:
+        (workspace / "notes.txt").symlink_to(workspace / ".env")
+    except OSError:
+        pytest.skip("symlinks unavailable")
+    p = policy(apply_packs(rules(), recommended_packs()), workspace)
+    assert p.decide(call("Read", file_path="notes.txt")) == "DENY"
+
+
+def test_name_allow_rules_need_every_alias_to_match(tmp_path):
+    workspace = tmp_path / "repo"
+    workspace.mkdir()
+    allow = {"tool": "Read", "kind": "function", "path": {"names": ["*.md"]}}
+    p = policy(rules(allow=[allow]), workspace)
+    assert p.decide(call("Read", file_path="notes.md")) == "ALLOW"
+    assert p.decide(call("Read", file_path=".env:x.md")) == "REVIEW"
+
+
 def test_packs_round_trip_and_keep_user_rules():
     own = {"tool": "Bash", "kind": "function", "constraints": {"command": {"equals": "make"}}}
     base = {**DEFAULT_RULES, "allow": [own]}

@@ -58,5 +58,9 @@ All notable changes to this project are documented here. The format follows
 - The recommended "reading inside the workspace" pack no longer allows `Grep`.
   A content search with no path, or any path in the workspace, could print lines
   from `.env` or key files without review; such searches now go to review.
+- File-name DENY rules such as the secret-files pack now also match other spellings
+  of the same file: `.env/.`, `.env.`, `.env ` and `.env::$DATA` (which Windows opens
+  as `.env`), and a symlink pointing at a secret file. Before, these were allowed by
+  the workspace-read pack. A file-name ALLOW rule now needs every such name to match.
 - `token_count` rejects mismatched tokenizer metadata instead of silently
   truncating it, falling back to conservative byte accounting.

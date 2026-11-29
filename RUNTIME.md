@@ -118,8 +118,10 @@ rule:
   resolve against the verified workspace. Recursive searches can still follow a
   symlink inside the workspace that points outside it.
 - `path.names` matches a target's file name against case-insensitive globs such
-  as `.env` or `*.pem`. It covers file tools only; a shell `cat .env` is judged by
-  review.
+  as `.env` or `*.pem`. The name is checked as written, normalized, through
+  symlinks and without Windows trailing dots, spaces or `:stream` suffixes; DENY,
+  CONFIRM and ASK match if any of these names does, ALLOW only if all do. It covers
+  file tools only; a shell `cat .env` is judged by review.
 - `command.prefix` matches known shell tools only for **one plain command**
   containing only letters, digits, spaces and `_-./:=+`. Quotes, escapes,
   variables, pipes, separators, redirection and substitution never match, so
