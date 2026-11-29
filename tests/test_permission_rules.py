@@ -20,6 +20,14 @@ def isolated_settings(tmp_path, monkeypatch):
     for variable in settings.FIELDS.values():
         monkeypatch.delenv(variable, raising=False)
     monkeypatch.setattr(onboarding, "local_models", lambda url: ["llama3.2:1b"])
+    # Setup must not depend on whether this machine has Claude Code installed.
+    from coding_agent_firewall_proxy.contracts import FirewallError as _NotFound
+    from coding_agent_firewall_proxy.harnesses.claude_code import launcher as _claude
+
+    def _no_claude(path=None):
+        raise _NotFound("not installed in tests")
+
+    monkeypatch.setattr(_claude, "command_for", _no_claude)
 
 
 def call(name, **arguments):
@@ -304,7 +312,7 @@ def test_setup_recommends_packs_and_reconfigure_preselects_current(monkeypatch, 
         return list(default)
 
     monkeypatch.setattr(onboarding, "choose_packs", packs)
-    pending = answers(monkeypatch, ["claude", "1", "", "llama3.2:1b", "1", "1", "1", "Y"])
+    pending = answers(monkeypatch, ["claude", "", "1", "", "llama3.2:1b", "1", "1", "1", "Y"])
     assert onboarding.wizard() == 0
     assert list(pending) == []
     saved = json.loads(Path(settings.load_settings()["rules"]).read_text())
@@ -314,7 +322,7 @@ def test_setup_recommends_packs_and_reconfigure_preselects_current(monkeypatch, 
     monkeypatch.setattr(
         onboarding, "choose_packs", lambda titles, default: seen.append(list(default)) or ["agent-state"]
     )
-    pending = answers(monkeypatch, ["", "1", "", "llama3.2:1b", "1", "1", "1", "Y"])
+    pending = answers(monkeypatch, ["", "", "1", "", "llama3.2:1b", "1", "1", "1", "Y"])
     assert onboarding.wizard() == 0
     assert seen[-1] == recommended_packs()
     saved = json.loads(Path(settings.load_settings()["rules"]).read_text())

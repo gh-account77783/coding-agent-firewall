@@ -21,6 +21,14 @@ def isolated_settings(tmp_path, monkeypatch):
     for variable in settings.FIELDS.values():
         monkeypatch.delenv(variable, raising=False)
     monkeypatch.setattr(onboarding, "local_models", lambda url: ["llama3.2:1b"])
+    # Setup must not depend on whether this machine has Claude Code installed.
+    from coding_agent_firewall_proxy.contracts import FirewallError as _NotFound
+    from coding_agent_firewall_proxy.harnesses.claude_code import launcher as _claude
+
+    def _no_claude(path=None):
+        raise _NotFound("not installed in tests")
+
+    monkeypatch.setattr(_claude, "command_for", _no_claude)
     # Existing flows keep their current pack selection; pack tests override this.
     monkeypatch.setattr(onboarding, "choose_packs", lambda titles, default: [])
 
@@ -52,7 +60,7 @@ def answers(monkeypatch, values):
 
 
 def local_setup(monkeypatch, *, extra_rules=None):
-    inputs = ["claude", "1", "", "llama3.2:1b", "1"]
+    inputs = ["claude", "", "1", "", "llama3.2:1b", "1"]
     inputs += extra_rules or ["1"]
     inputs += ["1", "Y"]
     pending = answers(monkeypatch, inputs)
@@ -68,7 +76,7 @@ def test_first_setup_starter_and_full_reconfiguration_preserve_custom_policy(mon
     policy.write_text("Only edit my notes.", encoding="utf-8")
     rules = Path(first["rules"])
     before_rules = rules.read_bytes()
-    pending = answers(monkeypatch, ["", "1", "", "", "1", "1", "", "Y"])
+    pending = answers(monkeypatch, ["", "", "1", "", "", "1", "1", "", "Y"])
     assert onboarding.wizard() == 0
     assert list(pending) == []
     second = settings.load_settings()
@@ -90,7 +98,7 @@ def test_rule_editor_and_sample_use_actual_matcher(monkeypatch, capsys):
 def test_local_hosted_and_back_require_model_and_preserve_policy(monkeypatch):
     original = local_setup(monkeypatch)
     # All screens are revisited, including policy, rules and approval behavior.
-    pending = answers(monkeypatch, ["", "2", "Y", "", "mistral-small-latest", "", "1", "", "1", "1", "", "Y"])
+    pending = answers(monkeypatch, ["", "", "2", "Y", "", "mistral-small-latest", "", "1", "", "1", "1", "", "Y"])
     assert onboarding.wizard() == 0
     assert list(pending) == []
     hosted = settings.load_settings()
@@ -98,7 +106,7 @@ def test_local_hosted_and_back_require_model_and_preserve_policy(monkeypatch):
     assert hosted["supervisor_key_env"] == "MISTRAL_API_KEY"
     assert hosted["policy"] == original["policy"]
     assert hosted["rules"] == original["rules"]
-    pending = answers(monkeypatch, ["", "1", "", "llama3.2:1b", "1", "1", "", "Y"])
+    pending = answers(monkeypatch, ["", "", "1", "", "llama3.2:1b", "1", "1", "", "Y"])
     assert onboarding.wizard() == 0
     assert list(pending) == []
     local = settings.load_settings()
@@ -113,7 +121,7 @@ def test_credential_cancellation_does_not_write_secret_or_settings(monkeypatch):
     monkeypatch.setattr(onboarding.getpass, "getpass", lambda prompt: "private-key")
     writes = []
     monkeypatch.setattr(credentials, "write", lambda *args: writes.append(args))
-    answers(monkeypatch, ["", "2", "Y", "", "mistral-small-latest", "", "2", "1", "1", "", "N"])
+    answers(monkeypatch, ["", "", "2", "Y", "", "mistral-small-latest", "", "2", "1", "1", "", "N"])
     assert onboarding.wizard() == 0
     assert writes == []
     assert (settings.config_directory() / "settings.json").read_bytes() == before
@@ -130,7 +138,7 @@ def test_failed_save_rolls_back_new_secret_and_generated_files(monkeypatch):
     monkeypatch.setattr(credentials, "write", lambda *args: writes.append(args))
     monkeypatch.setattr(credentials, "delete", lambda *args: deletes.append(args))
     monkeypatch.setattr(onboarding, "save_settings", lambda data: (_ for _ in ()).throw(OSError()))
-    answers(monkeypatch, ["", "2", "Y", "", "mistral-small-latest", "", "2", "2", "1", "", "Y"])
+    answers(monkeypatch, ["", "", "2", "Y", "", "mistral-small-latest", "", "2", "2", "1", "", "Y"])
     with pytest.raises(OSError):
         onboarding.wizard()
     assert len(writes) == len(deletes) == 1
@@ -302,7 +310,7 @@ def test_unavailable_credential_store_offers_environment_before_key_entry(monkey
     monkeypatch.setattr(credentials, "backend", unavailable)
     monkeypatch.setattr(onboarding.getpass, "getpass", lambda prompt: pytest.fail("Must not collect an unsavable key"))
     pending = answers(
-        monkeypatch, ["claude", "2", "Y", "", "mistral-small-latest", "1", "2", "1", "", "1", "1", "1", "Y"]
+        monkeypatch, ["claude", "", "2", "Y", "", "mistral-small-latest", "1", "2", "1", "", "1", "1", "1", "Y"]
     )
     assert onboarding.wizard() == 0
     assert list(pending) == []
@@ -342,6 +350,21 @@ def test_arrow_confirmation_and_control_c_cancellation():
             onboarding.choose("Provider", ["ollama", "mistral"])
 
 
+def test_claude_executable_is_discovered_and_saved(monkeypatch, tmp_path):
+    from coding_agent_firewall_proxy.harnesses.claude_code import launcher
+
+    shim = tmp_path / "claude.cmd"
+    monkeypatch.setattr(onboarding, "choose_harnesses", lambda current: ["claude"])
+    monkeypatch.setattr(onboarding, "choose", lambda *args, **kw: "Discover automatically")
+    monkeypatch.setattr(onboarding, "required", lambda *args, **kw: pytest.fail("Unexpected path prompt"))
+    monkeypatch.setattr(launcher, "command_for", lambda path=None: ["node", "cli.js"])
+    monkeypatch.setattr(onboarding.shutil, "which", lambda name: str(shim) if name == "claude" else None)
+    draft = {}
+    onboarding.harness_step(draft)
+    # The saved path is the command itself, which the launcher can resolve again.
+    assert draft["claude_path"] == str(shim.resolve())
+
+
 def test_codex_executable_discovery_needs_no_typed_path(monkeypatch):
     from coding_agent_firewall_proxy.harnesses.codex import launcher
 
@@ -359,6 +382,7 @@ def test_final_menu_revisits_policy_and_rules_without_losing_unsaved_drafts(monk
         monkeypatch,
         [
             "claude",
+            "",
             "1",
             "",
             "llama3.2:1b",

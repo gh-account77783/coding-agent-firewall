@@ -121,7 +121,7 @@ def harness_step(draft):
     draft["harnesses"] = values
     for name in values:
         found = shutil.which(name)
-        if name in ("codex", "opencode"):
+        if name in ("claude", "codex", "opencode"):
             key = name + "_path"
             current = draft.get(key, "")
             method = choose(
@@ -135,11 +135,17 @@ def harness_step(draft):
                 raise FirewallError("Selected harness executable does not exist.")
             if not path:
                 try:
-                    if name == "codex":
-                        from .harnesses.codex.launcher import command_for
+                    if name == "claude":
+                        from .harnesses.claude_code.launcher import command_for
+
+                        command_for()  # validates discovery; save the command the launcher resolves
+                        found = shutil.which("claude")
                     else:
-                        from .harnesses.opencode.launcher import command_for
-                    found = command_for()[-1]
+                        if name == "codex":
+                            from .harnesses.codex.launcher import command_for
+                        else:
+                            from .harnesses.opencode.launcher import command_for
+                        found = command_for()[-1]
                     draft[key] = str(Path(found).resolve())
                 except (FirewallError, OSError):
                     print(f"{name} discovery unavailable. Use Select executable path if it is installed elsewhere.")
