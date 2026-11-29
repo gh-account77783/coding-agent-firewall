@@ -189,8 +189,9 @@ def action_paths(action: Action) -> list[tuple[str, str | None]] | None:
         return value if isinstance(value, str) and value and "\0" not in value and not value.startswith("~") else None
 
     if name in ("Read", "read", "view_image"):
-        value = next((text(key) for key in _READ_KEYS if key in args), None)
-        return [(value, None)] if value else None
+        # Every path key counts: the harness, not this table, decides which one it opens.
+        values = [text(key) for key in _READ_KEYS if key in args]
+        return [(value, None) for value in values] if values and all(values) else None
     if name in ("Glob", "glob", "Grep", "grep", "list"):
         base = text("path") if "path" in args else None
         if "path" in args and base is None:

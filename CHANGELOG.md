@@ -62,6 +62,9 @@ All notable changes to this project are documented here. The format follows
   of the same file: `.env/.`, `.env.`, `.env ` and `.env::$DATA` (which Windows opens
   as `.env`), and a symlink pointing at a secret file. Before, these were allowed by
   the workspace-read pack. A file-name ALLOW rule now needs every such name to match.
+- Path rules check every path argument of a read call (`file_path`, `filePath`,
+  `path`). Before, `Read` with `file_path: notes.txt` and `path: .env` was judged by
+  the first one only.
 - `coding-agent-firewall claude` refuses to start when a project `.mcp.json` or
   your Claude Code configuration defines another MCP server named
   `coding_agent_firewall`. The review hook calls its server by that name, so such

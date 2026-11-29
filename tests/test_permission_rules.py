@@ -187,6 +187,15 @@ def test_secret_file_aliases_are_denied_not_allowed(tmp_path, spelling):
     assert p.decide(call("Read", file_path=spelling)) == "DENY"
 
 
+def test_every_path_argument_of_a_read_is_checked(tmp_path):
+    workspace = tmp_path / "repo"
+    workspace.mkdir()
+    p = policy(apply_packs(rules(), recommended_packs()), workspace)
+    assert p.decide(call("Read", file_path="notes.txt", path=".env")) == "DENY"
+    assert p.decide(call("read", filePath="notes.txt", path=str(tmp_path / "outside.txt"))) == "REVIEW"
+    assert p.decide(call("Read", file_path="notes.txt", path="b.txt")) == "ALLOW"
+
+
 def test_symlink_to_a_secret_file_is_denied(tmp_path):
     workspace = tmp_path / "repo"
     workspace.mkdir()
