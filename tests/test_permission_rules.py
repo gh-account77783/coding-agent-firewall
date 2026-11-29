@@ -244,14 +244,11 @@ def test_codex_confirm_rule_asks_human_without_model(tmp_path):
         adapter.close()
 
 
-def test_opencode_and_proxy_confirm_rules_skip_model(tmp_path):
+def test_opencode_confirm_rules_skip_model(tmp_path):
     import asyncio
     from unittest.mock import AsyncMock
-    import httpx
     from coding_agent_firewall_proxy.contracts import Review
     from coding_agent_firewall_proxy.harnesses.opencode.native import NativeAdapter
-    from coding_agent_firewall_proxy.runtime import Firewall
-    from coding_agent_firewall_proxy.state import Store
 
     confirm_rules(tmp_path / "rules.json", "read")
     supervisor = type(
@@ -277,33 +274,6 @@ def test_opencode_and_proxy_confirm_rules_skip_model(tmp_path):
         supervisor.review.assert_not_awaited()
     finally:
         adapter.close()
-
-    async def proxy():
-        class NoModel:
-            deployment, timeout = {}, 5
-
-            async def review(self, messages):
-                raise AssertionError("A confirm rule must not reach model review")
-
-        store = Store(tmp_path / "journal.db")
-        async with httpx.AsyncClient() as client:
-            fw = Firewall(client, store=store, supervisor=NoModel())
-            p = Policy(rules(confirm=[{"tool": "Read", "kind": "function"}]), "", "confirm-policy")
-            fw.policy = lambda: p
-            a = Action(
-                "c1",
-                "Read",
-                "function",
-                {"file_path": "fixture.txt"},
-                {"id": "c1", "type": "function", "function": {"name": "Read", "arguments": "{}"}},
-            )
-            await fw.decide("openai", {"model": "fixture"}, "default", p, [a])
-            pending = store.pending("default")
-            assert pending and "Always ask me" in pending["question"]
-            assert not any(e["kind"] == "release_attempted" for e in store.history("default"))
-        store.close()
-
-    asyncio.run(proxy())
 
 
 def test_new_effect_contracts():

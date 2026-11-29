@@ -5,7 +5,6 @@ from pathlib import Path
 from unittest.mock import patch
 
 from coding_agent_firewall_proxy.config import (
-    comma_separated_env,
     load_project_env,
     positive_float_from_env,
 )
@@ -49,17 +48,6 @@ class ProjectEnvironmentTests(unittest.TestCase):
                 with patch.dict(os.environ, {"TEST_TIMEOUT": value}, clear=False):
                     with self.assertRaises(ValueError):
                         positive_float_from_env("TEST_TIMEOUT", 1.0)
-
-    def test_comma_separated_values_are_trimmed(self):
-        with patch.dict(
-            os.environ,
-            {"TEST_ORIGINS": "https://one.example, https://two.example, "},
-            clear=False,
-        ):
-            self.assertEqual(
-                comma_separated_env("TEST_ORIGINS"),
-                ["https://one.example", "https://two.example"],
-            )
 
 
 if __name__ == "__main__":

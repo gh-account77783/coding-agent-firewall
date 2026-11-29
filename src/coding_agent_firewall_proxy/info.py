@@ -91,28 +91,28 @@ def main(argv):
                 print(f"  {variable} overrides saved {field}")
         print("Resolution: explicit launcher flags > saved conversation > process environment > saved defaults.")
         print("This summary describes fresh launches. Resumed conversations retain recorded settings.")
-        print("The provider proxy also loads its selected .env file, which can override these defaults.")
     except (FirewallError, OSError, ValueError):
         print("Configuration is invalid or unreadable. Check the settings file shown above and run doctor.")
         result = 1
 
+    from .harnesses.claude_code.launcher import default_state_dir as claude_state
     from .harnesses.codex.launcher import default_state_dir as codex_state
     from .harnesses.opencode.launcher import default_state_dir as opencode_state
-    from .state import state_path
 
     print("\nSession locations")
-    print("Proxy journal: " + str(state_path().expanduser().resolve()))
+    print("Claude Code default state root: " + str(claude_state()))
     print("Codex default state root: " + str(codex_state()))
     print("OpenCode default state root: " + str(opencode_state()))
-    print("Native --state-dir and proxy FIREWALL_STATE_DIR can select other locations.")
+    print("--state-dir selects another location.")
     print("\nCommands")
     print("  coding-agent-firewall setup       Full first-time configuration")
     print("  coding-agent-firewall configure   Revisit every setup choice")
     print("  coding-agent-firewall doctor      Check configuration and reviewer availability")
+    print("  coding-agent-firewall claude      Launch protected Claude Code; resume opens saved sessions")
     print("  coding-agent-firewall codex       Launch protected Codex; resume opens saved sessions")
     print("  coding-agent-firewall opencode    Launch protected OpenCode")
-    print("  coding-agent-firewall             Start the provider proxy for Claude Code")
-    print("  coding-agent-firewall --help      Proxy flags and command pointers")
+    print("  coding-agent-firewall --help      All commands")
+    print("Activity: coding-agent-firewall claude hooks status --watch")
     print("Activity: coding-agent-firewall codex hooks status --watch")
     print("Activity: coding-agent-firewall opencode status --watch")
     print("Guide: https://github.com/gh-account77783/coding-agent-firewall-proxy/blob/master/documentation/setup.md")

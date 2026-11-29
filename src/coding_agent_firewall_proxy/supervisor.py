@@ -16,7 +16,7 @@ from .reviewers.scoring import parse_review
 from .contracts import FirewallError
 from .reviewers.ollama_profiles import CompatibilityError, TEXT_OUTPUT, advisory_profile, is_remote_model
 
-logger = logging.getLogger("uvicorn.error.coding_agent_firewall_proxy")
+logger = logging.getLogger(__name__)
 
 METADATA_BODY_LIMIT = 1024 * 1024
 REVIEW_BODY_LIMIT = 2 * 1024 * 1024

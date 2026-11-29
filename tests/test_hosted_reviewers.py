@@ -13,7 +13,7 @@ from coding_agent_firewall_proxy.contracts import ContextFull, loads
 from coding_agent_firewall_proxy.reviewers.factory import base_settings, create_reviewer, extra_settings
 from coding_agent_firewall_proxy.rules import DEFAULT_RULES, Policy
 from coding_agent_firewall_proxy.supervisor import messages_for
-from test_ollama_model_integration import native_flow, proxy_flow
+from test_ollama_model_integration import native_flow
 
 
 class HostedFixture:
@@ -232,7 +232,7 @@ def test_redirect_cannot_forward_review_key_even_if_client_defaults_follow():
     assert len(calls) == 1 and calls[0].url.host == "api.mistral.ai"
 
 
-@pytest.mark.parametrize("harness", ["claude_proxy", "codex", "opencode"])
+@pytest.mark.parametrize("harness", ["codex", "opencode"])
 @pytest.mark.parametrize("routing", ["approve", "reject", "allow", "deny"])
 def test_hosted_review_preserves_all_three_approval_flows(tmp_path, monkeypatch, harness, routing):
     fixture = HostedFixture()
@@ -252,11 +252,7 @@ def test_hosted_review_preserves_all_three_approval_flows(tmp_path, monkeypatch,
     async def run():
         async with httpx.AsyncClient(transport=httpx.MockTransport(fixture)) as client:
             reviewer = create_reviewer(client, config(), env={"REVIEWER_KEY": "review-only-key"})
-            history = (
-                await proxy_flow(tmp_path, reviewer, approved, rules, monkeypatch)
-                if harness == "claude_proxy"
-                else await native_flow(harness, tmp_path, reviewer, approved, rules)
-            )
+            history = await native_flow(harness, tmp_path, reviewer, approved, rules)
             assert sum(e["kind"] == "release_attempted" for e in history) == int(approved)
             assert len(fixture.requests) == (0 if routing in ("allow", "deny") else 1)
             assert "review-only-key" not in str(history)

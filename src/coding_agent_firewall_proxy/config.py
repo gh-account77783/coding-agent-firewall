@@ -37,8 +37,3 @@ def positive_float_from_env(name: str, default: float) -> float:
     if value <= 0 or value == float("inf") or value != value:
         raise ValueError(f"{name} must be a finite number greater than zero")
     return value
-
-
-def comma_separated_env(name: str) -> list[str]:
-    """Return non-empty comma-separated environment values."""
-    return [item.strip() for item in os.getenv(name, "").split(",") if item.strip()]

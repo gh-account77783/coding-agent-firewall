@@ -29,7 +29,7 @@ def test_before_setup_reports_paths_without_creating_configuration(capsys):
     assert str(settings.config_directory() / "settings.json") in output
     assert "Setup has not been saved" in output
     assert "coding-agent-firewall configure" in output
-    assert "Proxy journal" in output and "Codex default state root" in output
+    assert "Claude Code default state root" in output and "Codex default state root" in output
     assert not settings.config_directory().exists()
 
 

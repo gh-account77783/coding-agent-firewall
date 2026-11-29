@@ -12,7 +12,7 @@ from coding_agent_firewall_proxy import credentials, onboarding, settings
 from coding_agent_firewall_proxy.contracts import FirewallError, Review
 from coding_agent_firewall_proxy.reviewers import factory
 from coding_agent_firewall_proxy.rules import DEFAULT_RULES
-from test_ollama_model_integration import native_flow, proxy_flow
+from test_ollama_model_integration import native_flow
 
 
 @pytest.fixture(autouse=True)
@@ -181,7 +181,7 @@ def test_os_credential_is_bound_to_provider_and_destination(monkeypatch):
         factory.key_reader({**config, "supervisor_url": "https://other.example/v1"}, "openai-compatible", {})()
 
 
-@pytest.mark.parametrize("harness", ["claude_proxy", "codex", "opencode"])
+@pytest.mark.parametrize("harness", ["codex", "opencode"])
 @pytest.mark.parametrize("routing", ["review_approve", "review_reject", "allow", "deny"])
 def test_saved_ask_setting_controls_qualified_review_all_entry_points(tmp_path, monkeypatch, harness, routing):
     settings.save_settings({"version": 1, "supervisor_approval_mode": "ask"})
@@ -212,10 +212,7 @@ def test_saved_ask_setting_controls_qualified_review_all_entry_points(tmp_path, 
     approved = routing in ("review_approve", "allow")
 
     async def run():
-        if harness == "claude_proxy":
-            history = await proxy_flow(tmp_path, reviewer, approved, rules, monkeypatch)
-        else:
-            history = await native_flow(harness, tmp_path, reviewer, approved, rules)
+        history = await native_flow(harness, tmp_path, reviewer, approved, rules)
         assert sum(e["kind"] == "release_attempted" for e in history) == int(approved)
         reviews = [e for e in history if e["kind"] == "review"]
         assert bool(reviews) == (routing not in ("allow", "deny"))
@@ -259,25 +256,6 @@ def test_concurrent_configuration_cannot_overwrite_new_settings(tmp_path):
     with pytest.raises(FirewallError, match="Another setup"):
         onboarding.commit_configuration({"version": 1}, {}, [], None)
     assert settings.load_settings()["supervisor_model"] == "another-selection"
-
-
-def test_proxy_cli_loads_saved_configuration_without_repo_environment(monkeypatch):
-    from unittest.mock import patch
-    from coding_agent_firewall_proxy.cli import main
-    import os
-
-    saved = local_setup(monkeypatch)
-    monkeypatch.setenv("CODING_AGENT_FIREWALL_NO_ENV", "1")
-    with patch.dict(os.environ), patch("uvicorn.run") as run:
-        main([])
-        assert run.called
-        assert os.environ["SUPERVISOR_MODEL"] == saved["supervisor_model"]
-        assert os.environ["SUPERVISOR_APPROVAL_MODE"] == "ask"
-        assert os.environ["FIREWALL_POLICY"] == saved["policy"]
-        assert os.environ["FIREWALL_RULES"] == saved["rules"]
-        assert os.environ["SUPERVISOR_ENV_FILE"] == ""
-        assert os.environ["SUPERVISOR_CALIBRATION"] == ""
-        assert factory.create_reviewer(None).model == saved["supervisor_model"]
 
 
 def test_native_launchers_receive_saved_configuration(tmp_path, monkeypatch):

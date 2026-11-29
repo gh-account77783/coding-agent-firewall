@@ -25,7 +25,7 @@ def test_launcher_rejects_conflicting_route(args):
 def test_native_args_and_no_workspace_dotenv(monkeypatch):
     launcher.validate_args(["exec", "-m", "chosen-model", "-C", "space path", "review"])
     with (
-        patch("coding_agent_firewall_proxy.cli.load_project_env") as load,
+        patch("coding_agent_firewall_proxy.config.load_project_env") as load,
         patch.object(launcher, "main", return_value=0) as run,
     ):
         from coding_agent_firewall_proxy.cli import main

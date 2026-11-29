@@ -1,13 +1,10 @@
 """Native hooks own Codex; archived subscription interception is unreachable."""
 
-import asyncio
 import importlib.util
 from unittest.mock import patch
 
-import httpx
 import pytest
 
-from coding_agent_firewall_proxy import middleware
 from coding_agent_firewall_proxy.contracts import Action, FirewallError
 from coding_agent_firewall_proxy.harnesses.codex import launcher, hook_launcher
 from coding_agent_firewall_proxy.tool_effects import contract_for
@@ -60,28 +57,3 @@ def test_retired_modules_are_not_importable_from_installed_package():
     for name in ("transport", "server", "effects"):
         assert importlib.util.find_spec("coding_agent_firewall_proxy.harnesses.codex." + name) is None
     assert contract_for(Action("call", "exec", "custom", "source", {}), {})["capability"] == "unknown"
-
-
-def test_retired_routes_are_absent_from_provider_proxy():
-    async def run():
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=middleware.app), base_url="http://local"
-        ) as client:
-            assert (await client.post("/backend-api/codex/responses", json={})).status_code == 404
-            assert (await client.get("/backend-api/codex/models")).status_code == 404
-            assert (await client.get("/firewall/status")).status_code == 404
-
-    asyncio.run(run())
-
-
-def test_old_gateway_environment_does_not_start_an_unguarded_proxy(monkeypatch):
-    monkeypatch.setenv("FIREWALL_CODEX_SUBSCRIPTION", "1")
-
-    async def run():
-        with patch.object(middleware.httpx, "AsyncClient") as client:
-            with pytest.raises(RuntimeError, match="retired"):
-                async with middleware.lifespan(middleware.app):
-                    pytest.fail("Retired gateway must not start")
-            client.assert_not_called()
-
-    asyncio.run(run())
