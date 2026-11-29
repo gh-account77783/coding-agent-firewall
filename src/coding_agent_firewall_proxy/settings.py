@@ -55,7 +55,7 @@ def validate_settings(data):
         not isinstance(data, dict)
         or data.get("version") != 1
         or type(data.get("version")) is not int
-        or set(data) - {"version", "harnesses", "codex_path", "opencode_path", *FIELDS}
+        or set(data) - {"version", "harnesses", "claude_path", "codex_path", "opencode_path", *FIELDS}
     ):
         raise FirewallError(
             "Invalid saved settings. Repair or move the operator settings.json file before running setup."
@@ -65,7 +65,7 @@ def validate_settings(data):
     harnesses = data.get("harnesses", [])
     if not isinstance(harnesses, list) or any(h not in ("claude", "codex", "opencode") for h in harnesses):
         raise FirewallError("Invalid saved harness selection.")
-    for key in ("rules", "policy", "supervisor_env_file", "codex_path", "opencode_path"):
+    for key in ("rules", "policy", "supervisor_env_file", "claude_path", "codex_path", "opencode_path"):
         if data.get(key) and not Path(data[key]).is_absolute():
             raise FirewallError("Saved file paths must be absolute.")
     if data.get("supervisor_approval_mode", "auto") not in ("ask", "auto"):
@@ -131,7 +131,7 @@ def launch_defaults(args, previous=None, *, env=None):
     # saved OS credential, and an endpoint override cannot redirect that secret.
     if getattr(args, "supervisor_key_env", None) or getattr(args, "supervisor_env_file", None):
         args.supervisor_credential_ref = ""
-    for field in ("codex_path", "opencode_path"):
+    for field in ("claude_path", "codex_path", "opencode_path"):
         if hasattr(args, field) and getattr(args, field) is None and saved.get(field):
             setattr(args, field, saved[field])
     return args

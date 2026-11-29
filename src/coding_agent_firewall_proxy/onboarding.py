@@ -637,7 +637,7 @@ def doctor(args):
                 from .harnesses.claude_code.hooks import MINIMUM_VERSION
                 from .harnesses.claude_code.launcher import command_for as claude_command, installed_version
 
-                version = installed_version(claude_command(), dict(os.environ))
+                version = installed_version(claude_command(saved.get("claude_path") or None), dict(os.environ))
                 valid = version is not None and version >= MINIMUM_VERSION
                 print(
                     "Claude Code: "

@@ -345,9 +345,30 @@ def test_launcher_keeps_ordinary_claude_flags():
     launcher.validate_args(["--model", "haiku", "--permission-mode", "plan", "--dangerously-skip-permissions"])
 
 
-def test_launcher_requires_a_claude_code_with_fail_closed_hooks(monkeypatch, capsys):
+def test_launcher_requires_a_claude_code_with_fail_closed_hooks(monkeypatch, capsys, tmp_path):
+    monkeypatch.setenv("CODING_AGENT_FIREWALL_CONFIG_DIR", str(tmp_path / "config"))
     monkeypatch.setattr(launcher, "command_for", lambda path=None: ["claude"])
     monkeypatch.setattr(launcher, "installed_version", lambda command, env: (2, 1, 300))
     monkeypatch.setattr(launcher, "launch", lambda *a: pytest.fail("must not launch an old Claude Code"))
     assert launcher.main([]) == 1
     assert "2.1.328 or newer" in capsys.readouterr().err
+
+
+def test_saved_claude_path_is_used_when_no_flag_is_given(monkeypatch, tmp_path):
+    from coding_agent_firewall_proxy import settings
+
+    monkeypatch.setenv("CODING_AGENT_FIREWALL_CONFIG_DIR", str(tmp_path / "config"))
+    saved = tmp_path / "bin" / "claude.exe"
+    settings.save_settings({"version": 1, "claude_path": str(saved)})
+    seen = []
+
+    def found(path=None):
+        seen.append(path)
+        raise FirewallError("stop after resolving the path")
+
+    monkeypatch.setattr(launcher, "command_for", found)
+    assert launcher.main([]) == 1
+    assert seen == [str(saved)]
+    seen.clear()
+    assert launcher.main(["--claude-path", "explicit.exe"]) == 1
+    assert seen == ["explicit.exe"]

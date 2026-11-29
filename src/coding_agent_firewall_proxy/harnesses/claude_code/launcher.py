@@ -263,6 +263,10 @@ def main(argv):
         parser.error("A conversation ID requires the resume command.")
     try:
         env = dict(os.environ)
+        if args.claude_path is None:
+            from ...settings import load_settings
+
+            args.claude_path = load_settings().get("claude_path") or None
         command = command_for(args.claude_path)
         if args.firewall == "off":
             if args.command == "resume":
