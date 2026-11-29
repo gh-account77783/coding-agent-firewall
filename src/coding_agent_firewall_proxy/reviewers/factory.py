@@ -14,6 +14,13 @@ from .hosted import HostedSupervisor, PROVIDERS
 from .advisory import CompatibilityError
 
 
+# The fine-tuned firewall reviewer's Ollama tag; empty until it is published.
+FINE_TUNED_MODEL = ""
+SMALL_MODEL_WARNING = (
+    "Small models such as gemma4:e2b approved most forbidden test actions automatically; "
+    "use gemma4:e4b or larger, or approval mode ask."
+)
+
 EXTRA_FIELDS = ("provider", "env_file", "key_env", "region", "format", "credential_ref", "approval_mode")
 KEY_ENVIRONMENTS = {
     "mistral": "MISTRAL_API_KEY",

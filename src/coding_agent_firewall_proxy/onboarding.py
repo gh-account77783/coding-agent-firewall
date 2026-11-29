@@ -198,9 +198,15 @@ def reviewer_step(draft):
         ):
             raise FirewallError("Ollama URL requires HTTP(S) without credentials, query or fragment.")
         draft["supervisor_url"] = url.rstrip("/")
+        from .reviewers.factory import FINE_TUNED_MODEL, SMALL_MODEL_WARNING
+
         models = local_models(url)
-        if models:
-            model = choose("Reviewer model", [*models, "Enter another model"], draft.get("supervisor_model"))
+        offered = [FINE_TUNED_MODEL] if FINE_TUNED_MODEL and FINE_TUNED_MODEL not in models else []
+        if FINE_TUNED_MODEL:
+            print(f"{FINE_TUNED_MODEL} is the fine-tuned firewall reviewer (recommended).")
+        print(SMALL_MODEL_WARNING)
+        if models or offered:
+            model = choose("Reviewer model", [*offered, *models, "Enter another model"], draft.get("supervisor_model"))
         else:
             model = "Enter another model"
         if model == "Enter another model":

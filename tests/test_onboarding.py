@@ -429,3 +429,25 @@ def test_text_entry_tells_user_when_enter_accepts_default(monkeypatch, capsys):
     monkeypatch.setattr("builtins.input", lambda label: "")
     assert onboarding.ask("URL", "http://localhost") == "http://localhost"
     assert "Press Enter to keep" in capsys.readouterr().out
+
+
+def test_setup_offers_the_published_fine_tuned_reviewer_first(monkeypatch, capsys):
+    from coding_agent_firewall_proxy.reviewers import factory
+
+    monkeypatch.setattr(factory, "FINE_TUNED_MODEL", "firewall-reviewer:test")
+    monkeypatch.setattr(onboarding.shutil, "which", lambda name: None)
+    offered = {}
+
+    def select(label, options, default=None):
+        offered[label] = options
+        return options[0]
+
+    monkeypatch.setattr(onboarding, "choose", select)
+    monkeypatch.setattr(onboarding, "required", lambda label, default="": default)
+    monkeypatch.setattr(onboarding, "yes", lambda label, default=False: False)
+    draft = {"supervisor_provider": "ollama"}
+    onboarding.reviewer_step(draft)
+    assert offered["Reviewer model"][:2] == ["firewall-reviewer:test", "llama3.2:1b"]
+    assert draft["supervisor_model"] == "firewall-reviewer:test"
+    out = capsys.readouterr().out
+    assert "ollama pull firewall-reviewer:test" in out and "gemma4:e2b" in out
