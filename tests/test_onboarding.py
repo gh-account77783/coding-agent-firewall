@@ -138,7 +138,7 @@ def test_failed_save_rolls_back_new_secret_and_generated_files(monkeypatch):
     assert settings.load_settings() == original
 
 
-def test_resolution_preserves_session_and_resets_provider_credentials(monkeypatch):
+def test_resolution_preserves_session_and_resets_provider_credentials(monkeypatch, tmp_path):
     settings.save_settings(
         {
             "version": 1,
@@ -146,7 +146,7 @@ def test_resolution_preserves_session_and_resets_provider_credentials(monkeypatc
             "supervisor_model": "saved-model",
             "supervisor_url": "https://api.mistral.ai/v1",
             "supervisor_key_env": "SAVED_KEY",
-            "policy": "C:/saved.md",
+            "policy": str(tmp_path / "saved.md"),  # absolute on every OS
         }
     )
     args = SimpleNamespace(policy=None, supervisor_model=None)
