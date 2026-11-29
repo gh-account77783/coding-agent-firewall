@@ -4,6 +4,9 @@
 attached through Claude Code's own hooks. Your Claude Code login, model and
 settings files are not changed: the hooks and the firewall's approval server are
 passed with `--settings` and `--mcp-config` for this launch only.
+The approval server is named `coding_agent_firewall`; the launcher refuses to start
+if a project `.mcp.json` or your Claude Code configuration defines another server
+with that name.
 
 ```powershell
 coding-agent-firewall claude                       # new conversation in the current folder

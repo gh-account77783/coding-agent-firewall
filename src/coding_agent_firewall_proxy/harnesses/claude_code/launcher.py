@@ -8,6 +8,7 @@ to this launch only.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 from pathlib import Path
 import re
@@ -21,7 +22,7 @@ import httpx
 from .hooks import MINIMUM_VERSION, launch_arguments, launch_settings, mcp_config
 from ..components.launching import save_manifest, settings_for, state_root, stop_owned, write_private_json
 from ..components.messages import CLAUDE_SUBAGENT_NOTICE
-from ..components.native_hooks import CLAUDE
+from ..components.native_hooks import CLAUDE, SERVER_NAME
 from ...contracts import FirewallError, loads
 from ...rules import Policy, read_small
 from ...state import Store
@@ -128,6 +129,34 @@ def resolve_resume(args, mode, native_id):
     return select_session(rows, native_id or args.native_session)
 
 
+def reserved_server_owners(workspace, env):
+    """Claude Code configuration files that define an MCP server with the firewall's name.
+
+    The review hook calls its server by name, so another server under that name
+    could answer reviews. Plugin servers are namespaced and cannot collide.
+    """
+    root = Path(env.get("CLAUDE_CONFIG_DIR") or Path.home())
+    owners = []
+    for path in (Path(workspace) / ".mcp.json", root / ".claude.json"):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        scopes = [data.get("mcpServers")]
+        projects = data.get("projects")
+        if isinstance(projects, dict):
+            scopes += [p.get("mcpServers") for k, p in projects.items() if isinstance(p, dict) and _same(k, workspace)]
+        if any(isinstance(s, dict) and SERVER_NAME in s for s in scopes):
+            owners.append(str(path))
+    return owners
+
+
+def _same(a, b):
+    return os.path.normcase(os.path.normpath(a)) == os.path.normcase(os.path.normpath(b))
+
+
 def launch(command, args, native_args, env, row=None):
     validate_args(native_args)
     from ..components.locking import run_lock
@@ -150,6 +179,12 @@ def launch(command, args, native_args, env, row=None):
 
 
 def run(command, args, native_args, env, name, directory, workspace, manifest):
+    owners = reserved_server_owners(workspace, env)
+    if owners:
+        raise FirewallError(
+            f"An MCP server named {SERVER_NAME!r} is defined in " + ", ".join(owners) + ". "
+            "That name is reserved for the firewall's review server; remove or rename that entry."
+        )
     settings = settings_for(args, manifest, env)
     Policy.load(
         Path(settings["FIREWALL_RULES"]) if settings["FIREWALL_RULES"] else None,

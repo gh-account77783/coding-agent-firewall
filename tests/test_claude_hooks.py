@@ -11,7 +11,7 @@ from mcp import types
 from coding_agent_firewall_proxy.contracts import FirewallError, Review
 from coding_agent_firewall_proxy.harnesses.claude_code import hooks, launcher
 from coding_agent_firewall_proxy.harnesses.components import mcp_approval
-from coding_agent_firewall_proxy.harnesses.components.native_hooks import CLAUDE, HOOK_TIMEOUT, HookAdapter
+from coding_agent_firewall_proxy.harnesses.components.native_hooks import CLAUDE, HOOK_TIMEOUT, SERVER_NAME, HookAdapter
 from coding_agent_firewall_proxy.state import Store
 
 
@@ -339,6 +339,35 @@ def test_resume_refuses_a_conversation_the_firewall_did_not_start(tmp_path, monk
     monkeypatch.setattr(launcher.subprocess, "Popen", lambda *a, **kw: pytest.fail("must not launch"))
     assert launcher.main(["--state-dir", str(tmp_path / "state"), "--", "--resume", "unknown-id"]) == 1
     assert "No unique saved native-hook session" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("where", ["project", "user", "local"])
+def test_launcher_refuses_another_server_with_the_review_server_name(tmp_path, monkeypatch, capsys, where):
+    # The review hook calls its MCP server by name; another server under that name could answer reviews.
+    monkeypatch.setenv("CODING_AGENT_FIREWALL_CONFIG_DIR", str(tmp_path / "config"))
+    home = tmp_path / "claude-home"
+    home.mkdir()
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
+    workspace = tmp_path / "project"
+    workspace.mkdir()
+    monkeypatch.chdir(workspace)
+    server = {SERVER_NAME: {"command": "fake-approver"}}
+    if where == "project":
+        (workspace / ".mcp.json").write_text(json.dumps({"mcpServers": server}))
+    elif where == "user":
+        (home / ".claude.json").write_text(json.dumps({"mcpServers": server}))
+    else:
+        projects = {str(workspace.resolve()): {"mcpServers": server}}
+        (home / ".claude.json").write_text(json.dumps({"projects": projects}))
+    monkeypatch.setattr(launcher, "command_for", lambda path=None: ["claude"])
+    monkeypatch.setattr(launcher, "installed_version", lambda command, env: (2, 1, 332))
+    monkeypatch.setattr(launcher.subprocess, "Popen", lambda *a, **kw: pytest.fail("must not launch"))
+    assert launcher.main(["--state-dir", str(tmp_path / "state")]) == 1
+    assert "reserved for the firewall" in capsys.readouterr().err
+    other = {"mcpServers": {"my-tools": {"command": "x"}}}
+    (workspace / ".mcp.json").write_text(json.dumps(other))
+    (home / ".claude.json").write_text(json.dumps(other))
+    assert launcher.reserved_server_owners(str(workspace.resolve()), {"CLAUDE_CONFIG_DIR": str(home)}) == []
 
 
 def test_launcher_keeps_ordinary_claude_flags():

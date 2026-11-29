@@ -62,5 +62,10 @@ All notable changes to this project are documented here. The format follows
   of the same file: `.env/.`, `.env.`, `.env ` and `.env::$DATA` (which Windows opens
   as `.env`), and a symlink pointing at a secret file. Before, these were allowed by
   the workspace-read pack. A file-name ALLOW rule now needs every such name to match.
+- `coding-agent-firewall claude` refuses to start when a project `.mcp.json` or
+  your Claude Code configuration defines another MCP server named
+  `coding_agent_firewall`. The review hook calls its server by that name, so such
+  a server, for example one written into the project by the agent, could answer
+  reviews.
 - `token_count` rejects mismatched tokenizer metadata instead of silently
   truncating it, falling back to conservative byte accounting.
