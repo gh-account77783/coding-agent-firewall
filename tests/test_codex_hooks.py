@@ -13,6 +13,7 @@ from coding_agent_firewall_proxy.harnesses.codex.hook_adapter import HookAdapter
 from codex_approval_helpers import Dialog
 from coding_agent_firewall_proxy.harnesses.codex.hooks import hook_overrides
 from coding_agent_firewall_proxy.harnesses.codex.hook_launcher import validate_hook_args
+from coding_agent_firewall_proxy.harnesses.components import launching
 from coding_agent_firewall_proxy.state import Store
 
 
@@ -349,7 +350,7 @@ def test_hook_launcher_cleanup_and_resume_manifest(tmp_path, monkeypatch):
         def poll(self):
             return 7
 
-    monkeypatch.setattr(hook_launcher.subprocess, "Popen", Native)
+    monkeypatch.setattr(launching.subprocess, "Popen", Native)
     assert hook_launcher.launch_hooks(["codex.exe"], args, [], {"ORIGINAL": "preserved"}) == 7
     assert captured["env"] == {"ORIGINAL": "preserved"}
     assert "--no-daemon" in captured["command"]

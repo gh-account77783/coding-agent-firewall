@@ -2,12 +2,11 @@
 
 from pathlib import Path
 import re
-import subprocess
 import sys
 import shlex
 
 from .hooks import hook_overrides
-from ...contracts import CancelReason, FirewallError
+from ...contracts import FirewallError
 from ...rules import Policy
 from ...state import Store
 
@@ -130,7 +129,8 @@ def approval_routing(native_args, env):
 
 
 def launch_hooks(command, args, native_args, env):
-    from .launcher import run_lock, save_manifest, session_directory, settings_for, stop_owned
+    from .launcher import run_lock, save_manifest, session_directory, settings_for
+    from ..components.launching import finish_session, run_native
 
     validate_hook_args(native_args)
     name, directory, manifest = session_directory(
@@ -211,37 +211,14 @@ def launch_hooks(command, args, native_args, env):
             "Backend activity: coding-agent-firewall codex hooks status --watch (add the same --state-dir if customized).",
             file=sys.stderr,
         )
-        native = None
         try:
             # No model-provider/base-URL/authentication override. Native login,
             # network transport and sandbox stay owned by the installed CLI.
-            native = subprocess.Popen(
+            return run_native(
                 command + ["--no-daemon", "-c", 'web_search="disabled"'] + overrides + native_args, env=env
             )
-            return native.wait()
-        except KeyboardInterrupt:
-            if native is not None:
-                try:
-                    native.wait(timeout=3)
-                except subprocess.TimeoutExpired:
-                    pass
-            return 130
         finally:
-            stop_owned(native)
-            store = Store(directory / "sessions.sqlite3")
-            try:
-                with store.transaction():
-                    bindings = [e["data"] for e in store.history(name) if e["kind"] == "harness_binding"]
-                    if bindings:
-                        manifest["native_session"] = bindings[0]["native_session"]
-                    pending = store.pending(name)
-                    if pending:
-                        store.event(name, "canceled", {"batch": pending["id"], "reason": CancelReason.LAUNCHER_ENDED})
-                        store.set_pending(name, None)
-                observed = any(e["kind"] == "user" for e in store.history(name))
-            finally:
-                store.close()
-            save_manifest(directory, manifest)
+            observed = finish_session(directory, name, manifest)
             print(
                 f"Hook state: {directory}; user callback observed={observed}. This is not complete boundary verification.",
                 file=sys.stderr,

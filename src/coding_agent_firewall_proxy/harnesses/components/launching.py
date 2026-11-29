@@ -142,3 +142,43 @@ def check_configuration(args, env):
         status_text(asyncio.run(reviewer_status())),
         "No model was run and the coding agent was not started; a live session is the only end-to-end check.",
     ]
+
+
+def run_native(argv, *, env, cwd=None):
+    """Run the coding agent to completion; Ctrl+C gives it a moment to exit, then stops it."""
+    native = None
+    try:
+        native = subprocess.Popen(argv, env=env, **({"cwd": cwd} if cwd is not None else {}))
+        return native.wait()
+    except KeyboardInterrupt:
+        if native is not None:
+            try:
+                native.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                pass
+        return 130
+    finally:
+        stop_owned(native)
+
+
+def finish_session(directory, name, manifest):
+    """After the agent exits: bind its native session ID, withdraw any open approval and save
+    the manifest. Returns whether a user instruction was ever recorded."""
+    from ...contracts import CancelReason
+    from ...state import Store
+
+    store = Store(Path(directory) / "sessions.sqlite3")
+    try:
+        with store.transaction():
+            bindings = [e["data"] for e in store.history(name) if e["kind"] == "harness_binding"]
+            if bindings:
+                manifest["native_session"] = bindings[0]["native_session"]
+            pending = store.pending(name)
+            if pending:
+                store.event(name, "canceled", {"batch": pending["id"], "reason": CancelReason.LAUNCHER_ENDED})
+                store.set_pending(name, None)
+        observed = any(e["kind"] == "user" for e in store.history(name))
+    finally:
+        store.close()
+    save_manifest(directory, manifest)
+    return observed

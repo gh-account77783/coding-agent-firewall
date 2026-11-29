@@ -20,10 +20,17 @@ import uuid
 import httpx
 
 from .hooks import MINIMUM_VERSION, launch_arguments, launch_settings, mcp_config
-from ..components.launching import save_manifest, settings_for, state_root, stop_owned, write_private_json
+from ..components.launching import (
+    finish_session,
+    run_native,
+    save_manifest,
+    settings_for,
+    state_root,
+    write_private_json,
+)
 from ..components.messages import CLAUDE_SUBAGENT_NOTICE
 from ..components.native_hooks import CLAUDE, SERVER_NAME
-from ...contracts import CancelReason, FirewallError, loads
+from ...contracts import FirewallError, loads
 from ...rules import Policy, read_small
 from ...state import Store
 
@@ -232,34 +239,10 @@ def run(command, args, native_args, env, name, directory, workspace, manifest):
         f"Backend activity: coding-agent-firewall {CLAUDE.status_hint} (add the same --state-dir if customized).",
     ):
         print(line, file=sys.stderr)
-    native = None
     try:
-        native = subprocess.Popen(
-            command + launch_arguments(settings_path, mcp_path) + native_args, env=env, cwd=workspace
-        )
-        return native.wait()
-    except KeyboardInterrupt:
-        if native is not None:
-            try:
-                native.wait(timeout=3)
-            except subprocess.TimeoutExpired:
-                pass
-        return 130
+        return run_native(command + launch_arguments(settings_path, mcp_path) + native_args, env=env, cwd=workspace)
     finally:
-        stop_owned(native)
-        store = Store(directory / "sessions.sqlite3")
-        try:
-            with store.transaction():
-                bindings = [e["data"] for e in store.history(name) if e["kind"] == "harness_binding"]
-                if bindings:
-                    manifest["native_session"] = bindings[0]["native_session"]
-                pending = store.pending(name)
-                if pending:
-                    store.event(name, "canceled", {"batch": pending["id"], "reason": CancelReason.LAUNCHER_ENDED})
-                    store.set_pending(name, None)
-        finally:
-            store.close()
-        save_manifest(directory, manifest)
+        finish_session(directory, name, manifest)
         print(f"Firewall journal: {directory}", file=sys.stderr)
         if manifest.get("native_session"):
             print(f"Resume: coding-agent-firewall claude resume {manifest['native_session']}", file=sys.stderr)
