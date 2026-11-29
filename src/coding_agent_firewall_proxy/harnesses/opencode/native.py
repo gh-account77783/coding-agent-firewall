@@ -7,6 +7,7 @@ import time
 import uuid
 from pathlib import Path
 
+from ..components.approval_text import headline
 from ..components.messages import SUBAGENT_DENIAL
 from ...contracts import Action, FirewallError, Review, digest, dumps
 from ...reviewing import ReviewService, approval_feedback, rule_confirmation
@@ -172,7 +173,8 @@ class NativeAdapter:
                         "effect": "allow" if approved else "deny",
                         "reason": "You approved this exact action once; native permissions still apply."
                         if approved
-                        else "You denied this exact action. It was not executed.",
+                        else "The user denied this exact action. It was not executed. Do not retry it unless the "
+                        "user asks.",
                     }
             except FirewallError as error:
                 # The failed validation transaction rolled back. Persist the
@@ -184,7 +186,8 @@ class NativeAdapter:
                 raise
         if operation == "cancel":
             reasons = {
-                "dismissed": "You dismissed the approval form. The action was not executed.",
+                "dismissed": "The user dismissed the approval form. The action was not executed. Do not retry it "
+                "unless the user asks.",
                 "expired": "Firewall approval expired. No action was executed.",
                 "unavailable": "Native approval failed or disconnected. No action was executed.",
                 "invalid": "Native approval returned an invalid answer. No action was executed.",
@@ -306,6 +309,7 @@ class NativeAdapter:
             self.store.set_pending(self.session, pending)
             self.store.event(self.session, "waiting_for_user", {"batch": batch["id"]})
             self.store.check_storage(self.session)
+            lines, _ = headline({**pending, "workspace": self.config["workspace"]}, batch["actions"])
             return {
                 "effect": "ask",
                 "batch": batch["id"],
@@ -313,4 +317,6 @@ class NativeAdapter:
                 "recommendation": review.recommendation,
                 "deadline": pending["deadline"],
                 "review_summary": pending["review_summary"],
+                # Same first lines as the Codex and Claude Code forms.
+                "headline": "\n".join(lines),
             }

@@ -57,8 +57,10 @@ bypass hook trust; untrusted hooks are skipped, so startup does not prove covera
 ## Approve inside the Codex terminal
 
 When the reviewer needs your decision, Codex displays a native **Firewall
-approval** form in the same terminal. Review the exact action and recommendation,
-then use arrow keys to choose **Deny** or **Approve once** and press Enter. The form
+approval** form in the same terminal. Like the Claude Code and OpenCode forms, it
+starts with what will run (`Run Bash: rm -rf build?`) and the reviewer's verdict,
+score and reason (or `Your rule: always ask me`); the exact action JSON and details
+follow. Use arrow keys to choose **Deny** or **Approve once** and press Enter. The form
 shows the actual PASS gate score when available and explains why confirmation is
 required (for example, operator `ask` mode or an advisory reviewer). This score is
 experimental, not a measured probability of safety. Deny is listed first. Cancel

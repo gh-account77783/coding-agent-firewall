@@ -1,0 +1,84 @@
+"""One approval headline for every harness form.
+
+Every firewall form starts with the same two lines: what will run, and what the
+reviewer (or an always-ask rule) said. Claude Code shows only about three lines
+of a form, so it stops there plus the choice; Codex and OpenCode show the whole
+text, so the full details follow. Only display text is built here; the exact
+action stays authoritative in the journal.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+import re
+
+from ...contracts import PASS_THRESHOLD, dumps
+
+SUMMARY_LIMIT = 100
+REASON_LIMIT = 120
+KEY_ARGUMENTS = ("command", "cmd", "file_path", "filePath", "path", "url", "query", "prompt", "pattern")
+PATH_ARGUMENTS = ("file_path", "filePath", "path")
+
+
+def printable(text):
+    """Escape control characters only, so paths keep their real backslashes."""
+    return "".join(c if c.isprintable() or c == " " else c.encode("unicode_escape").decode() for c in text)
+
+
+def clip(text, limit):
+    text = " ".join(text.split())
+    return text if len(text) <= limit else text[:limit] + "..."
+
+
+def action_summary(action, workspace=None):
+    """(one line naming the tool and its key argument, whether that shows everything)."""
+    arguments = action.get("arguments")
+    detail, complete = None, False
+    if isinstance(arguments, dict):
+        for key in KEY_ARGUMENTS:
+            if isinstance(arguments.get(key), str):
+                detail = arguments[key]
+                if key in PATH_ARGUMENTS and workspace:
+                    # Display only: paths inside the workspace are shown relative.
+                    try:
+                        relative = Path(detail).relative_to(workspace)
+                        detail = str(relative) if str(relative) != "." else detail
+                    except ValueError:
+                        pass
+                # Complete only when this one argument is all the action carries
+                # (Claude Code's Bash adds a free-text description).
+                complete = set(arguments) <= {key, "description"}
+                break
+        if detail is not None and isinstance(arguments.get("content"), str):
+            detail += f" ({len(arguments['content'])} characters of content)"
+    elif isinstance(arguments, str):
+        detail = arguments  # Custom tools such as a patch carry raw text.
+    if detail is not None:
+        text = printable(detail)
+    elif isinstance(arguments, dict):
+        # No obvious key argument: name the fields; their values stay in the details.
+        text = "{" + ", ".join(printable(str(key)) for key in arguments) + "}"
+    else:
+        text = dumps(arguments)
+    clipped = clip(text, SUMMARY_LIMIT)
+    return f"{action.get('name', 'tool')}: {clipped}", complete and clipped == " ".join(text.split())
+
+
+def verdict_line(saved):
+    review = saved.get("review_summary", "")
+    if "NOT REVIEWED" in review:
+        return "Your rule: always ask me (no model review)."
+    verdict = "Reviewer: " + (saved.get("recommendation") or "unavailable")
+    score = re.search(r"PASS score: ([0-9.]+)", review)
+    if score:
+        verdict += f", score {float(score.group(1)):.2f} (runs on its own above {PASS_THRESHOLD:.2f})"
+    if saved.get("reason"):
+        verdict += ". " + printable(clip(str(saved["reason"]), REASON_LIMIT))
+    return verdict
+
+
+def headline(saved, actions):
+    """([action line, verdict line], whether the action line shows everything)."""
+    summaries = [action_summary(action, saved.get("workspace")) for action in actions]
+    run = "Run " + "; ".join(text for text, _ in summaries) + "?"
+    return [run, verdict_line(saved)], len(summaries) == 1 and summaries[0][1]

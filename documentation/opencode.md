@@ -61,9 +61,10 @@ experimental, not a measured probability of safety.
 
 ## Approve, resume and switch off
 
-A native **Firewall approval** form shows the workspace, recommendation, actual
-PASS gate score when available, why confirmation is required, explanation and
-exact action JSON. The full TUI offers only **Deny** and
+A native **Firewall approval** form starts with the same two lines as the Codex
+and Claude Code forms: what will run and the reviewer's verdict, score and reason
+(or `Your rule: always ask me`). Below them it shows the exact action JSON, PASS gate
+score when available, why confirmation is required, the workspace and the approval ID. The full TUI offers only **Deny** and
 **Approve once**, with no custom-text answer. **Deny** is first. Select **Approve once** to
 release only that action. Esc, Deny, a custom answer such as Y, expired approval,
 changed policy or a newer user task withholds it. Chat Y/N does not approve tools.

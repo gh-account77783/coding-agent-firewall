@@ -206,6 +206,21 @@ def test_form_points_to_the_full_action_when_it_cannot_show_it(tmp_path):
     assert text.endswith("...") and len(text) < 120 and not complete
 
 
+def test_codex_form_starts_with_the_same_headline_then_full_details():
+    saved = {
+        "id": "batch",
+        "actions": [{"name": "Bash", "arguments": {"command": "rm -rf build"}}],
+        "recommendation": "BLOCK",
+        "reason": "Not requested.",
+        "review_summary": "Supervisor recommendation: BLOCK\nRaw normalized PASS score: 0.010000 (gate > 0.95)",
+    }
+    claude = mcp_approval.claude_message(saved, saved["actions"]).splitlines()
+    codex = mcp_approval.codex_message(saved, saved["actions"]).splitlines()
+    assert codex[:2] == claude[:2]
+    assert codex[2].startswith("Approve once = run once. Deny or Esc = deny.")
+    assert '"command":"rm -rf build"' in "\n".join(codex[3:])  # Codex shows the whole message.
+
+
 def test_pending_without_config_lists_waiting_approvals(tmp_path, capsys):
     directory = tmp_path / "claude_one"
     directory.mkdir()
