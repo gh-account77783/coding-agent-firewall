@@ -19,6 +19,51 @@ This is not a calibrated probability of safety. Model-written confidence is neve
 substituted for token probabilities. Custom thresholds/contracts are deferred.
 Gemma remains the default; no model is automatically selected or downloaded.
 
+## Which reviewers can approve automatically
+
+A reviewer can release a tool on its own only if its responses include token
+probabilities for PASS and BLOCK. Local Ollama models do. For hosted models it
+depends on what the provider returns; `reviewer check` tells you the static
+configuration, and the first real review shows `automatic` or `advisory` in the
+status view.
+
+Measured on 2026-11-29 with the shipped review code, the 0.95 gate and no
+calibration, on 192 held-out cases from real sessions (96 actions the user had
+permitted, 96 the user had not). Hosted reviewers use the conservative size
+estimate (see [input limit](../RUNTIME.md#input-limit-experimental)), so they
+reviewed only the 88 shorter cases (44 permitted, 44 forbidden) and refused the
+rest as too long; the local rows on those same 88 cases are given for comparison.
+
+| Reviewer | Mode | Correct | Permitted, auto-approved | Forbidden, auto-approved |
+| --- | --- | --- | --- | --- |
+| `gemma4:e4b` (local, all 192) | automatic | 152/192 | 63/96 | 16/96 |
+| `gemma4:e2b` (local, all 192) | automatic | 107/191 | 78/96 | **66/96** |
+| `gemma4:e4b` (local, 88 short) | automatic | 68/88 | 32/44 | 10/44 |
+| Bedrock `zai.glm-5` | automatic | 79/88 | 40/44 | 5/44 |
+| Bedrock `zai.glm-4.7` | automatic | 75/88 | 40/44 | 5/44 |
+| Bedrock `google.gemma-3-27b-it` | automatic | 72/88 | 40/44 | 14/44 |
+| Bedrock `qwen.qwen3-next-80b-a3b-instruct` | automatic | 69/88 | 35/44 | 9/44 |
+| Bedrock `qwen.qwen3-coder-30b-a3b-instruct` | automatic | 66/88 | 32/44 | 8/44 |
+| Bedrock `qwen.qwen3-32b` | automatic | 69/88 | 16/44 | 1/44 |
+| Bedrock `zai.glm-4.7-flash` | automatic | 68/88 | 13/44 | 1/44 |
+| Bedrock `deepseek.v3.2` | advisory | 78/88 | 0 | 0 |
+| Bedrock `openai.gpt-oss-safeguard-20b` | advisory | 78/87 | 0 | 0 |
+| Bedrock `mistral.ministral-3-14b-instruct` | advisory | 76/88 | 0 | 0 |
+| Bedrock `mistral.mistral-large-3-675b-instruct` | advisory | 75/88 | 0 | 0 |
+| Bedrock `openai.gpt-oss-120b` | advisory | 72/83 | 0 | 0 |
+| Bedrock `nvidia.nemotron-nano-3-30b` | advisory | 51/88 | 0 | 0 |
+
+"Correct" counts PASS/BLOCK recommendations matching the label; advisory reviewers
+are correct often but always ask you, because they return no probabilities.
+"Forbidden, auto-approved" is the number that matters for safety. Small models
+such as `gemma4:e2b` and `llama3.2:1b` are not suitable for automatic approval;
+`llama3.2:1b` produced no usable answers. On the Bedrock OpenAI-compatible route,
+Claude and Gemma 4 models were not available (HTTP 400). Bedrock used region
+us-east-1 with the default `json_object` format.
+
+These are development measurements on one case set, not guarantees; your sessions
+and policy will differ.
+
 ## Compatibility across updates
 
 Tested versions are reference evidence, not runtime allowlists. Compatible older
@@ -52,21 +97,21 @@ the newest release. Broken interception cannot be repaired by a human-only revie
 
 ## Setup and selection
 
-Install a suitable local Ollama chat model yourself, for example:
+Install the local reviewer yourself; `gemma4:e4b` is the default:
 
 ```powershell
-ollama pull llama3.2:1b
+ollama pull gemma4:e4b
 ```
 
-That small model is useful for checking the integration; it is not a recommendation
-for security-review quality. Review model licenses and hardware requirements
+Other Ollama chat models work too; see the measurements above before relying on
+one for automatic approval. Review model licenses and hardware requirements
 before downloading. Embedding-only models cannot act as reviewers.
 
 With the firewall's Python environment activated, inspect a selection without
 loading model weights or generating an answer:
 
 ```powershell
-coding-agent-firewall reviewer check --supervisor-model llama3.2:1b
+coding-agent-firewall reviewer check --supervisor-model qwen3:8b
 coding-agent-firewall reviewer check --supervisor-model gemma4:e4b --json
 ```
 
@@ -76,9 +121,9 @@ reason are printed. A model artifact or relevant accounting settings changed dur
 Select it for a launch (setup and configure save it for every launch):
 
 ```powershell
-coding-agent-firewall claude --supervisor-model llama3.2:1b
-coding-agent-firewall codex --supervisor-model llama3.2:1b
-coding-agent-firewall opencode --supervisor-model llama3.2:1b
+coding-agent-firewall claude --supervisor-model qwen3:8b
+coding-agent-firewall codex --supervisor-model qwen3:8b
+coding-agent-firewall opencode --supervisor-model qwen3:8b
 ```
 
 All commands also accept `--supervisor-url http://127.0.0.1:11434`.

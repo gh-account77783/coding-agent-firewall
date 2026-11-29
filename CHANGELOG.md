@@ -45,6 +45,10 @@ All notable changes to this project are documented here. The format follows
 - The bare `coding-agent-firewall` command prints the available commands instead
   of starting a server.
 - Settings accept a saved `claude_path`, used like `codex_path` and `opencode_path`.
+- The README is rewritten around the native integrations, with a quickstart, and
+  the reviewer guide lists measured automatic-approval results for local and
+  Bedrock reviewers. Setup warns that small models such as `gemma4:e2b` approve
+  most forbidden test actions automatically.
 
 ### Removed
 

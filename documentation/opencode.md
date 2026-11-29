@@ -3,8 +3,7 @@
 The default interactive profile uses **OpenCode V2 full TUI** (reference-tested on
 **2.2.5**), its official
 server/TUI plugin APIs and its native question forms. The coding provider and login
-remain owned by OpenCode. Model traffic does not pass through the firewall HTTP
-proxy. OpenCode V1's provider-proxy profile is retired and was removed from the repository; earlier versions remain in the Git history.
+remain owned by OpenCode; model traffic does not pass through the firewall.
 
 ## Install and start
 

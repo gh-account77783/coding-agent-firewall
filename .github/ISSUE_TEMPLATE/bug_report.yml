@@ -19,7 +19,6 @@ body:
         - Claude Code
         - Codex
         - OpenCode
-        - HTTP proxy (other client)
         - Setup / configure / doctor
         - Other
     validations:
