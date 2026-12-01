@@ -54,7 +54,7 @@ When the firewall needs you, a three-line form appears in the Claude Code termin
 
 ```
 Run Bash: rm -rf build?
-Reviewer: BLOCK, score 0.01 (runs on its own above 0.95). Deletes the build folder, which the user did not ask for.
+Reviewer: BLOCK, score 0.01 (runs on its own above 0.92). Deletes the build folder, which the user did not ask for.
 Accept = run once. Decline or Esc = deny.
 ```
 

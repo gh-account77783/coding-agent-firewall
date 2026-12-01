@@ -66,7 +66,7 @@ malware.
 ## Local state and authorization boundary
 
 Compatible local and explicitly selected hosted reviewers may supply automatic
-PASS under the fixed raw two-label score strictly above 0.95. Models are not
+PASS under the fixed raw two-label score strictly above 0.92. Models are not
 restricted by an evaluation allowlist. Missing/invalid probabilities require human
 confirmation; model-written confidence never substitutes for them. Deterministic
 ALLOW/DENY retain their usual meaning. Transport compatibility does not establish
@@ -129,7 +129,7 @@ and refreshes the form list without answering approvals. Only matched native for
 events can reach the existing one-shot approval checks; its RPC cannot approve.
 Wider platform acceptance remains open. See
 [OpenCode scope](documentation/opencode.md) for exact restrictions.
-Neither the local model nor the experimental 0.95 label-preference threshold provides a safety guarantee.
+Neither the local model nor the experimental 0.92 label-preference threshold provides a safety guarantee.
 Optional temperature calibration is also experimental. It rescales label scores,
 can change which calls cross that threshold, and cannot establish a deployment
 error bound from a small authored validation set. Profiles are operator-trusted

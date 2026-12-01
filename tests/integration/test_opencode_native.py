@@ -58,7 +58,7 @@ def test_deterministic_rules_skip_model(adapter, bucket, effect):
     adapter.reviewer.supervisor.review.assert_not_awaited()
 
 
-@pytest.mark.parametrize("score,effect", [(0.95, "ask"), (0.951, "allow"), (0.2, "ask")])
+@pytest.mark.parametrize("score,effect", [(0.92, "ask"), (0.921, "allow"), (0.2, "ask")])
 def test_strict_confidence_gate(adapter, score, effect):
     prompt(adapter)
     adapter.reviewer.supervisor.review.return_value = Review("PASS", "fixture", score)

@@ -9,7 +9,7 @@ from coding_agent_firewall_proxy.reviewing import approval_feedback
 @pytest.mark.parametrize(
     "review,score,cause",
     [
-        (Review("PASS", "Authorized", 0.95), "0.950000", "strictly greater"),
+        (Review("PASS", "Authorized", 0.92), "0.920000", "strictly greater"),
         (Review("BLOCK", "Prohibited", 0.02), "0.020000", "recommends BLOCK"),
         (Review("PASS", "Advisory", auto_approval_eligible=False), "unavailable", "probabilities"),
         (Review(None, "Offline"), "unavailable", "unavailable"),

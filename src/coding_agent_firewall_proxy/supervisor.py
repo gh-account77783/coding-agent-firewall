@@ -275,7 +275,7 @@ class OllamaSupervisor:
             "metadata_verified": True,
             "mode": "automatic_profile",
             "auto_approval_eligible": True,
-            "status_reason": "Exact-accounting metadata available. Actual review responses must satisfy the fixed >0.95 gate; model quality is not checked at runtime.",
+            "status_reason": "Exact-accounting metadata available. Actual review responses must satisfy the fixed >0.92 gate; model quality is not checked at runtime.",
             "tokenizer_profile": self.counter.profile,
             "shift": False,
             "probability_semantics": "pre_sampling_log_softmax",

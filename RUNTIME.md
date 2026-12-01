@@ -33,7 +33,7 @@ before a later one is denied; there is no atomic approval of a whole response.
      always ask you; the model cannot release them.
    - Otherwise the reviewer judges the call against your task, the session so far
      and your policy. It is released automatically **only** for PASS with a
-     normalized score `P(PASS)/(P(PASS)+P(BLOCK))` strictly above **0.95**, taken
+     normalized score `P(PASS)/(P(PASS)+P(BLOCK))` strictly above **0.92**, taken
      from the model's token probabilities.
    - BLOCK, a lower score, missing or unusable probabilities, a timeout, a
      malformed answer or operator `ask` mode open an approval form. You can
@@ -221,7 +221,7 @@ malformed or incompatible cannot release a tool and asks you instead.
 Calibration is off by default. An operator can select a validated profile (the
 `calibration` setting or `SUPERVISOR_CALIBRATION=PATH`). Temperature scaling
 applies `sigmoid((log_p_pass - log_p_block) / temperature)`; it changes the score,
-never the PASS/BLOCK label, and the gate stays strictly above 0.95. A BLOCK or a
+never the PASS/BLOCK label, and the gate stays strictly above 0.92. A BLOCK or a
 missing probability can never become an automatic release.
 
 Fit a profile from separately labelled, group-disjoint local records:

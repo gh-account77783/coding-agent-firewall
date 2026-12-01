@@ -64,7 +64,7 @@ def main(argv):
             + (
                 "human confirmation"
                 if mode == "ask"
-                else "automatic PASS only with usable raw PASS/BLOCK probabilities strictly above 0.95; otherwise human confirmation"
+                else "automatic PASS only with usable raw PASS/BLOCK probabilities strictly above 0.92; otherwise human confirmation"
             )
         )
         file_location("Operator policy", getattr(args, "policy", None))

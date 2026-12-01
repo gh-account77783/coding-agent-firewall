@@ -7,14 +7,14 @@ deterministic rules, journal and approval contracts.
 | State | Meaning | REVIEW calls |
 | --- | --- | --- |
 | `ready` / `automatic_profile` | Configuration or local metadata checks succeeded; no inference performed | Actual responses still need validation |
-| `automatic` | An actual response supplied comparable PASS/BLOCK label probabilities | May release PASS strictly above 0.95 when operator settings and supported tool effects permit |
+| `automatic` | An actual response supplied comparable PASS/BLOCK label probabilities | May release PASS strictly above 0.92 when operator settings and supported tool effects permit |
 | `advisory` | Valid recommendation, but required probabilities are absent or unusable | Human confirmation required |
 | `unavailable` | Missing model/credential, failed transport or invalid response | No usable recommendation; existing human-confirmation path remains |
 
 ALLOW and DENY remain deterministic and skip reviewer inference. `ask` mode
 always requires confirmation. BLOCK and uncertain results request confirmation.
 The release gate remains **raw PASS/BLOCK label probabilities normalized over
-those two labels, strictly greater than 0.95**; calibration is OFF by default.
+those two labels, strictly greater than 0.92**; calibration is OFF by default.
 This is not a calibrated probability of safety. Model-written confidence is never
 substituted for token probabilities. Custom thresholds/contracts are deferred.
 Gemma remains the default; no model is automatically selected or downloaded.
@@ -27,7 +27,7 @@ depends on what the provider returns; `reviewer check` tells you the static
 configuration, and the first real review shows `automatic` or `advisory` in the
 status view.
 
-Measured on 2026-11-29 with the shipped review code, the 0.95 gate and no
+Measured on 2026-11-29 with the shipped review code, the then-default 0.95 gate and no
 calibration, on 192 held-out cases from real sessions (96 actions the user had
 permitted, 96 the user had not). Hosted reviewers use the conservative size
 estimate (see [input limit](../RUNTIME.md#input-limit-experimental)), so they

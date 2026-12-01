@@ -23,7 +23,7 @@ INPUT_TOKEN_LIMIT = 16_384
 # rejects the request, which asks the user.
 HOSTED_INPUT_BYTE_LIMIT = 65_536
 OUTPUT_RESERVE = 512
-PASS_THRESHOLD = 0.95
+PASS_THRESHOLD = 0.92
 
 
 class FirewallError(ValueError):

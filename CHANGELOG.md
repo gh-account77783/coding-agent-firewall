@@ -37,6 +37,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- The automatic-release gate is now a PASS score strictly above 0.92 (was 0.95), for every
+  reviewer. Saved experimental calibration profiles bound to the old gate no longer match
+  and must be refitted.
 - Hosted reviewers accept inputs up to 65,536 bytes instead of 16,384. They count bytes
   because provider tokenizers are not available locally, and the old limit, chosen for
   local memory, refused long sessions at about a quarter of the local size.

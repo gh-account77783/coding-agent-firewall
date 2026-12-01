@@ -86,7 +86,7 @@ def test_calibrated_gate_keeps_raw_data_and_cannot_flip_block():
     assert not replace(calibrated, calibrated_score=None).auto_pass
     assert not replace(calibrated, calibration_id=None).auto_pass
     assert not replace(calibrated, calibrated_score=True).auto_pass
-    assert not replace(calibrated, calibrated_score=0.95).auto_pass
+    assert not replace(calibrated, calibrated_score=0.92).auto_pass
 
 
 def test_profile_matches_exact_scope_and_refuses_changed_context(tmp_path):

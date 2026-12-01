@@ -496,7 +496,7 @@ def summary(draft):
 
 def approval_step(draft):
     print("\nStanding ALLOW skips review; deterministic DENY cannot be overridden in chat.")
-    print("ask requires human confirmation after review. auto uses the fixed raw score strictly >0.95.")
+    print("ask requires human confirmation after review. auto uses the fixed raw score strictly >0.92.")
     print(
         "Model evaluation is a recommendation, not a permission gate. Missing score data, BLOCK and uncertain verdicts request confirmation."
     )

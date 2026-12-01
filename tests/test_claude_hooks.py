@@ -172,7 +172,7 @@ def test_one_step_form_maps_accept_decline_and_escape():
         "actions": [{"name": "Bash", "arguments": {"command": "rm -rf build", "description": "Clean"}}],
         "recommendation": "BLOCK",
         "reason": "Deletes the build folder, which the user did not ask for.",
-        "review_summary": "Supervisor recommendation: BLOCK\nRaw normalized PASS score: 0.010000 (gate > 0.95)\n"
+        "review_summary": "Supervisor recommendation: BLOCK\nRaw normalized PASS score: 0.010000 (gate > 0.92)\n"
         "Confirmation required: The reviewer recommends BLOCK.",
     }
     outcomes = [
@@ -184,7 +184,7 @@ def test_one_step_form_maps_accept_decline_and_escape():
     lines = seen["message"].splitlines()
     assert lines == [
         "Run Bash: rm -rf build?",
-        "Reviewer: BLOCK, score 0.01 (runs on its own above 0.95). Deletes the build folder, which the user did not "
+        "Reviewer: BLOCK, score 0.01 (runs on its own above 0.92). Deletes the build folder, which the user did not "
         "ask for.",
         "Accept = run once. Decline or Esc = deny.",
     ]
@@ -212,7 +212,7 @@ def test_codex_form_starts_with_the_same_headline_then_full_details():
         "actions": [{"name": "Bash", "arguments": {"command": "rm -rf build"}}],
         "recommendation": "BLOCK",
         "reason": "Not requested.",
-        "review_summary": "Supervisor recommendation: BLOCK\nRaw normalized PASS score: 0.010000 (gate > 0.95)",
+        "review_summary": "Supervisor recommendation: BLOCK\nRaw normalized PASS score: 0.010000 (gate > 0.92)",
     }
     claude = mcp_approval.claude_message(saved, saved["actions"]).splitlines()
     codex = mcp_approval.codex_message(saved, saved["actions"]).splitlines()

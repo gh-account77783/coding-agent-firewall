@@ -52,7 +52,7 @@ def add_arguments(parser):
     parser.add_argument(
         "--supervisor-approval-mode",
         choices=("ask", "auto"),
-        help="ask after every model review, or use the fixed raw >0.95 gate when response data is available; standing rules still apply",
+        help="ask after every model review, or use the fixed raw >0.92 gate when response data is available; standing rules still apply",
     )
 
 

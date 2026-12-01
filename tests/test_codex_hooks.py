@@ -117,7 +117,7 @@ def test_native_pass_and_reported_result(setup):
 
 
 @pytest.mark.parametrize(
-    "recommendation,score,answer", [("PASS", 0.95, "Y"), ("BLOCK", 0.01, "Y"), ("BLOCK", 0.01, "N")]
+    "recommendation,score,answer", [("PASS", 0.92, "Y"), ("BLOCK", 0.01, "Y"), ("BLOCK", 0.01, "N")]
 )
 def test_operator_bound_approval_for_uncertainty_and_block(setup, recommendation, score, answer):
     dialog = Dialog()

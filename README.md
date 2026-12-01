@@ -41,7 +41,7 @@ agent proposes a tool call
    +-- your CONFIRM rule matches  -> you are asked
    +-- your ALLOW rule matches    -> runs, no model call
    `-- anything else              -> reviewer model
-          +-- PASS, score > 0.95  -> runs
+          +-- PASS, score > 0.92  -> runs
           `-- otherwise           -> you are asked (approve this exact call once, or deny)
 ```
 
@@ -55,7 +55,7 @@ agent proposes a tool call
 - **You** answer in a form inside the agent's terminal. An approval covers that one
   call with those exact arguments, once. Typing "yes" in chat approves nothing.
 
-![An approval form in Claude Code: the proposed Write, the reviewer's PASS at 0.89 (below the 0.95 automatic threshold), and Accept or Decline](documentation/images/claude-approval.png)
+![An approval form in Claude Code: the proposed Write, the reviewer's PASS at 0.89 (below the 0.92 automatic threshold), and Accept or Decline](documentation/images/claude-approval.png)
 
 Everything is recorded in a local SQLite journal per conversation. See
 [how decisions work](RUNTIME.md) for rule syntax, limits and privacy.
