@@ -6,7 +6,7 @@ import re
 
 import httpx
 
-from ..contracts import ContextFull, HOSTED_INPUT_BYTE_LIMIT, OUTPUT_RESERVE, Review, digest
+from ..contracts import ContextFull, HOSTED_BYTES_PER_TOKEN, INPUT_TOKEN_LIMIT, OUTPUT_RESERVE, Review, digest
 from .advisory import ADVISORY_SCHEMA, ByteBudget, advisory_messages
 from .http import read_json
 from .advisory import CompatibilityError
@@ -52,7 +52,18 @@ def endpoint(provider, url, region):
 
 class HostedSupervisor:
     def __init__(
-        self, client, *, provider, model, url, region, key_reader, output_format=None, timeout=120, request_scores=True
+        self,
+        client,
+        *,
+        provider,
+        model,
+        url,
+        region,
+        key_reader,
+        output_format=None,
+        timeout=120,
+        request_scores=True,
+        input_token_limit=INPUT_TOKEN_LIMIT,
     ):
         if not isinstance(model, str) or not model.strip() or model == "gemma4:e4b":
             raise CompatibilityError("Select an explicit hosted reviewer model with --supervisor-model.")
@@ -63,7 +74,8 @@ class HostedSupervisor:
         self.output_format = output_format or ("json_schema" if provider == "mistral" else "json_object")
         if self.output_format not in {"json_schema", "json_object", "text"}:
             raise CompatibilityError("Reviewer format must be json_schema, json_object or text.")
-        self.counter = ByteBudget(HOSTED_INPUT_BYTE_LIMIT, profile="hosted-advisory-bytes-v2")
+        self.byte_limit = input_token_limit * HOSTED_BYTES_PER_TOKEN
+        self.counter = ByteBudget(self.byte_limit, profile="hosted-advisory-bytes-v2")
         self.deployment = {
             "provider": provider,
             "model": model,
@@ -76,7 +88,7 @@ class HostedSupervisor:
             "auto_approval_eligible": False,
             "accounting_mode": "conservative_bytes",
             "tokenizer_profile": self.counter.profile,
-            "input_token_limit": HOSTED_INPUT_BYTE_LIMIT,  # Bytes bound tokens from above.
+            "input_token_limit": self.byte_limit,  # Bytes bound tokens from above.
             "output_reserve": OUTPUT_RESERVE,
             "output_contract": "pass-block-logprobs-v1",
             "response_format": self.output_format,
@@ -152,7 +164,7 @@ class HostedSupervisor:
                     None, "Not reviewed: hosted response lacks valid bounded token usage.", auto_approval_eligible=False
                 )
             self.deployment["usage"] = {k: usage[k] for k in ("prompt_tokens", "completion_tokens")}
-            if usage["prompt_tokens"] > HOSTED_INPUT_BYTE_LIMIT:
+            if usage["prompt_tokens"] > self.byte_limit:
                 raise ContextFull("Hosted reviewer reported input beyond the hosted input limit. No tools released.")
             choices = data.get("choices")
             if not isinstance(choices, list) or len(choices) != 1 or not isinstance(choices[0], dict):

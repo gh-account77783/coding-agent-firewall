@@ -37,6 +37,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- The reviewer input limit is 49,152 tokens by default (was 16,384), about 100 tool calls.
+  Choose another size in `setup` or `configure`, which explain what each size means, or
+  with `--supervisor-context-limit` / `SUPERVISOR_CONTEXT_LIMIT`. Hosted reviewers accept
+  4 bytes per token of the limit. Ollama reserves the whole window at load.
 - The automatic-release gate is now a PASS score strictly above 0.92 (was 0.95), for every
   reviewer. Saved experimental calibration profiles bound to the old gate no longer match
   and must be refitted.

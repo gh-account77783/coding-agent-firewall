@@ -64,7 +64,7 @@ def test_bounded_reader_closes_stream_without_reading_rest(mode, reads):
             return httpx.Response(503 if mode == "http_error" else 200, headers=headers, stream=stream)
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
-            supervisor = OllamaSupervisor(client, "http://local")
+            supervisor = OllamaSupervisor(client, "http://local", input_token_limit=16_384)
             if mode in ("valid", "exact"):
                 assert await supervisor.read_json("GET", "/test", limit=64, timeout=1) == {"ok": True}
             else:
@@ -95,7 +95,7 @@ def test_all_supervisor_endpoints_bounded_and_cannot_auto_approve(endpoint):
             return fixture(request)
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
-            supervisor = OllamaSupervisor(client, "http://local")
+            supervisor = OllamaSupervisor(client, "http://local", input_token_limit=16_384)
             supervisor.counter = None if endpoint == "verbose" else fixed_counter(321)
             with (
                 patch("coding_agent_firewall_proxy.supervisor.METADATA_BODY_LIMIT", 1024),
@@ -116,7 +116,7 @@ def prompt(counter=None):
 
 
 def fixed_counter(count):
-    return SimpleNamespace(count=lambda messages: count, profile="test-only")
+    return SimpleNamespace(count=lambda messages: count, profile="test-only", limit=16_384)
 
 
 @pytest.mark.parametrize("count", [16_383, 16_384])
@@ -133,7 +133,7 @@ def test_exact_overflow_never_truncates():
 
 
 def test_exact_counter_accepts_more_bytes_than_token_limit():
-    history = [{"kind": "user", "data": {"text": "abc " * 6000}}]
+    history = [{"kind": "user", "data": {"text": "abc " * 14000}}]  # over the default byte fallback
     with pytest.raises(ContextFull):
         messages_for("test", Policy.load(None, None), history, {})
     result = messages_for("test", Policy.load(None, None), history, {}, counter=fixed_counter(12_000))
@@ -225,7 +225,7 @@ def test_response_count_must_equal_preflight(reported, passes):
     async def run():
         fixture = ModelFixture(reported)
         async with httpx.AsyncClient(transport=httpx.MockTransport(fixture)) as client:
-            supervisor = OllamaSupervisor(client, "http://local")
+            supervisor = OllamaSupervisor(client, "http://local", input_token_limit=16_384)
             supervisor.counter = fixed_counter(321)
             result = await supervisor.review(prompt())
             assert result.auto_pass == passes
@@ -260,7 +260,7 @@ def test_runtime_versions_and_initial_model_digests_are_not_permission_gates(ver
     async def run():
         fixture = ModelFixture(version=version, model_digest=model_digest)
         async with httpx.AsyncClient(transport=httpx.MockTransport(fixture)) as client:
-            supervisor = OllamaSupervisor(client, "http://local")
+            supervisor = OllamaSupervisor(client, "http://local", input_token_limit=16_384)
             supervisor.counter = fixed_counter(321)
             assert await supervisor.context_counter() is supervisor.counter
             assert (await supervisor.review(prompt())).auto_pass
@@ -285,7 +285,7 @@ def test_current_ollama_cached_count_does_not_replace_total(reported, passes):
             return response
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
-            supervisor = OllamaSupervisor(client, "http://local")
+            supervisor = OllamaSupervisor(client, "http://local", input_token_limit=16_384)
             supervisor.counter = fixed_counter(321)
             assert (await supervisor.review(prompt())).auto_pass == passes
 
@@ -298,7 +298,7 @@ def test_exact_overflow_does_not_generate_or_become_human_approval():
     async def run():
         fixture = ModelFixture()
         async with httpx.AsyncClient(transport=httpx.MockTransport(fixture)) as client:
-            supervisor = OllamaSupervisor(client, "http://local")
+            supervisor = OllamaSupervisor(client, "http://local", input_token_limit=16_384)
             supervisor.counter = fixed_counter(16385)
             with pytest.raises(ContextFull):
                 await supervisor.review(prompt())
@@ -312,7 +312,7 @@ def test_metadata_failure_preserves_conservative_fallback():
 
     async def run():
         async with httpx.AsyncClient() as client:
-            supervisor = OllamaSupervisor(client, "http://local")
+            supervisor = OllamaSupervisor(client, "http://local", input_token_limit=16_384)
             supervisor.verify = AsyncMock(side_effect=httpx.ConnectError("offline"))
             assert await supervisor.context_counter() is None
             assert check_budget(prompt()) > 0
@@ -327,7 +327,7 @@ def test_explicitly_validated_versions_use_exact_accounting(version):
 
     async def run():
         async with httpx.AsyncClient(transport=httpx.MockTransport(ModelFixture(version=version))) as client:
-            supervisor = OllamaSupervisor(client, "http://local")
+            supervisor = OllamaSupervisor(client, "http://local", input_token_limit=16_384)
             supervisor.counter = fixed_counter(321)
             assert await supervisor.context_counter() is supervisor.counter
             assert supervisor.deployment["accounting_mode"] == "exact_tokens"
@@ -337,7 +337,7 @@ def test_explicitly_validated_versions_use_exact_accounting(version):
 
 
 def test_budget_errors_distinguish_bytes_from_tokens_and_show_stage():
-    history = [{"kind": "user", "data": {"text": "PRIVATE_TEST_STRING " * 1400}}]
+    history = [{"kind": "user", "data": {"text": "PRIVATE_TEST_STRING " * 3000}}]
     with pytest.raises(ContextFull) as fallback:
         messages_for("test", Policy.load(None, None), history, {}, stage="before upstream")
     message = str(fallback.value)

@@ -130,7 +130,7 @@ def check_budget(messages: list[dict], counter=None, *, stage="supervisor input"
     # Offline / unsupported deployments retain the old conservative bound for
     # deterministic rules. Model auto-approval requires the exact counter below.
     count = counter.count(messages) if counter is not None else conservative_count(messages)
-    limit = getattr(counter, "limit", INPUT_TOKEN_LIMIT)  # A byte budget carries its own limit.
+    limit = getattr(counter, "limit", INPUT_TOKEN_LIMIT)  # Each counter carries the selected limit.
     if count > limit:
         if counter is None:
             raise ContextFull(
@@ -142,7 +142,7 @@ def check_budget(messages: list[dict], counter=None, *, stage="supervisor input"
             )
         raise ContextFull(
             f"Supervisor context budget reached at {stage}: exact rendered input tokens={count:,}, "
-            f"experimental limit={INPUT_TOKEN_LIMIT:,}. "
+            f"configured limit={limit:,}. "
             "Create/select a new session if history is full; if the first request is oversized, reduce its supplied context. "
             "No history was truncated."
         )
@@ -157,6 +157,7 @@ class OllamaSupervisor:
         model: str = "gemma4:e4b",
         timeout: float = 120,
         calibration_path: Path | None = None,
+        input_token_limit: int = INPUT_TOKEN_LIMIT,
     ):
         parsed = httpx.URL(url)
         if (
@@ -172,6 +173,7 @@ class OllamaSupervisor:
         self.counter = None
         self._identity = None
         self.calibration_path = calibration_path
+        self.input_token_limit = input_token_limit
         if calibration_path is not None:
             TemperatureCalibration.load(calibration_path)  # Explicit invalid configuration fails startup.
 
@@ -248,16 +250,17 @@ class OllamaSupervisor:
             )
             try:
                 self.counter = await asyncio.to_thread(GemmaCounter, verbose["model_info"])
+                self.counter.limit = self.input_token_limit
             except (ValueError, KeyError, TypeError):
                 self.counter = None  # Unknown tokenizer uses the explicit byte budget.
         from .reviewers.advisory import ByteBudget
 
         if self.counter is None or isinstance(self.counter, ByteBudget):
-            profile, self.counter = advisory_profile(version.get("version"), info)
+            profile, self.counter = advisory_profile(version.get("version"), info, self.input_token_limit)
             self.deployment.update(model=self.model, digest=model["digest"], ollama=version.get("version"), **profile)
             self._identity = identity
             return
-        if not contexts or max(contexts) < INPUT_TOKEN_LIMIT + OUTPUT_RESERVE:
+        if not contexts or max(contexts) < self.input_token_limit + OUTPUT_RESERVE:
             raise CompatibilityError("Selected local model's advertised context is insufficient.")
         self.deployment = {
             "model": self.model,
@@ -265,8 +268,8 @@ class OllamaSupervisor:
             "ollama": version["version"],
             "template_hash": digest(info.get("template", "")),
             "context": max(contexts),
-            "num_ctx": INPUT_TOKEN_LIMIT + OUTPUT_RESERVE,
-            "input_token_limit": INPUT_TOKEN_LIMIT,
+            "num_ctx": self.input_token_limit + OUTPUT_RESERVE,
+            "input_token_limit": self.input_token_limit,
             "output_reserve": OUTPUT_RESERVE,
             "accounting_mode": "exact_tokens",
             "think": False,

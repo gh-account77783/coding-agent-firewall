@@ -62,7 +62,7 @@ def answers(monkeypatch, values):
 def local_setup(monkeypatch, *, extra_rules=None):
     inputs = ["claude", "", "1", "", "llama3.2:1b", "1"]
     inputs += extra_rules or ["1"]
-    inputs += ["1", "Y"]
+    inputs += ["1", "", "Y"]
     pending = answers(monkeypatch, inputs)
     assert onboarding.wizard() == 0
     assert list(pending) == []
@@ -76,7 +76,7 @@ def test_first_setup_starter_and_full_reconfiguration_preserve_custom_policy(mon
     policy.write_text("Only edit my notes.", encoding="utf-8")
     rules = Path(first["rules"])
     before_rules = rules.read_bytes()
-    pending = answers(monkeypatch, ["", "", "1", "", "", "1", "1", "", "Y"])
+    pending = answers(monkeypatch, ["", "", "1", "", "", "1", "1", "", "", "Y"])
     assert onboarding.wizard() == 0
     assert list(pending) == []
     second = settings.load_settings()
@@ -98,7 +98,7 @@ def test_rule_editor_and_sample_use_actual_matcher(monkeypatch, capsys):
 def test_local_hosted_and_back_require_model_and_preserve_policy(monkeypatch):
     original = local_setup(monkeypatch)
     # All screens are revisited, including policy, rules and approval behavior.
-    pending = answers(monkeypatch, ["", "", "2", "Y", "", "mistral-small-latest", "", "1", "", "1", "1", "", "Y"])
+    pending = answers(monkeypatch, ["", "", "2", "Y", "", "mistral-small-latest", "", "1", "", "1", "1", "", "", "Y"])
     assert onboarding.wizard() == 0
     assert list(pending) == []
     hosted = settings.load_settings()
@@ -106,7 +106,7 @@ def test_local_hosted_and_back_require_model_and_preserve_policy(monkeypatch):
     assert hosted["supervisor_key_env"] == "MISTRAL_API_KEY"
     assert hosted["policy"] == original["policy"]
     assert hosted["rules"] == original["rules"]
-    pending = answers(monkeypatch, ["", "", "1", "", "llama3.2:1b", "1", "1", "", "Y"])
+    pending = answers(monkeypatch, ["", "", "1", "", "llama3.2:1b", "1", "1", "", "", "Y"])
     assert onboarding.wizard() == 0
     assert list(pending) == []
     local = settings.load_settings()
@@ -121,7 +121,7 @@ def test_credential_cancellation_does_not_write_secret_or_settings(monkeypatch):
     monkeypatch.setattr(onboarding.getpass, "getpass", lambda prompt: "private-key")
     writes = []
     monkeypatch.setattr(credentials, "write", lambda *args: writes.append(args))
-    answers(monkeypatch, ["", "", "2", "Y", "", "mistral-small-latest", "", "2", "1", "1", "", "N"])
+    answers(monkeypatch, ["", "", "2", "Y", "", "mistral-small-latest", "", "2", "1", "1", "", "", "N"])
     assert onboarding.wizard() == 0
     assert writes == []
     assert (settings.config_directory() / "settings.json").read_bytes() == before
@@ -138,7 +138,7 @@ def test_failed_save_rolls_back_new_secret_and_generated_files(monkeypatch):
     monkeypatch.setattr(credentials, "write", lambda *args: writes.append(args))
     monkeypatch.setattr(credentials, "delete", lambda *args: deletes.append(args))
     monkeypatch.setattr(onboarding, "save_settings", lambda data: (_ for _ in ()).throw(OSError()))
-    answers(monkeypatch, ["", "", "2", "Y", "", "mistral-small-latest", "", "2", "2", "1", "", "Y"])
+    answers(monkeypatch, ["", "", "2", "Y", "", "mistral-small-latest", "", "2", "2", "1", "", "", "Y"])
     with pytest.raises(OSError):
         onboarding.wizard()
     assert len(writes) == len(deletes) == 1
@@ -248,7 +248,9 @@ def test_doctor_metadata_has_no_generation_and_hides_credentials(monkeypatch, ca
     monkeypatch.setattr(claude, "command_for", lambda path=None: ["claude"])
     monkeypatch.setattr(claude, "installed_version", lambda command, env: (2, 1, 332))
     assert onboarding.main(["doctor"]) == 0
-    assert "Fixture metadata" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "Fixture metadata" in out
+    assert "Reviewer context limit: The reviewer can read up to 49,152 tokens of the session, about 100 tool calls." in out
 
 
 def test_noninteractive_setup_refuses_without_creating_files(monkeypatch):
@@ -310,7 +312,7 @@ def test_unavailable_credential_store_offers_environment_before_key_entry(monkey
     monkeypatch.setattr(credentials, "backend", unavailable)
     monkeypatch.setattr(onboarding.getpass, "getpass", lambda prompt: pytest.fail("Must not collect an unsavable key"))
     pending = answers(
-        monkeypatch, ["claude", "", "2", "Y", "", "mistral-small-latest", "1", "2", "1", "", "1", "1", "1", "Y"]
+        monkeypatch, ["claude", "", "2", "Y", "", "mistral-small-latest", "1", "2", "1", "", "1", "1", "1", "", "Y"]
     )
     assert onboarding.wizard() == 0
     assert list(pending) == []
@@ -389,6 +391,7 @@ def test_final_menu_revisits_policy_and_rules_without_losing_unsaved_drafts(monk
             "2",
             "1",
             "ask",
+            "",
             "Change policy",
             "1",
             "Change permissions",
@@ -418,7 +421,7 @@ def test_failed_step_retries_without_discarding_prior_choices(monkeypatch, capsy
         draft.update(supervisor_provider="ollama", supervisor_model="llama3.2:1b")
 
     monkeypatch.setattr(onboarding, "reviewer_step", reviewer)
-    pending = answers(monkeypatch, ["Retry this step", "1", "1", "ask", "Save configuration"])
+    pending = answers(monkeypatch, ["Retry this step", "1", "1", "ask", "", "Save configuration"])
     assert onboarding.wizard() == 0 and len(calls) == 2
     assert list(pending) == []
     assert "Fixture endpoint invalid" in capsys.readouterr().out

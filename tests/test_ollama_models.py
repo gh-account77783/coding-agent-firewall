@@ -59,7 +59,7 @@ class LocalModel:
 def run_review(fixture, inspect=None):
     async def run():
         async with httpx.AsyncClient(transport=httpx.MockTransport(fixture)) as client:
-            supervisor = OllamaSupervisor(client, "http://local", "llama3.2:1b")
+            supervisor = OllamaSupervisor(client, "http://local", "llama3.2:1b", input_token_limit=16_384)
             counter = await supervisor.context_counter()
             messages = messages_for("session", Policy.load(None, None), [], {}, counter=counter)
             review = await supervisor.review(messages)
@@ -166,7 +166,7 @@ def test_preflight_overflow_does_not_generate_or_drop_history():
 
     async def run():
         async with httpx.AsyncClient(transport=httpx.MockTransport(fixture)) as client:
-            supervisor = OllamaSupervisor(client, "http://local", "llama3.2:1b")
+            supervisor = OllamaSupervisor(client, "http://local", "llama3.2:1b", input_token_limit=16_384)
             counter = await supervisor.context_counter()
             with pytest.raises(ContextFull, match="NOT a measured token count"):
                 messages_for(
@@ -182,7 +182,7 @@ def test_changed_native_artifact_refuses_reuse():
 
     async def run():
         async with httpx.AsyncClient(transport=httpx.MockTransport(fixture)) as client:
-            supervisor = OllamaSupervisor(client, "http://local", "llama3.2:1b")
+            supervisor = OllamaSupervisor(client, "http://local", "llama3.2:1b", input_token_limit=16_384)
             await supervisor.context_counter()
             fixture.model["digest"] = "changed"
             result = await supervisor.review(messages_for("session", Policy.load(None, None), [], {}))

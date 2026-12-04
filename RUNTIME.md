@@ -178,19 +178,34 @@ the journal.
 ## Input limit (experimental)
 
 The whole reviewer input (system prompt, policy, session and proposed call) is
-limited to **16,384 tokens**, with 512 output tokens reserved and Ollama asked for
-a 16,896-token context. On a local Gemma 4 model with readable tokenizer metadata
-the count is exact. Other local models use a conservative byte estimate (UTF-8
-bytes plus 1,024) against the same 16,384, which stops well before 16,384 real
-tokens. Hosted reviewers cannot count tokens locally, so they also count bytes, but
-against **65,536 bytes**: text runs at about 3.5 bytes per token, so that admits
-roughly the sessions a local model accepts. A provider that cannot take an input
-rejects it, and you are asked.
+limited to **49,152 tokens** by default, with 512 output tokens reserved and Ollama
+asked for a 49,664-token context. Choose another limit (8,192 to 131,072 tokens) in
+`setup` or `configure`, with `--supervisor-context-limit` (for example `32k`) or with
+`SUPERVISOR_CONTEXT_LIMIT`; setup shows what each size means.
+
+The reviewer reads a compact record: your messages and each tool call with its
+arguments, not file contents or command output (results are recorded as hashes).
+Measured on realistic Claude Code sessions, that is about 470 tokens per tool call,
+so 16K holds about 30 tool calls, 48K about 100 and 128K about 280. Calls allowed
+by your rules are recorded too, because later decisions can depend on them.
+
+Ollama reserves the whole window when it loads the model, whatever the session's
+size. For a Gemma 4 E4B reviewer that is about 3.4 GB of GPU memory at 16K, 4.0 GB
+at 48K and 5.2 GB at 128K. If the window does not fit with Ollama's 1 GiB safety
+margin, part of the model runs on the CPU and every review gets slower.
+
+On a local Gemma 4 model with readable tokenizer metadata the count is exact.
+Other local models use a conservative byte estimate (UTF-8 bytes plus 1,024)
+against the same number, which stops well before that many real tokens. Hosted
+reviewers cannot count tokens locally, so they count bytes against **4 bytes per
+token** of the limit (196,608 bytes at the default): text runs at about 3.5 bytes
+per token, so that admits roughly the sessions a local model accepts. A provider
+that cannot take an input rejects it, and you are asked.
 
 Over the limit, review is refused as a technical error and that tool is not
 released. History is never truncated or summarized. Long sessions eventually need
-a new conversation for guarded work. The limit is a starting point chosen for
-laptop memory, not a quality-tuned optimum.
+a new conversation for guarded work. The default fits a 6 GB GPU; it is not a
+quality-tuned optimum. Reviewers may ask more often in very long sessions.
 
 ## Journal, privacy and limits
 
@@ -209,7 +224,7 @@ to bug reports. Normal logs omit user text, tool arguments and model reasons.
 | One tool call including its arguments | 256 KiB |
 | Policy or rules file | 64 KiB each |
 | Rules per bucket | 256 |
-| Reviewer input | 16,384 tokens (local, exact) or the byte estimates above (65,536 bytes hosted) |
+| Reviewer input | 49,152 tokens by default, configurable (local, exact) or the byte estimates above (4 bytes per token hosted) |
 | Journal per conversation | 64 MiB |
 | Review deadline | 120 seconds (Claude Code, OpenCode), 30 seconds (Codex); a timeout asks you |
 

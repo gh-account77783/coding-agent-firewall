@@ -8,6 +8,7 @@ import re
 from dotenv import dotenv_values
 
 from ..config import positive_float_from_env
+from ..contracts import FirewallError, input_token_limit
 from ..rules import read_small
 from ..supervisor import OllamaSupervisor
 from .hosted import HostedSupervisor, PROVIDERS
@@ -16,9 +17,9 @@ from .advisory import CompatibilityError
 
 # The fine-tuned firewall reviewer's Ollama tag; empty until it is published.
 FINE_TUNED_MODEL = ""
-# Measured with Ollama 0.40.19 at the firewall's 16,896-token context on an RTX 4050 laptop GPU.
+# Measured with Ollama 0.40.19 on an RTX 4050 laptop GPU at the default 48K context (49,664 with output).
 FINE_TUNED_RESOURCES = (
-    "Needs about 5.3 GB of disk. While reviewing it uses about 3.5 GB of GPU memory plus about "
+    "Needs about 5.3 GB of disk. At the default 48K context it uses about 4 GB of GPU memory plus about "
     "3 GB of system RAM; without a GPU, plan for about 8 GB of free RAM and slower reviews."
 )
 SMALL_MODEL_WARNING = (
@@ -26,7 +27,7 @@ SMALL_MODEL_WARNING = (
     "use gemma4:e4b or larger, or approval mode ask."
 )
 
-EXTRA_FIELDS = ("provider", "env_file", "key_env", "region", "format", "credential_ref", "approval_mode")
+EXTRA_FIELDS = ("provider", "env_file", "key_env", "region", "format", "credential_ref", "approval_mode", "context_limit")
 KEY_ENVIRONMENTS = {
     "mistral": "MISTRAL_API_KEY",
     "bedrock": "AMAZON_BEDROCK_API_KEY",
@@ -58,6 +59,10 @@ def add_arguments(parser):
         "--supervisor-approval-mode",
         choices=("ask", "auto"),
         help="ask after every model review, or use the fixed raw >0.92 gate when response data is available; standing rules still apply",
+    )
+    parser.add_argument(
+        "--supervisor-context-limit",
+        help="reviewer input limit in tokens, such as 48k (default 49152); a fuller session is refused, never cut",
     )
 
 
@@ -194,6 +199,10 @@ def _create_reviewer(client, config=None, *, env=None):
     timeout = config.get("review_timeout") or positive_float_from_env("SUPERVISOR_TIMEOUT_SECONDS", 120)
     model = config.get("supervisor_model")
     calibration = config.get("supervisor_calibration")
+    try:
+        limit = input_token_limit(config.get("supervisor_context_limit"))
+    except FirewallError as exc:
+        raise CompatibilityError(str(exc)) from None
     if provider == "ollama":
         return OllamaSupervisor(
             client,
@@ -201,6 +210,7 @@ def _create_reviewer(client, config=None, *, env=None):
             model or "gemma4:e4b",
             timeout,
             calibration_path=Path(calibration) if calibration else None,
+            input_token_limit=limit,
         )
     if calibration:
         raise CompatibilityError("Hosted reviewers cannot use a local Gemma calibration profile.")
@@ -213,5 +223,6 @@ def _create_reviewer(client, config=None, *, env=None):
         timeout=timeout,
         key_reader=key_reader(config, provider, env),
         output_format=config.get("supervisor_format"),
+        input_token_limit=limit,
         request_scores=(config.get("supervisor_approval_mode") or "auto") == "auto",
     )

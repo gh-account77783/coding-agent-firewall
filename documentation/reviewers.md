@@ -80,7 +80,7 @@ validate their own complete output, token usage and probabilities. They do not
 test judgment correctness, calibration or known-answer questions.
 
 The detailed local reference measurements used Ollama **0.40.16**, including the
-Gemma tokenizer/template, 16,384-token input boundary, 16,896-token context and
+Gemma tokenizer/template, the then-default 16,384-token input boundary, 16,896-token context and
 prefix caching. Maintainer live checks and recorded-response contracts are
 separate from user startup.
 Two bounded actual Gemma reviews on **0.40.18** also passed exact input accounting
@@ -145,7 +145,8 @@ rather than exact tokens. Native requests disable truncation and context shiftin
 the reported input token count must be present and within the effective input
 limit. History, operator policy and exact actions are never shortened to fit.
 
-The maximum allocation remains 16,896 tokens: 16,384 input and 512 output. A model
+The allocation is the selected input limit plus 512 output tokens: 49,664 tokens at
+the default 49,152 (see [input limit](../RUNTIME.md#input-limit-experimental)). A model
 with a smaller advertised text context receives a smaller allocation and input
 budget. Small models or conservative accounting can refuse long sessions earlier.
 These checks do not prove model judgment quality or make the score calibrated.

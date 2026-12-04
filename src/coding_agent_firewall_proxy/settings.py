@@ -8,7 +8,7 @@ from pathlib import Path
 import sys
 import tempfile
 
-from .contracts import FirewallError, loads
+from .contracts import HOSTED_BYTES_PER_TOKEN, FirewallError, input_token_limit, loads
 from .rules import read_small
 
 
@@ -22,8 +22,11 @@ REVIEW_FIELDS = (
     "format",
     "credential_ref",
     "approval_mode",
+    "context_limit",
     "calibration",
 )
+# Operator choices that do not depend on the reviewer destination survive a provider switch.
+KEPT_ON_PROVIDER_CHANGE = ("supervisor_approval_mode", "supervisor_context_limit")
 FIELDS = {
     "rules": "FIREWALL_RULES",
     "policy": "FIREWALL_POLICY",
@@ -70,6 +73,7 @@ def validate_settings(data):
             raise FirewallError("Saved file paths must be absolute.")
     if data.get("supervisor_approval_mode", "auto") not in ("ask", "auto"):
         raise FirewallError("Approval mode must be ask or auto.")
+    input_token_limit(data.get("supervisor_context_limit"))
 
 
 def atomic_write(path, content):
@@ -112,7 +116,7 @@ def launch_defaults(args, previous=None, *, env=None):
         if getattr(args, field, None) is not None:
             continue
         if field in previous and not (
-            changed and field.startswith("supervisor_") and field != "supervisor_approval_mode"
+            changed and field.startswith("supervisor_") and field not in KEPT_ON_PROVIDER_CHANGE
         ):
             value = previous[field]
         elif variable in env:
@@ -120,7 +124,7 @@ def launch_defaults(args, previous=None, *, env=None):
         elif (
             changed
             and field.startswith("supervisor_")
-            and field not in ("supervisor_provider", "supervisor_approval_mode")
+            and field not in ("supervisor_provider", *KEPT_ON_PROVIDER_CHANGE)
         ):
             value = ""
         else:
@@ -135,3 +139,28 @@ def launch_defaults(args, previous=None, *, env=None):
         if hasattr(args, field) and getattr(args, field) is None and saved.get(field):
             setattr(args, field, saved[field])
     return args
+
+
+# Measured on realistic Claude Code sessions: the reviewer record costs about 470 tokens per
+# tool call (arguments and outcomes; results are only hashed) plus about 900 fixed tokens.
+TOKENS_PER_TOOL_CALL = 470
+FIXED_REVIEW_TOKENS = 900
+
+
+def tool_calls_for(limit):
+    """Approximate tool calls a reviewer input limit holds, rounded to tens."""
+    return int(max(0, round((limit - FIXED_REVIEW_TOKENS) / TOKENS_PER_TOOL_CALL, -1)))
+
+
+def context_limit_meaning(limit):
+    """Plain-language meaning of a reviewer input limit, shown wherever the setting is shown."""
+    calls = tool_calls_for(limit)
+    gpu = 3.15 + limit * 16 / 1024 / 1024  # Gemma 4 E4B: weights plus 16 KiB of attention cache per token
+    return (
+        f"The reviewer can read up to {limit:,} tokens of the session, about {calls} tool calls. "
+        "It reads your messages and each tool call with its arguments, not file contents or command output. "
+        "When the session no longer fits, guarded work stops and you start a new session; history is never cut. "
+        f"Ollama reserves this whole window when it loads the model: about {gpu:.1f} GB of GPU memory for a "
+        "Gemma 4 E4B reviewer. Larger limits use more memory and make reviews slower; if they do not fit, "
+        f"Ollama runs part of the model on the CPU. Hosted reviewers accept up to {limit * HOSTED_BYTES_PER_TOKEN:,} bytes."
+    )

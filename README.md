@@ -108,7 +108,8 @@ coding-agent-firewall claude --check     # or codex/opencode: install, rules and
   agents, and no OS-level interception: anything that runs outside the agent's tool
   calls (a script the agent started earlier, a browser) is not seen.
 - MCP tools and unfamiliar tools are always asked about unless you ALLOW them.
-- The reviewer input is limited to 16,384 tokens. Very long sessions are refused
+- The reviewer input is limited to 49,152 tokens by default (about 100 tool calls;
+  choose another size in `setup` or `configure`). Very long sessions are refused
   rather than truncated; start a new conversation.
 - Journals hold plaintext instructions and tool arguments, which can include
   secrets. Keep them out of bug reports.

@@ -18,7 +18,7 @@ def is_remote_model(model: dict, info: dict) -> bool:
     return any(item.get(key) for item in (model, info) for key in ("remote_model", "remote_host"))
 
 
-def advisory_profile(version: str, info: dict) -> tuple[dict, ByteBudget]:
+def advisory_profile(version: str, info: dict, limit: int = INPUT_TOKEN_LIMIT) -> tuple[dict, ByteBudget]:
     caps = info.get("capabilities")
     if caps is not None and (
         not isinstance(caps, list) or "completion" not in caps or any(not isinstance(c, str) for c in caps)
@@ -32,7 +32,7 @@ def advisory_profile(version: str, info: dict) -> tuple[dict, ByteBudget]:
     context = metadata.get(str(architecture) + ".context_length")
     if type(context) is not int or context <= 0:
         context = min(contexts) if contexts else 0
-    num_ctx = min(context, INPUT_TOKEN_LIMIT + OUTPUT_RESERVE)
+    num_ctx = min(context, limit + OUTPUT_RESERVE)
     if num_ctx <= OUTPUT_RESERVE + 1024:
         raise CompatibilityError("Selected model has insufficient advertised text context.")
     think = None

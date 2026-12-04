@@ -357,7 +357,7 @@ def test_setup_recommends_packs_and_reconfigure_preselects_current(monkeypatch, 
         return list(default)
 
     monkeypatch.setattr(onboarding, "choose_packs", packs)
-    pending = answers(monkeypatch, ["claude", "", "1", "", "llama3.2:1b", "1", "1", "1", "Y"])
+    pending = answers(monkeypatch, ["claude", "", "1", "", "llama3.2:1b", "1", "1", "1", "", "Y"])
     assert onboarding.wizard() == 0
     assert list(pending) == []
     saved = json.loads(Path(settings.load_settings()["rules"]).read_text())
@@ -367,7 +367,7 @@ def test_setup_recommends_packs_and_reconfigure_preselects_current(monkeypatch, 
     monkeypatch.setattr(
         onboarding, "choose_packs", lambda titles, default: seen.append(list(default)) or ["agent-state"]
     )
-    pending = answers(monkeypatch, ["", "", "1", "", "llama3.2:1b", "1", "1", "1", "Y"])
+    pending = answers(monkeypatch, ["", "", "1", "", "llama3.2:1b", "1", "1", "1", "", "Y"])
     assert onboarding.wizard() == 0
     assert seen[-1] == recommended_packs()
     saved = json.loads(Path(settings.load_settings()["rules"]).read_text())

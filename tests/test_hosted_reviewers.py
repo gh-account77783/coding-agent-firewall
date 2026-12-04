@@ -119,7 +119,9 @@ def test_hosted_input_overflow_is_refused_before_dispatch():
 
     async def run():
         async with httpx.AsyncClient(transport=httpx.MockTransport(fixture)) as client:
-            reviewer = create_reviewer(client, config(), env={"REVIEWER_KEY": "review-only-key"})
+            reviewer = create_reviewer(
+                client, {**config(), "supervisor_context_limit": "16k"}, env={"REVIEWER_KEY": "review-only-key"}
+            )
             with pytest.raises(ContextFull):
                 await reviewer.review(
                     [{"role": "system", "content": "Guard."}, {"role": "user", "content": "x" * 70000}]
@@ -144,7 +146,7 @@ def test_hosted_sessions_beyond_the_local_limit_are_still_reviewed():
 
 def test_reported_overflow_is_not_a_human_override():
     fixture = HostedFixture()
-    fixture.body["usage"]["prompt_tokens"] = 65537
+    fixture.body["usage"]["prompt_tokens"] = 49_152 * 4 + 1  # beyond the default hosted byte budget
     with pytest.raises(ContextFull):
         evaluate(fixture)
 

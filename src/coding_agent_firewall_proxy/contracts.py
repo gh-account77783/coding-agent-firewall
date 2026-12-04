@@ -12,22 +12,37 @@ MAX_BODY = 16 * 1024 * 1024
 MAX_ARGUMENTS = 256 * 1024
 MAX_CALLS = 32
 MAX_CONFIG = 64 * 1024
-# Experimental operational cap: reduce the allocation after the 100K-configured
-# probe hit low RAM. 16K completed synthetically; real guard quality is unvalidated.
-# Includes the entire rendered supervisor input, not only user text. See RUNTIME.md.
-INPUT_TOKEN_LIMIT = 16_384
+# Default reviewer input limit, covering the entire rendered supervisor input. Operators
+# can choose another in setup (supervisor_context_limit). 48K fits the fine-tuned E4B
+# reviewer entirely on a 6 GB GPU (about 4 GB); Ollama reserves the whole window at load.
+INPUT_TOKEN_LIMIT = 49_152
+INPUT_TOKEN_LIMIT_RANGE = (8_192, 131_072)
 # Hosted reviewers cannot count tokens locally, so they count UTF-8 bytes (+1,024), an
-# upper bound on tokens. The 16,384 limit above was chosen for local memory; applied to
-# bytes it cut hosted sessions at about a quarter of that. Text runs at about 3.5 bytes
-# per token, so this admits roughly the same sessions; a provider that cannot take it
+# upper bound on tokens. Text runs at about 3.5 bytes per token, so 4 bytes per token of
+# the selected limit admits roughly the same sessions; a provider that cannot take it
 # rejects the request, which asks the user.
-HOSTED_INPUT_BYTE_LIMIT = 65_536
+HOSTED_BYTES_PER_TOKEN = 4
 OUTPUT_RESERVE = 512
 PASS_THRESHOLD = 0.92
 
 
 class FirewallError(ValueError):
     """A technical failure, never a human-overridable authorization decision."""
+
+
+def input_token_limit(value=None) -> int:
+    """The operator's reviewer input limit in tokens: empty means the default; "48k" means 49,152."""
+    if value is None or value == "":
+        return INPUT_TOKEN_LIMIT
+    text = str(value).strip().lower().replace(",", "").replace("_", "")
+    number = text[:-1] if text.endswith("k") else text
+    low, high = INPUT_TOKEN_LIMIT_RANGE
+    if not number.isascii() or not number.isdigit():
+        raise FirewallError("Reviewer context limit must be a number of tokens such as 49152 or 48k.")
+    limit = int(number) * (1024 if text.endswith("k") else 1)
+    if not low <= limit <= high:
+        raise FirewallError(f"Reviewer context limit must be between {low:,} and {high:,} tokens.")
+    return limit
 
 
 class ContextFull(FirewallError):

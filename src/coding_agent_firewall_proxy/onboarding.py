@@ -26,7 +26,17 @@ from .contracts import FirewallError, dumps
 from .reviewers.factory import KEY_ENVIRONMENTS, add_arguments, create_reviewer
 from .reviewers.hosted import PROVIDERS
 from .rules import BUCKETS, DEFAULT_RULES, Policy, read_small, validate_rules
-from .settings import FIELDS, atomic_write, config_directory, launch_defaults, load_settings, save_settings
+from .settings import (
+    FIELDS,
+    KEPT_ON_PROVIDER_CHANGE,
+    atomic_write,
+    config_directory,
+    context_limit_meaning,
+    tool_calls_for,
+    launch_defaults,
+    load_settings,
+    save_settings,
+)
 
 STYLE = questionary.Style(
     [
@@ -178,7 +188,7 @@ def reviewer_step(draft):
     provider = choose("Reviewer provider", list(PROVIDERS), draft.get("supervisor_provider"))
     if provider != draft.get("supervisor_provider"):
         for field in FIELDS:
-            if field.startswith("supervisor_") and field != "supervisor_approval_mode":
+            if field.startswith("supervisor_") and field not in KEPT_ON_PROVIDER_CHANGE:
                 draft.pop(field, None)
     draft["supervisor_provider"] = provider
     secret = None
@@ -491,6 +501,10 @@ def summary(draft):
             print(f"  {key} = {value}")
     if draft.get("supervisor_credential_ref"):
         print("  credential = OS credential reference")
+    from .contracts import input_token_limit
+
+    limit = input_token_limit(draft.get("supervisor_context_limit"))
+    print("  Reviewer context limit: " + context_limit_meaning(limit))
     for field, variable in FIELDS.items():
         if variable in os.environ:
             print(f"  Override active: {variable} overrides saved {field} on fresh launches.")
@@ -510,6 +524,28 @@ def approval_step(draft):
     )
 
 
+CONTEXT_CHOICES = (16_384, 32_768, 49_152, 65_536, 131_072)
+
+
+def context_step(draft):
+    from .contracts import INPUT_TOKEN_LIMIT, input_token_limit
+
+    current = input_token_limit(draft.get("supervisor_context_limit"))
+    print("\nHow much of a session the reviewer can read.")
+    print(context_limit_meaning(current))
+    options = sorted({*CONTEXT_CHOICES, current})
+    names = {
+        str(limit): f"{limit // 1024}K tokens"
+        + (" (Recommended default)" if limit == INPUT_TOKEN_LIMIT else "")
+        + f": about {tool_calls_for(limit)} tool calls"
+        for limit in options
+    }
+    choice = int(choose("Reviewer context limit", [str(limit) for limit in options], str(current), names))
+    draft["supervisor_context_limit"] = str(choice)
+    if choice != current:
+        print(context_limit_meaning(choice))
+
+
 def wizard():
     original = load_settings()
     draft = {"version": 1, **original}
@@ -521,6 +557,7 @@ def wizard():
         ("Policy", lambda config: policy_step(config, text=buffers["policy"])),
         ("Permissions", lambda config: rule_step(config, existing=buffers["rules"])),
         ("Approvals", approval_step),
+        ("Session size", context_step),
     ]
 
     def perform(index):
@@ -551,7 +588,7 @@ def wizard():
     for index in range(len(steps)):
         perform(index)
     while True:
-        step_heading(6, "Review and save")
+        step_heading(len(steps) + 1, "Review and save")
         staged_files = []
         for field, suffix in (("policy", ".md"), ("rules", ".json")):
             text = buffers[field]
