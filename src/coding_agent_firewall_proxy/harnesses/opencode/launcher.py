@@ -13,7 +13,7 @@ import sys
 import time
 import uuid
 
-from ...contracts import FirewallError, digest, loads
+from ...contracts import REVIEW_TIMEOUT_SECONDS, FirewallError, digest, loads
 from ...rules import Policy
 from ..components.locking import run_lock
 
@@ -153,7 +153,7 @@ def launch(command, native, args, env):
         **base_settings(args, previous, env),
         "rules": str(Path(args.rules).resolve()) if args.rules else previous.get("rules"),
         "policy": str(Path(args.policy).resolve()) if args.policy else previous.get("policy"),
-        "review_timeout": 120,
+        "review_timeout": REVIEW_TIMEOUT_SECONDS,
         "approval_timeout": None,  # None: wait until answered.
         "native_choice_forms": native[:1] not in (["mini"], ["run"]),
         "ready_path": str(directory / "plugin-ready.json"),

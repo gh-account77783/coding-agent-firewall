@@ -6,7 +6,7 @@ import asyncio
 import httpx
 
 from ..config import positive_float_from_env
-from ..contracts import dumps
+from ..contracts import REVIEW_TIMEOUT_SECONDS, dumps
 from ..supervisor import failure_reason, status_text
 from .factory import add_arguments, create_reviewer, extra_settings
 
@@ -31,7 +31,9 @@ def main(argv):
                     **extra_settings(args),
                     "supervisor_url": args.supervisor_url,
                     "supervisor_model": args.supervisor_model,
-                    "review_timeout": min(45, positive_float_from_env("SUPERVISOR_TIMEOUT_SECONDS", 120)),
+                    "review_timeout": min(
+                        45, positive_float_from_env("SUPERVISOR_TIMEOUT_SECONDS", REVIEW_TIMEOUT_SECONDS)
+                    ),
                 },
             )
             await reviewer.context_counter()

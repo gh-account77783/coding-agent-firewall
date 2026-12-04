@@ -101,7 +101,7 @@ test("a timed-out waiter cannot let later tools overtake a live review", async t
     const first = f.hooks["execute.before"](event("first"));
     await entered;
     const expired = assert.rejects(f.hooks["execute.before"](event("expired")), /queue expired/);
-    t.mock.timers.tick(215000);
+    t.mock.timers.tick(275000);
     await expired;
     const third = f.hooks["execute.before"](event("third"));
     await Promise.resolve(); await Promise.resolve();
@@ -133,7 +133,7 @@ test("unlimited approval waits: queued tools do not expire and a null deadline n
     const first = f.hooks["execute.before"](event("first"));
     await entered;
     const queued = f.hooks["execute.before"](event("queued"));
-    t.mock.timers.tick(10 * 215000);  // Far beyond the bounded queue limit.
+    t.mock.timers.tick(10 * 275000);  // Far beyond the bounded queue limit.
     await Promise.resolve(); await Promise.resolve();
     assert.deepEqual(seen, ["first"]);
     release();

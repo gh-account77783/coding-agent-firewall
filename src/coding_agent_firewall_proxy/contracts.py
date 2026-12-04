@@ -23,6 +23,12 @@ INPUT_TOKEN_LIMIT_RANGE = (8_192, 131_072)
 # rejects the request, which asks the user.
 HOSTED_BYTES_PER_TOKEN = 4
 OUTPUT_RESERVE = 512
+# A review that takes longer asks the user. 180 s covers a CPU-only reviewer reading a
+# mid-sized session from scratch; harness hook budgets stay above it.
+REVIEW_TIMEOUT_SECONDS = 180
+# How long Ollama keeps the reviewer loaded after a review (its own default is 5 minutes).
+# Staying loaded keeps the session cache, so later reviews read only the new actions.
+OLLAMA_KEEP_ALIVE = "1h"
 PASS_THRESHOLD = 0.92
 
 

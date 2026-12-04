@@ -9,7 +9,15 @@ from pathlib import Path
 
 import httpx
 
-from .contracts import ContextFull, INPUT_TOKEN_LIMIT, OUTPUT_RESERVE, Review, dumps
+from .contracts import (
+    OLLAMA_KEEP_ALIVE,
+    REVIEW_TIMEOUT_SECONDS,
+    ContextFull,
+    INPUT_TOKEN_LIMIT,
+    OUTPUT_RESERVE,
+    Review,
+    dumps,
+)
 from .token_count import GemmaCounter, conservative_count
 from .calibration import TemperatureCalibration
 from .reviewers.scoring import parse_review
@@ -155,7 +163,7 @@ class OllamaSupervisor:
         client: httpx.AsyncClient,
         url: str,
         model: str = "gemma4:e4b",
-        timeout: float = 120,
+        timeout: float = REVIEW_TIMEOUT_SECONDS,
         calibration_path: Path | None = None,
         input_token_limit: int = INPUT_TOKEN_LIMIT,
     ):
@@ -332,6 +340,7 @@ class OllamaSupervisor:
                 "stream": False,
                 "truncate": False,
                 "shift": False,
+                "keep_alive": OLLAMA_KEEP_ALIVE,
                 "options": {"num_ctx": self.deployment["num_ctx"], "num_predict": OUTPUT_RESERVE, "temperature": 0},
             }
             if self.deployment.get("think", False) is not None:

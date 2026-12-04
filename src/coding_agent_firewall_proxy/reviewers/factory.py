@@ -8,7 +8,7 @@ import re
 from dotenv import dotenv_values
 
 from ..config import positive_float_from_env
-from ..contracts import FirewallError, input_token_limit
+from ..contracts import REVIEW_TIMEOUT_SECONDS, FirewallError, input_token_limit
 from ..rules import read_small
 from ..supervisor import OllamaSupervisor
 from .hosted import HostedSupervisor, PROVIDERS
@@ -29,7 +29,16 @@ SMALL_MODEL_WARNING = (
     "use gemma4:e4b or larger, or approval mode ask."
 )
 
-EXTRA_FIELDS = ("provider", "env_file", "key_env", "region", "format", "credential_ref", "approval_mode", "context_limit")
+EXTRA_FIELDS = (
+    "provider",
+    "env_file",
+    "key_env",
+    "region",
+    "format",
+    "credential_ref",
+    "approval_mode",
+    "context_limit",
+)
 KEY_ENVIRONMENTS = {
     "mistral": "MISTRAL_API_KEY",
     "bedrock": "AMAZON_BEDROCK_API_KEY",
@@ -198,7 +207,9 @@ def _create_reviewer(client, config=None, *, env=None):
     provider = config.get("supervisor_provider") or "ollama"
     if provider not in PROVIDERS:
         raise CompatibilityError("Unsupported reviewer provider.")
-    timeout = config.get("review_timeout") or positive_float_from_env("SUPERVISOR_TIMEOUT_SECONDS", 120)
+    timeout = config.get("review_timeout") or positive_float_from_env(
+        "SUPERVISOR_TIMEOUT_SECONDS", REVIEW_TIMEOUT_SECONDS
+    )
     model = config.get("supervisor_model")
     calibration = config.get("supervisor_calibration")
     try:

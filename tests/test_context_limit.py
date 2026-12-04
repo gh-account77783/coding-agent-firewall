@@ -1,9 +1,7 @@
 """The reviewer input limit: 48K by default, chosen by the operator in setup, honored by every reviewer."""
 
 import argparse
-import asyncio
 
-import httpx
 import pytest
 
 from coding_agent_firewall_proxy import onboarding, settings
@@ -20,7 +18,8 @@ def isolated_settings(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "value,expected", [(None, 49_152), ("", 49_152), ("48k", 49_152), ("16384", 16_384), ("32K", 32_768), ("65,536", 65_536)]
+    "value,expected",
+    [(None, 49_152), ("", 49_152), ("48k", 49_152), ("16384", 16_384), ("32K", 32_768), ("65,536", 65_536)],
 )
 def test_limit_parses_tokens_and_k_suffix(value, expected):
     assert input_token_limit(value) == expected

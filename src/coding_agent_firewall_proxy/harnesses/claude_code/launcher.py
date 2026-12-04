@@ -30,7 +30,7 @@ from ..components.launching import (
 )
 from ..components.messages import CLAUDE_SUBAGENT_NOTICE
 from ..components.native_hooks import CLAUDE, SERVER_NAME
-from ...contracts import FirewallError, loads
+from ...contracts import REVIEW_TIMEOUT_SECONDS, FirewallError, loads
 from ...rules import Policy, read_small
 from ...state import Store
 
@@ -211,7 +211,7 @@ def run(command, args, native_args, env, name, directory, workspace, manifest):
         "policy": settings["FIREWALL_POLICY"],
         "supervisor_url": settings["SUPERVISOR_URL"] or "http://127.0.0.1:11434",
         "supervisor_model": settings["SUPERVISOR_MODEL"] or "gemma4:e4b",
-        "review_timeout": 120,
+        "review_timeout": REVIEW_TIMEOUT_SECONDS,
         "approval_timeout": None,
         **reviewer_settings,
     }

@@ -70,7 +70,10 @@ def main(argv):
         from .contracts import input_token_limit
         from .settings import context_limit_meaning
 
-        print("Reviewer context limit: " + context_limit_meaning(input_token_limit(config.get("supervisor_context_limit"))))
+        print(
+            "Reviewer context limit: "
+            + context_limit_meaning(input_token_limit(config.get("supervisor_context_limit")))
+        )
         file_location("Operator policy", getattr(args, "policy", None))
         file_location("Standing permissions", getattr(args, "rules", None))
         print("Standing rules: DENY > ASK > ALLOW; unmatched calls go to review.")

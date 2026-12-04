@@ -414,3 +414,16 @@ def test_reviewer_connection_failure_asks_the_human(setup):
     adapter = HookAdapter(setup, Broken(), form)
     [output] = run(adapter, setup, event(setup))
     assert form.calls == 1 and permission(output) == "deny"
+
+
+@pytest.mark.parametrize("seconds,accepted", [(180, True), (180.5, False)])
+def test_review_deadline_allows_up_to_180_seconds(setup, tmp_path, seconds, accepted):
+    from coding_agent_firewall_proxy.harnesses.components.native_hooks import load_config
+
+    path = tmp_path / "hook-config.json"
+    path.write_text(json.dumps({**setup, "review_timeout": seconds}))
+    if accepted:
+        assert load_config(path)["review_timeout"] == 180
+    else:
+        with pytest.raises(FirewallError, match="deadline"):
+            load_config(path)

@@ -250,7 +250,9 @@ def test_doctor_metadata_has_no_generation_and_hides_credentials(monkeypatch, ca
     assert onboarding.main(["doctor"]) == 0
     out = capsys.readouterr().out
     assert "Fixture metadata" in out
-    assert "Reviewer context limit: The reviewer can read up to 49,152 tokens of the session, about 100 tool calls." in out
+    assert (
+        "Reviewer context limit: The reviewer can read up to 49,152 tokens of the session, about 100 tool calls." in out
+    )
 
 
 def test_noninteractive_setup_refuses_without_creating_files(monkeypatch):

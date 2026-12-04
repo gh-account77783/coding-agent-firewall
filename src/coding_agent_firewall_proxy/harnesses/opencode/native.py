@@ -8,7 +8,7 @@ from pathlib import Path
 
 from ..components.approval_text import headline
 from ..components.messages import SUBAGENT_DENIAL
-from ...contracts import Action, CancelReason, FirewallError, digest, dumps
+from ...contracts import REVIEW_TIMEOUT_SECONDS, Action, CancelReason, FirewallError, digest, dumps
 from ...reviewing import ReviewService, approval_feedback
 from ...rules import Policy
 from ...state import Store
@@ -269,7 +269,7 @@ class NativeAdapter:
             policy,
             history,
             reviewed,
-            timeout=self.config.get("review_timeout", 120),
+            timeout=self.config.get("review_timeout", REVIEW_TIMEOUT_SECONDS),
         )
         with self.store.transaction():
             if self.latest()["seq"] != user["seq"] or self.policy().version != policy.version:

@@ -6,7 +6,15 @@ import re
 
 import httpx
 
-from ..contracts import ContextFull, HOSTED_BYTES_PER_TOKEN, INPUT_TOKEN_LIMIT, OUTPUT_RESERVE, Review, digest
+from ..contracts import (
+    HOSTED_BYTES_PER_TOKEN,
+    INPUT_TOKEN_LIMIT,
+    OUTPUT_RESERVE,
+    REVIEW_TIMEOUT_SECONDS,
+    ContextFull,
+    Review,
+    digest,
+)
 from .advisory import ADVISORY_SCHEMA, ByteBudget, advisory_messages
 from .http import read_json
 from .advisory import CompatibilityError
@@ -61,7 +69,7 @@ class HostedSupervisor:
         region,
         key_reader,
         output_format=None,
-        timeout=120,
+        timeout=REVIEW_TIMEOUT_SECONDS,
         request_scores=True,
         input_token_limit=INPUT_TOKEN_LIMIT,
     ):

@@ -207,6 +207,13 @@ released. History is never truncated or summarized. Long sessions eventually nee
 a new conversation for guarded work. The default fits a 6 GB GPU; it is not a
 quality-tuned optimum. Reviewers may ask more often in very long sessions.
 
+Each local review asks Ollama to keep the model loaded for an hour (its own default
+is 5 minutes). While loaded, Ollama reuses the session it has already read, so a
+review reads only the new actions. After an unload, or when two sessions share one
+model, the next review reads the whole session again: a few seconds on a GPU, but
+minutes for a long session on a CPU. A review that takes longer than 180 seconds asks
+you.
+
 ## Journal, privacy and limits
 
 Each conversation has a SQLite journal under the launcher's state directory
@@ -226,7 +233,7 @@ to bug reports. Normal logs omit user text, tool arguments and model reasons.
 | Rules per bucket | 256 |
 | Reviewer input | 49,152 tokens by default, configurable (local, exact) or the byte estimates above (4 bytes per token hosted) |
 | Journal per conversation | 64 MiB |
-| Review deadline | 120 seconds (Claude Code, OpenCode), 30 seconds (Codex); a timeout asks you |
+| Review deadline | 180 seconds; a timeout asks you |
 
 Reviewer responses are size-limited and parsed strictly; anything oversized,
 malformed or incompatible cannot release a tool and asks you instead.

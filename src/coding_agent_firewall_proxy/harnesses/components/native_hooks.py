@@ -22,7 +22,17 @@ import uuid
 import httpx
 
 from .messages import SUBAGENT_DENIAL
-from ...contracts import Action, CancelReason, FirewallError, LockBusy, MAX_BODY, digest, dumps, loads
+from ...contracts import (
+    REVIEW_TIMEOUT_SECONDS,
+    Action,
+    CancelReason,
+    FirewallError,
+    LockBusy,
+    MAX_BODY,
+    digest,
+    dumps,
+    loads,
+)
 from ...reviewing import ReviewService, approval_feedback
 from ...rules import Policy, read_small
 from ...state import Store
@@ -452,7 +462,7 @@ class HookAdapter:
             policy,
             history,
             reviewed,
-            timeout=self.config.get("review_timeout", 120),
+            timeout=self.config.get("review_timeout", REVIEW_TIMEOUT_SECONDS),
         )
         with self.store.transaction():
             if self.last_submission()["seq"] != user["seq"]:
@@ -594,7 +604,7 @@ def load_config(path):
         or config.get("harness", "codex") not in PROFILES
     ):
         raise FirewallError("Invalid operator hook configuration.")
-    for key, maximum in (("approval_timeout", APPROVAL_LIMIT), ("review_timeout", 120)):
+    for key, maximum in (("approval_timeout", APPROVAL_LIMIT), ("review_timeout", REVIEW_TIMEOUT_SECONDS)):
         value = config.get(key, maximum)
         if key == "approval_timeout" and value is None:
             continue  # Wait until answered, bounded only by the native hook budget.

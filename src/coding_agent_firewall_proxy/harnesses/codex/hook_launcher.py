@@ -6,7 +6,7 @@ import sys
 import shlex
 
 from .hooks import hook_overrides
-from ...contracts import FirewallError
+from ...contracts import REVIEW_TIMEOUT_SECONDS, FirewallError
 from ...rules import Policy
 from ...state import Store
 
@@ -161,7 +161,7 @@ def launch_hooks(command, args, native_args, env):
             "policy": settings["FIREWALL_POLICY"],
             "supervisor_url": settings["SUPERVISOR_URL"] or "http://127.0.0.1:11434",
             "supervisor_model": settings["SUPERVISOR_MODEL"] or "gemma4:e4b",
-            "review_timeout": 120,
+            "review_timeout": REVIEW_TIMEOUT_SECONDS,
             "approval_timeout": None,
             **reviewer_settings,
         }

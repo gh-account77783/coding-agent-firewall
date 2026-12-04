@@ -234,6 +234,7 @@ def test_response_count_must_equal_preflight(reported, passes):
 
             request = loads(fixture.requests[-1].content)
             assert request["shift"] is False and request["truncate"] is False
+            assert request["keep_alive"] == "1h"  # keep the session cache between reviews
             assert request["options"]["num_ctx"] == 16896
             assert request["options"]["num_predict"] == 512
             assert supervisor.deployment["input_token_limit"] == 16384

@@ -37,6 +37,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- Reviews may take up to 180 seconds (was 120) before you are asked, and local reviews ask
+  Ollama to keep the model loaded for an hour (Ollama's default is 5 minutes), so the
+  session it has already read stays cached between reviews.
 - The reviewer input limit is 49,152 tokens by default (was 16,384), about 100 tool calls.
   Choose another size in `setup` or `configure`, which explain what each size means, or
   with `--supervisor-context-limit` / `SUPERVISOR_CONTEXT_LIMIT`. Hosted reviewers accept

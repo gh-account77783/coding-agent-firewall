@@ -15,7 +15,7 @@ export function bridge(config, data) {
     const child = spawn(config.python, ["-m", "coding_agent_firewall_proxy.harnesses.opencode.bridge",
       "--config", config.path], { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
     let output = "", bytes = 0;
-    const timer = setTimeout(() => { child.kill(); reject(new Error("Firewall bridge deadline exceeded")); }, 135000);
+    const timer = setTimeout(() => { child.kill(); reject(new Error("Firewall bridge deadline exceeded")); }, 195000);  // review 180 s + margin
     child.stdout.on("data", chunk => {
       bytes += chunk.length;
       if (bytes > 1024 * 1024) { child.kill(); reject(new Error("Firewall bridge response too large")); }
@@ -84,7 +84,7 @@ export async function setup(ctx, config, send = data => bridge(config, data)) {
     try {
       // With an unlimited approval wait, queued tools wait for the owner too.
       await (config.approval_timeout == null ? previous : Promise.race([previous, new Promise((_, reject) => {
-        queueTimer = setTimeout(() => reject(new Error("Firewall review queue expired")), 215000);
+        queueTimer = setTimeout(() => reject(new Error("Firewall review queue expired")), 275000);
       })]));
       clearTimeout(queueTimer);
       if (!submission || submission !== submissions.get(event.sessionID))
