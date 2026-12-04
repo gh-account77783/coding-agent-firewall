@@ -16,6 +16,11 @@ from .advisory import CompatibilityError
 
 # The fine-tuned firewall reviewer's Ollama tag; empty until it is published.
 FINE_TUNED_MODEL = ""
+# Measured with Ollama 0.40.19 at the firewall's 16,896-token context on an RTX 4050 laptop GPU.
+FINE_TUNED_RESOURCES = (
+    "Needs about 5.3 GB of disk. While reviewing it uses about 3.5 GB of GPU memory plus about "
+    "3 GB of system RAM; without a GPU, plan for about 8 GB of free RAM and slower reviews."
+)
 SMALL_MODEL_WARNING = (
     "Small models such as gemma4:e2b approved most forbidden test actions automatically; "
     "use gemma4:e4b or larger, or approval mode ask."

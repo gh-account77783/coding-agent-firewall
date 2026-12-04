@@ -57,10 +57,11 @@ def ask(label, default=""):
     return value or default
 
 
-def choose(label, options, default=None):
+def choose(label, options, default=None, names=None):
+    """Select one option; names optionally maps an option to the text shown for it."""
     return questionary.select(
         label,
-        choices=options,
+        choices=[questionary.Choice((names or {}).get(option, option), value=option) for option in options],
         default=default if default in options else options[0],
         style=STYLE,
         instruction="(↑/↓ move · Enter selects highlighted choice · Ctrl+C cancels)",
@@ -198,15 +199,19 @@ def reviewer_step(draft):
         ):
             raise FirewallError("Ollama URL requires HTTP(S) without credentials, query or fragment.")
         draft["supervisor_url"] = url.rstrip("/")
-        from .reviewers.factory import FINE_TUNED_MODEL, SMALL_MODEL_WARNING
+        from .reviewers.factory import FINE_TUNED_MODEL, FINE_TUNED_RESOURCES, SMALL_MODEL_WARNING
 
         models = local_models(url)
         offered = [FINE_TUNED_MODEL] if FINE_TUNED_MODEL and FINE_TUNED_MODEL not in models else []
+        names = {}
         if FINE_TUNED_MODEL:
-            print(f"{FINE_TUNED_MODEL} is the fine-tuned firewall reviewer (recommended).")
+            names[FINE_TUNED_MODEL] = f"{FINE_TUNED_MODEL} (Recommended: fine-tuned firewall reviewer)"
+            print(f"{FINE_TUNED_MODEL} is the fine-tuned firewall reviewer (recommended). {FINE_TUNED_RESOURCES}")
         print(SMALL_MODEL_WARNING)
         if models or offered:
-            model = choose("Reviewer model", [*offered, *models, "Enter another model"], draft.get("supervisor_model"))
+            model = choose(
+                "Reviewer model", [*offered, *models, "Enter another model"], draft.get("supervisor_model"), names
+            )
         else:
             model = "Enter another model"
         if model == "Enter another model":

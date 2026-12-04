@@ -37,7 +37,7 @@ def answers(monkeypatch, values):
     pending = iter(values)
     monkeypatch.setattr("builtins.input", lambda prompt: next(pending))
 
-    def select(label, options, default=None):
+    def select(label, options, default=None, names=None):
         value = next(pending)
         if label == "Finish configuration" and value in ("Y", "N"):
             return "Save configuration" if value == "Y" else "Cancel setup"
@@ -436,10 +436,11 @@ def test_setup_offers_the_published_fine_tuned_reviewer_first(monkeypatch, capsy
 
     monkeypatch.setattr(factory, "FINE_TUNED_MODEL", "firewall-reviewer:test")
     monkeypatch.setattr(onboarding.shutil, "which", lambda name: None)
-    offered = {}
+    offered, titles = {}, {}
 
-    def select(label, options, default=None):
+    def select(label, options, default=None, names=None):
         offered[label] = options
+        titles[label] = names or {}
         return options[0]
 
     monkeypatch.setattr(onboarding, "choose", select)
@@ -449,5 +450,7 @@ def test_setup_offers_the_published_fine_tuned_reviewer_first(monkeypatch, capsy
     onboarding.reviewer_step(draft)
     assert offered["Reviewer model"][:2] == ["firewall-reviewer:test", "llama3.2:1b"]
     assert draft["supervisor_model"] == "firewall-reviewer:test"
+    assert titles["Reviewer model"]["firewall-reviewer:test"].startswith("firewall-reviewer:test (Recommended")
     out = capsys.readouterr().out
+    assert factory.FINE_TUNED_RESOURCES in out
     assert "ollama pull firewall-reviewer:test" in out and "gemma4:e2b" in out
