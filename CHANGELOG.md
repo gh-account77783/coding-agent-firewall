@@ -8,6 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Setup recommends the fine-tuned reviewer `official77783/gatepost-e4b` (Apache 2.0,
+  [model card](https://huggingface.co/Gaurav77783/gatepost-e4b)) and shows its disk and
+  memory needs.
 - A recommended "self-protection" permission pack, using a new `"firewall"` path scope:
   agent writes, edits and patches to the selected rules and policy files, the
   firewall's settings folder and the conversation's firewall state are denied, as

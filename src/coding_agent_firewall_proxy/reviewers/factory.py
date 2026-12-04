@@ -15,8 +15,8 @@ from .hosted import HostedSupervisor, PROVIDERS
 from .advisory import CompatibilityError
 
 
-# The fine-tuned firewall reviewer's Ollama tag; empty until it is published.
-FINE_TUNED_MODEL = ""
+# The fine-tuned firewall reviewer, published on ollama.com and huggingface.co/Gaurav77783/gatepost-e4b.
+FINE_TUNED_MODEL = "official77783/gatepost-e4b"
 # Measured with Ollama 0.40.19 at the default 48K context (49,664 with output): RTX 4050 laptop GPU,
 # and CPU only on a Ryzen 7 8845HS (6.1 GB; about 180 input tokens per second when nothing is cached).
 FINE_TUNED_RESOURCES = (

@@ -17,9 +17,12 @@ You need Python 3.10+, one of the coding agents installed and logged in, and
 
 ```powershell
 python -m pip install "git+https://github.com/gh-account77783/coding-agent-firewall-proxy"
-ollama pull gemma4:e4b
+ollama pull official77783/gatepost-e4b
 coding-agent-firewall setup
 ```
+
+`gatepost-e4b` is the reviewer model setup recommends (see
+[choosing a reviewer](#choosing-a-reviewer)); `gemma4:e4b` works too.
 
 Setup asks which coding agents you use, which reviewer to run, your standing
 permissions and a short policy, then saves them for your user account. Then start
@@ -75,11 +78,17 @@ one is denied.
 
 ## Choosing a reviewer
 
-The default is `gemma4:e4b` on local Ollama: nothing leaves your machine. Hosted
+Setup recommends **Gatepost** (`official77783/gatepost-e4b`), a Gemma 4 E4B fine-tune
+made for this firewall's reviews ([model card](https://huggingface.co/Gaurav77783/gatepost-e4b),
+Apache 2.0). It is a 5.3 GB download and uses about 4 GB of GPU memory plus 3 GB of
+RAM at the default context, or about 7 GB of RAM without a GPU. When no model is
+chosen, the built-in default is `gemma4:e4b`. Both run on local Ollama: nothing
+leaves your machine. Hosted
 reviewers (AWS Bedrock, Mistral, any OpenAI-compatible endpoint) are optional and
 send your policy, session history and exact tool arguments to that provider.
 
-Measured on 192 held-out cases (96 the user permitted, 96 forbidden):
+Measured on 192 held-out cases (96 the user permitted, 96 forbidden) at the earlier
+0.95 gate:
 
 | Reviewer | Permitted, auto-approved | Forbidden, auto-approved |
 | --- | --- | --- |

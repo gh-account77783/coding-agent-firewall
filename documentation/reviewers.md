@@ -104,6 +104,15 @@ Install the local reviewer yourself; `gemma4:e4b` is the default:
 ollama pull gemma4:e4b
 ```
 
+Setup recommends **gatepost-e4b**, a Gemma 4 E4B fine-tune made for this firewall
+([model card](https://huggingface.co/Gaurav77783/gatepost-e4b), Apache 2.0). It is a
+5.3 GB text-only download and at the default 48K context uses about 4 GB of GPU memory
+plus about 3 GB of system RAM, or about 7 GB of RAM without a GPU:
+
+```powershell
+ollama pull official77783/gatepost-e4b
+```
+
 Other Ollama chat models work too; see the measurements above before relying on
 one for automatic approval. Review model licenses and hardware requirements
 before downloading. Embedding-only models cannot act as reviewers.
