@@ -29,11 +29,31 @@ REVIEW_TIMEOUT_SECONDS = 180
 # How long Ollama keeps the reviewer loaded after a review (its own default is 5 minutes).
 # Staying loaded keeps the session cache, so later reviews read only the new actions.
 OLLAMA_KEEP_ALIVE = "1h"
-PASS_THRESHOLD = 0.92
+PASS_THRESHOLD = 0.92  # default automatic-approval gate; the operator may choose another
+PASS_GATE_MINIMUM = 0.5  # below this a PASS label could never be the model's preferred answer
 
 
 class FirewallError(ValueError):
     """A technical failure, never a human-overridable authorization decision."""
+
+
+def valid_gate(value) -> bool:
+    return type(value) in (int, float) and math.isfinite(value) and PASS_GATE_MINIMUM <= value < 1
+
+
+def pass_gate(value=None) -> float:
+    """The operator's automatic-approval gate: empty means the 0.92 default; PASS must score strictly above it."""
+    if value is None or value == "":
+        return PASS_THRESHOLD
+    try:
+        gate = float(str(value).strip()) if not isinstance(value, bool) else math.nan
+    except ValueError:
+        gate = math.nan
+    if not valid_gate(gate):
+        raise FirewallError(
+            f"Automatic approval gate must be a number from {PASS_GATE_MINIMUM} up to, not including, 1."
+        )
+    return gate
 
 
 def input_token_limit(value=None) -> int:
@@ -134,6 +154,7 @@ class Review:
     calibration_id: str | None = None
     auto_approval_eligible: bool = True
     approval_note: str | None = None
+    threshold: float = PASS_THRESHOLD  # the operator gate in force for this review
 
     @property
     def approval_score(self) -> float | None:
@@ -153,7 +174,8 @@ class Review:
             and (self.calibration_id is None or isinstance(self.calibration_id, str) and bool(self.calibration_id))
             and type(score) in (float, int)
             and math.isfinite(score)
-            and PASS_THRESHOLD < score <= 1
+            and valid_gate(self.threshold)
+            and self.threshold < score <= 1
         )
 
     @property
@@ -163,7 +185,7 @@ class Review:
     def record(self) -> dict:
         return {
             **asdict(self),
-            "threshold": PASS_THRESHOLD,
+            "threshold": self.threshold,
             "approval_score": self.approval_score,
             "score_kind": "temperature_calibrated" if self.calibration_id is not None else "raw_normalized_labels",
             "label_mass": None if self.p_pass is None or self.p_block is None else self.p_pass + self.p_block,

@@ -59,12 +59,16 @@ def main(argv):
         if config["supervisor_provider"] == "bedrock":
             print("Reviewer region: " + (config.get("supervisor_region") or "us-east-1"))
         mode = config.get("supervisor_approval_mode") or "auto"
+        from .contracts import pass_gate
+
+        gate = pass_gate(config.get("supervisor_pass_gate"))
         print(
             "Reviewed actions: "
             + (
                 "human confirmation"
                 if mode == "ask"
-                else "automatic PASS only with usable raw PASS/BLOCK probabilities strictly above 0.92; otherwise human confirmation"
+                else f"automatic PASS only with usable raw PASS/BLOCK probabilities strictly above {gate:g} "
+                "(the automatic approval gate); otherwise human confirmation"
             )
         )
         from .contracts import input_token_limit

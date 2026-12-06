@@ -8,7 +8,7 @@ from pathlib import Path
 import sys
 import tempfile
 
-from .contracts import HOSTED_BYTES_PER_TOKEN, FirewallError, input_token_limit, loads
+from .contracts import HOSTED_BYTES_PER_TOKEN, FirewallError, input_token_limit, loads, pass_gate
 from .rules import read_small
 
 
@@ -22,11 +22,12 @@ REVIEW_FIELDS = (
     "format",
     "credential_ref",
     "approval_mode",
+    "pass_gate",
     "context_limit",
     "calibration",
 )
 # Operator choices that do not depend on the reviewer destination survive a provider switch.
-KEPT_ON_PROVIDER_CHANGE = ("supervisor_approval_mode", "supervisor_context_limit")
+KEPT_ON_PROVIDER_CHANGE = ("supervisor_approval_mode", "supervisor_pass_gate", "supervisor_context_limit")
 FIELDS = {
     "rules": "FIREWALL_RULES",
     "policy": "FIREWALL_POLICY",
@@ -74,6 +75,7 @@ def validate_settings(data):
     if data.get("supervisor_approval_mode", "auto") not in ("ask", "auto"):
         raise FirewallError("Approval mode must be ask or auto.")
     input_token_limit(data.get("supervisor_context_limit"))
+    pass_gate(data.get("supervisor_pass_gate"))
 
 
 def atomic_write(path, content):

@@ -70,8 +70,10 @@ def verdict_line(saved):
         return "Your rule: always ask me (no model review)."
     verdict = "Reviewer: " + (saved.get("recommendation") or "unavailable")
     score = re.search(r"PASS score: ([0-9.]+)", review)
+    gate = re.search(r"gate > ([0-9.]+)", review)
     if score:
-        verdict += f", score {float(score.group(1)):.2f} (runs on its own above {PASS_THRESHOLD:.2f})"
+        threshold = float(gate.group(1)) if gate else PASS_THRESHOLD
+        verdict += f", score {float(score.group(1)):.2f} (runs on its own above {threshold:.2f})"
     if saved.get("reason"):
         verdict += ". " + printable(clip(str(saved["reason"]), REASON_LIMIT))
     return verdict

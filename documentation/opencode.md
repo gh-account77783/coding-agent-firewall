@@ -53,7 +53,7 @@ allows only the native `read` tool with exactly that argument object:
 
 ALLOW is unconditional standing permission; DENY cannot be overridden by chat or
 the approval form. Unmatched calls go to the shared reviewer. Known effects may
-pass automatically only with a PASS score **strictly greater than 0.92**. Unknown
+pass automatically only with a PASS score **strictly greater than the gate** (default 0.92). Unknown
 effects, BLOCK, low scores and unavailable review require a human. The score is
 experimental, not a measured probability of safety.
 

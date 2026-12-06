@@ -7,16 +7,19 @@ deterministic rules, journal and approval contracts.
 | State | Meaning | REVIEW calls |
 | --- | --- | --- |
 | `ready` / `automatic_profile` | Configuration or local metadata checks succeeded; no inference performed | Actual responses still need validation |
-| `automatic` | An actual response supplied comparable PASS/BLOCK label probabilities | May release PASS strictly above 0.92 when operator settings and supported tool effects permit |
+| `automatic` | An actual response supplied comparable PASS/BLOCK label probabilities | May release PASS strictly above the gate (default 0.92) when operator settings and supported tool effects permit |
 | `advisory` | Valid recommendation, but required probabilities are absent or unusable | Human confirmation required |
 | `unavailable` | Missing model/credential, failed transport or invalid response | No usable recommendation; existing human-confirmation path remains |
 
 ALLOW and DENY remain deterministic and skip reviewer inference. `ask` mode
 always requires confirmation. BLOCK and uncertain results request confirmation.
-The release gate remains **raw PASS/BLOCK label probabilities normalized over
-those two labels, strictly greater than 0.92**; calibration is OFF by default.
+The release gate is **raw PASS/BLOCK label probabilities normalized over those
+two labels, strictly greater than the automatic approval gate** (default 0.92;
+setup offers 0.5 up to 1, or `--supervisor-pass-gate` / `SUPERVISOR_PASS_GATE`).
+A lower gate runs more actions without asking, including more you would refuse.
+Calibration is OFF by default.
 This is not a calibrated probability of safety. Model-written confidence is never
-substituted for token probabilities. Custom thresholds/contracts are deferred.
+substituted for token probabilities. Custom output contracts are deferred.
 Gemma remains the default; no model is automatically selected or downloaded.
 
 ## Which reviewers can approve automatically

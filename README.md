@@ -44,7 +44,7 @@ agent proposes a tool call
    +-- your CONFIRM rule matches  -> you are asked
    +-- your ALLOW rule matches    -> runs, no model call
    `-- anything else              -> reviewer model
-          +-- PASS, score > 0.92  -> runs
+          +-- PASS, score > gate  -> runs (gate 0.92 by default, set in setup)
           `-- otherwise           -> you are asked (approve this exact call once, or deny)
 ```
 

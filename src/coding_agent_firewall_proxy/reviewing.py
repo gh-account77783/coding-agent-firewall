@@ -2,7 +2,7 @@
 
 import asyncio
 
-from .contracts import FirewallError, PASS_THRESHOLD, Review
+from .contracts import FirewallError, Review
 from .supervisor import messages_for
 
 
@@ -33,10 +33,10 @@ def approval_feedback(review):
     elif review.recommendation is None or score is None:
         cause = "A usable automatic decision/score is unavailable. Review the explanation below."
     else:
-        cause = f"Automatic PASS requires a score strictly greater than {PASS_THRESHOLD:.2f}."
+        cause = f"Automatic PASS requires a score strictly greater than {review.threshold:.2f}."
     label = "Experimental calibrated PASS score" if review.calibration_id else "Raw normalized PASS score"
     score_text = (
-        f"{label}: {score:.6f} (gate > {PASS_THRESHOLD:.2f})" if score is not None else "PASS score: unavailable"
+        f"{label}: {score:.6f} (gate > {review.threshold:.2f})" if score is not None else "PASS score: unavailable"
     )
     recommendation = (
         "NOT REVIEWED (your rule)"

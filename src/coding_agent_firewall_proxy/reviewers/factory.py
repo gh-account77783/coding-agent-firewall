@@ -8,7 +8,7 @@ import re
 from dotenv import dotenv_values
 
 from ..config import positive_float_from_env
-from ..contracts import REVIEW_TIMEOUT_SECONDS, FirewallError, input_token_limit
+from ..contracts import PASS_THRESHOLD, REVIEW_TIMEOUT_SECONDS, FirewallError, input_token_limit, pass_gate
 from ..rules import read_small
 from ..supervisor import OllamaSupervisor
 from .hosted import HostedSupervisor, PROVIDERS
@@ -37,6 +37,7 @@ EXTRA_FIELDS = (
     "format",
     "credential_ref",
     "approval_mode",
+    "pass_gate",
     "context_limit",
 )
 KEY_ENVIRONMENTS = {
@@ -69,7 +70,11 @@ def add_arguments(parser):
     parser.add_argument(
         "--supervisor-approval-mode",
         choices=("ask", "auto"),
-        help="ask after every model review, or use the fixed raw >0.92 gate when response data is available; standing rules still apply",
+        help="ask after every model review, or release PASS above the pass gate when response data is available; standing rules still apply",
+    )
+    parser.add_argument(
+        "--supervisor-pass-gate",
+        help="automatic approval gate: PASS must score strictly above it (0.5 up to 1, default 0.92)",
     )
     parser.add_argument(
         "--supervisor-context-limit",
@@ -191,13 +196,42 @@ class ConfirmedReviewer:
         )
 
 
+class GatedReviewer:
+    """Apply the operator's automatic-approval gate to every review and record it."""
+
+    def __init__(self, reviewer, gate):
+        self.reviewer, self.gate = reviewer, gate
+
+    def __getattr__(self, name):
+        return getattr(self.reviewer, name)
+
+    @property
+    def deployment(self):
+        return {**self.reviewer.deployment, "pass_gate": self.gate}
+
+    async def review(self, messages):
+        from dataclasses import replace
+
+        return replace(await self.reviewer.review(messages), threshold=self.gate)
+
+
 def create_reviewer(client, config=None, *, env=None):
     env = os.environ if env is None else env
     config = environment_settings(env) if config is None else config
     mode = config.get("supervisor_approval_mode") or "auto"
     if mode not in ("ask", "auto"):
         raise CompatibilityError("Reviewer approval mode must be ask or auto.")
+    try:
+        gate = pass_gate(config.get("supervisor_pass_gate"))
+    except FirewallError as exc:
+        raise CompatibilityError(str(exc)) from None
+    if gate != PASS_THRESHOLD and config.get("supervisor_calibration"):
+        raise CompatibilityError(
+            f"A calibration profile is bound to the {PASS_THRESHOLD} gate; clear the calibration or the custom gate."
+        )
     reviewer = _create_reviewer(client, config, env=env)
+    if gate != PASS_THRESHOLD:
+        reviewer = GatedReviewer(reviewer, gate)
     return ConfirmedReviewer(reviewer) if mode == "ask" else reviewer
 
 

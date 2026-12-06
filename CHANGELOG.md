@@ -8,6 +8,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- An operator-selectable automatic approval gate. In `auto` mode, setup and `configure`
+  offer gates from 0.5 up to 1 (default 0.92, with the trade-off explained); also
+  `--supervisor-pass-gate` and `SUPERVISOR_PASS_GATE`. A PASS still runs on its own only
+  when its score is strictly above the gate; BLOCK, missing scores and `ask` mode always
+  ask. Approval forms and the journal show the gate in force. A calibration profile
+  cannot be combined with a custom gate.
 - Setup recommends the fine-tuned reviewer `official77783/gatepost-e4b` (Apache 2.0,
   [model card](https://huggingface.co/Gaurav77783/gatepost-e4b)) and shows its disk and
   memory needs.

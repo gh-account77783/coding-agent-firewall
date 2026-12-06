@@ -515,13 +515,42 @@ def summary(draft):
 
 def approval_step(draft):
     print("\nStanding ALLOW skips review; deterministic DENY cannot be overridden in chat.")
-    print("ask requires human confirmation after review. auto uses the fixed raw score strictly >0.92.")
+    print("ask requires human confirmation after review. auto runs a PASS on its own when its score is above the gate.")
     print(
         "Model evaluation is a recommendation, not a permission gate. Missing score data, BLOCK and uncertain verdicts request confirmation."
     )
     draft["supervisor_approval_mode"] = choose(
         "Reviewed actions", ["ask", "auto"], draft.get("supervisor_approval_mode", "ask")
     )
+    if draft["supervisor_approval_mode"] == "auto":
+        gate_step(draft)
+
+
+GATE_CHOICES = ("0.98", "0.95", "0.92", "0.85", "0.75", "0.5")
+GATE_NAMES = {
+    "0.98": "0.98: runs only the most certain PASS on its own; asks you most often",
+    "0.95": "0.95: asks you more often",
+    "0.92": "0.92 (Recommended default)",
+    "0.85": "0.85: runs more on its own; more risk of running something you would refuse",
+    "0.75": "0.75: runs most PASS answers on its own; higher risk",
+    "0.5": "0.5: runs every PASS on its own; highest risk",
+}
+
+
+def gate_step(draft):
+    from .contracts import pass_gate
+
+    current = str(pass_gate(draft.get("supervisor_pass_gate")))
+    print("\nAutomatic approval gate: a PASS runs on its own only when its score is strictly above the gate.")
+    print(
+        "A higher gate asks you more often; a lower gate runs more actions without asking, including more "
+        "that you would have refused. BLOCK and missing scores always ask, whatever the gate."
+    )
+    options = [*GATE_CHOICES, *([current] if current not in GATE_CHOICES else []), "Enter another value"]
+    choice = choose("Automatic approval gate", options, current, GATE_NAMES)
+    if choice == "Enter another value":
+        choice = required("Gate (0.5 up to, not including, 1)", current)
+    draft["supervisor_pass_gate"] = str(pass_gate(choice))
 
 
 CONTEXT_CHOICES = (16_384, 32_768, 49_152, 65_536, 131_072)

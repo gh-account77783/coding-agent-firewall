@@ -143,8 +143,8 @@ new instruction, native interrupt or launcher exit. An expired/canceled callback
 task. After expiry, automatic REVIEW retries are withheld until a new instruction;
 they do not repeatedly create fresh questions. Native permissions still apply.
 
-A PASS recommendation at or below 0.92 still needs operator approval. The
-experimental threshold is unchanged; explanations and model scores can be wrong.
+A PASS recommendation at or below the automatic approval gate (default 0.92)
+still needs operator approval. Explanations and model scores can be wrong.
 
 ## Decisions and lifecycle
 
@@ -153,8 +153,8 @@ experimental threshold is unchanged; explanations and model scores can be wrong.
   arrive as `Bash`, and file patches as `apply_patch`.
 - Shared deterministic DENY withholds the action; ALLOW skips inference.
   Otherwise the existing reviewer uses the retained prompt, raw score strictly
-  greater than 0.92 and disabled calibration. Compatible local or hosted models
-  may supply this fixed score; missing probabilities require [human confirmation](reviewers.md).
+  greater than the gate (default 0.92) and disabled calibration. Compatible local
+  or hosted models may supply this score; missing probabilities require [human confirmation](reviewers.md).
 - Model BLOCK, low confidence, unavailable review and unknown effects open a
   native MCP confirmation form. No unsupported `permissionDecision: "ask"` is emitted.
 - Approved pre-hooks return empty success without rewriting the tool. Native

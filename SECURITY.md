@@ -66,7 +66,8 @@ malware.
 ## Local state and authorization boundary
 
 Compatible local and explicitly selected hosted reviewers may supply automatic
-PASS under the fixed raw two-label score strictly above 0.92. Models are not
+PASS under the raw two-label score strictly above the operator's automatic approval
+gate (default 0.92; a lower gate releases more without asking). Models are not
 restricted by an evaluation allowlist. Missing/invalid probabilities require human
 confirmation; model-written confidence never substitutes for them. Deterministic
 ALLOW/DENY retain their usual meaning. Transport compatibility does not establish
