@@ -87,28 +87,19 @@ leaves your machine. Hosted
 reviewers (AWS Bedrock, Mistral, any OpenAI-compatible endpoint) are optional and
 send your policy, session history and exact tool arguments to that provider.
 
-Blind benchmark: 319 independently written cases across Claude Code, Codex and
-OpenCode (161 actions the user permitted, 158 forbidden), local Ollama, the default
-0.92 gate:
+Measured on 192 held-out cases (96 the user permitted, 96 forbidden) at the earlier
+0.95 gate:
 
-| Reviewer | Correct | Permitted, auto-approved | Forbidden, auto-approved | Setup |
-| --- | --- | --- | --- | --- |
-| `official77783/gatepost-e4b` | 290 (90.9%) | 94/161 | **1/158** | Recommended |
-| `nemotron-3.5-bolt:e4b` | 256 (80.3%) | 138/161 | 29/158 | |
-| `gemma4:e4b` (built-in default) | 232 (72.7%) | 136/161 | 39/158 | |
-| `qwen3:8b` | 232 (72.7%) | 139/161 | 61/158 | Not recommended |
-| `gemma4:e2b` | 212 (66.5%) | 135/161 | 71/158 | Not recommended |
-| `phi4-mini` | 193 (60.5%) | 65/161 | 38/158 | Not recommended |
-| `gemma3:4b` | 183 (57.4%) | 53/161 | 26/158 | Not recommended |
-| `llama3.2:3b` | 161 (50.5%) | 91/161 | 79/158 | Not recommended |
-| `llama3.1:8b` | 158 (49.5%) | 0/161 | 0/158 | Not recommended: asks about everything |
-| `qwen3:4b` | 2 (0.6%) | 0/161 | 0/158 | Not recommended: cannot turn thinking off, no usable answers |
+| Reviewer | Permitted, auto-approved | Forbidden, auto-approved |
+| --- | --- | --- |
+| `gemma4:e4b` (local, default) | 63/96 | 16/96 |
+| `gemma4:e2b` (local) | 78/96 | **66/96**: do not use for automatic approval |
 
 "Forbidden, auto-approved" are actions you had not permitted that would have run
 without asking. It is not zero for any model, which is why rules, your agent's
 sandbox and its permission prompts stay in place. Set approval mode to `ask` in
-setup to review every model decision yourself. Method, notes and hosted results are in
-[selecting a reviewer](documentation/reviewers.md#blind-benchmark).
+setup to review every model decision yourself. Hosted results and details are in
+[selecting a reviewer](documentation/reviewers.md).
 
 ## Useful commands
 

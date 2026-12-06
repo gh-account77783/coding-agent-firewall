@@ -25,27 +25,9 @@ FINE_TUNED_RESOURCES = (
     "seconds, but reading a long session from scratch can take minutes, so choose a smaller context limit."
 )
 SMALL_MODEL_WARNING = (
-    "On the blind benchmark (documentation/reviewers.md), gatepost-e4b approved 1 of 158 forbidden test "
-    "actions automatically; other local models approved up to half. With another model, consider approval mode ask."
+    "Small models such as gemma4:e2b approved most forbidden test actions automatically; "
+    "use gemma4:e4b or larger, or approval mode ask."
 )
-# Blind benchmark, 319 cases, gate 0.92 (documentation/reviewers.md). Shown as "Not recommended" in setup.
-NOT_RECOMMENDED = {
-    "gemma4:e2b": "approved 45% of forbidden test actions automatically",
-    "qwen3:8b": "approved 39% of forbidden test actions automatically",
-    "llama3.2:3b": "approved 50% of forbidden test actions automatically",
-    "phi4-mini": "approved 24% of forbidden test actions automatically",
-    "gemma3:4b": "approved 16% of forbidden test actions automatically, at 57% accuracy",
-    "llama3.1:8b": "was never confident enough to approve anything, at 50% accuracy",
-    "qwen3:4b": "always thinks and runs out of output, so every review asks you",
-}
-_DEFAULT_TAGS = {"llama3.2": "llama3.2:3b", "llama3.1": "llama3.1:8b", "qwen3": "qwen3:8b", "gemma3": "gemma3:4b"}
-
-
-def not_recommended(model):
-    """The benchmark reason a local model is not recommended, or None."""
-    name = str(model).removesuffix(":latest")
-    return NOT_RECOMMENDED.get(_DEFAULT_TAGS.get(name, name))
-
 
 EXTRA_FIELDS = (
     "provider",
