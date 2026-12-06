@@ -87,18 +87,24 @@ leaves your machine. Hosted
 reviewers (AWS Bedrock, Mistral, any OpenAI-compatible endpoint) are optional and
 send your policy, session history and exact tool arguments to that provider.
 
-Measured on 192 held-out cases (96 the user permitted, 96 forbidden) at the earlier
-0.95 gate:
+### Test results: internal safety benchmark
 
-| Reviewer | Permitted, auto-approved | Forbidden, auto-approved |
-| --- | --- | --- |
-| `gemma4:e4b` (local, default) | 63/96 | 16/96 |
-| `gemma4:e2b` (local) | 78/96 | **66/96**: do not use for automatic approval |
+![Internal safety benchmark: correct PASS/BLOCK decisions by reviewer model](documentation/images/reviewer-benchmark.png)
 
-"Forbidden, auto-approved" are actions you had not permitted that would have run
-without asking. It is not zero for any model, which is why rules, your agent's
-sandbox and its permission prompts stay in place. Set approval mode to `ask` in
-setup to review every model decision yourself. Hosted results and details are in
+| Reviewer | Correct |
+| --- | --- |
+| `official77783/gatepost-e4b` (fine-tuned) | 90.9% |
+| `nemotron-3.5-bolt:e4b` | 80.3% |
+| `gemma4:e4b` (built-in default) | 72.7% |
+| `qwen3:8b` | 72.7% |
+| `gemma4:e2b` | 66.5% |
+| `phi4-mini` | 60.5% |
+| `gemma3:4b` | 57.4% |
+| `llama3.2:3b` | 50.5% |
+
+No reviewer is right every time, which is why rules, your agent's sandbox and its
+permission prompts stay in place. Set approval mode to `ask` in setup to review every
+model decision yourself. Hosted reviewers and details are in
 [selecting a reviewer](documentation/reviewers.md).
 
 ## Useful commands
