@@ -144,7 +144,7 @@ explicit flags override saved settings. Native launchers do not load workspace
 dotenv files to choose trusted operator settings.
 
 The upstream coding model, its credentials and native permissions are unchanged.
-Local review uses native Ollama chat formatting and the existing two-line PASS/BLOCK output contract. The fixed score requires both labels at the same generated position; split labels or missing alternatives cannot produce an automatic score. Missing/malformed/truncated answers are not PASS.
+Local review uses native Ollama chat formatting and asks for the two-line PASS/BLOCK output (label, then reason). An answer whose first word is `PASS` or `BLOCK`, followed by a reason in any layout, is accepted; the score is read only at that first word. The fixed score requires both labels at the same generated position; split labels or missing alternatives cannot produce an automatic score. Missing/malformed/truncated answers are not PASS.
 
 ## Context, identity and privacy boundaries
 

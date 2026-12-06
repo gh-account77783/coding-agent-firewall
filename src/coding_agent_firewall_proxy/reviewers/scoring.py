@@ -24,9 +24,12 @@ def decision_content(data):
     ):
         return None
     content = message["content"]
-    match = re.fullmatch(r"(PASS|BLOCK)\n([^\r\n]{1,1200})\s*", content)
-    if match and match[2].strip():
-        return content, match[1], match[2].strip(), (0, len(match[1]))
+    # The reviewer is asked for "LABEL\nreason". Any layout after a leading label word is
+    # accepted; the score still comes only from that label's own token.
+    match = re.match(r"\s*(PASS|BLOCK)(?![A-Za-z0-9_])", content)
+    if match:
+        reason = " ".join(content[match.end() :].split()).lstrip(":;,.-–— ")[:1200].rstrip()
+        return (content, match[1], reason, match.span(1)) if reason else None
     try:
         value = loads(content)
     except FirewallError:

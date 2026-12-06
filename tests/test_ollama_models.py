@@ -198,7 +198,7 @@ def test_changed_native_artifact_refuses_reuse():
     [
         lambda d: d.update(done_reason="length"),
         lambda d: d["message"].update(content="PASS"),
-        lambda d: d["message"].update(content="PASS\nReason.\nMore output."),
+        lambda d: d["message"].update(content="Reason first.\nPASS"),
         lambda d: d["message"].update(tool_calls=[{"function": {"name": "execute"}}]),
         lambda d: d["message"].update(role="user"),
     ],

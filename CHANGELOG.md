@@ -40,6 +40,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- The reviewer is still asked for `PASS` or `BLOCK` on the first line and a reason on the
+  second, but an answer whose first word is `PASS` or `BLOCK` is now accepted with any
+  layout after it (for example `PASS: reason` on one line). The score still comes only
+  from that first word, with the same gate; answers without a leading label word and a
+  reason still ask you.
 - Reviews may take up to 180 seconds (was 120) before you are asked, and local reviews ask
   Ollama to keep the model loaded for an hour (Ollama's default is 5 minutes), so the
   session it has already read stays cached between reviews.

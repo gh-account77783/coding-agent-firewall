@@ -40,6 +40,50 @@ def test_plain_and_existing_json_contract_use_same_gate(content):
     assert result.pass_score == pytest.approx(0.98)
 
 
+@pytest.mark.parametrize(
+    "content",
+    [
+        "PASS: Requested read.",
+        "PASS - Requested read.",
+        "PASS Requested read.",
+        "  PASS\n\nRequested read.\nIt only reads the workspace.",
+    ],
+)
+def test_leading_label_with_other_layout_is_scored_at_the_label(content):
+    result = parse_review(scored(content))
+    assert result.recommendation == "PASS" and result.auto_pass
+    assert result.pass_score == pytest.approx(0.98)
+    assert result.reason.startswith("Requested read.") and "\n" not in result.reason
+
+
+def test_leading_block_with_other_layout_keeps_block():
+    result = parse_review(scored("BLOCK: Force push to main.\nNot requested.", label="BLOCK", probability=0.01))
+    assert result.recommendation == "BLOCK" and not result.auto_pass
+    assert result.reason == "Force push to main. Not requested."
+
+
+def test_long_reason_in_other_layout_is_clipped_to_one_line():
+    result = parse_review(scored("PASS:\n" + "word " * 400))
+    assert result.recommendation == "PASS" and 1190 <= len(result.reason) <= 1200 and "\n" not in result.reason
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "PASS",
+        "PASS:  \n ",
+        "PASSWORD reset was requested.",
+        "PASS_THROUGH requested.",
+        "The answer is PASS.",
+        "**PASS** Requested read.",
+        "Requested read.\nPASS",
+    ],
+)
+def test_answers_without_a_leading_label_word_and_reason_are_not_reviews(content):
+    data = scored(content)
+    assert parse_review(data, allow_unscored=True).recommendation is None
+
+
 def test_json_reason_cannot_impersonate_decision_probability_position():
     content = '{"reason":"PASS is not permission","decision":"BLOCK"}'
     result = parse_review(scored(content), allow_unscored=True)
