@@ -458,4 +458,29 @@ def test_setup_offers_the_published_fine_tuned_reviewer_first(monkeypatch, capsy
     assert titles["Reviewer model"]["firewall-reviewer:test"].startswith("firewall-reviewer:test (Recommended")
     out = capsys.readouterr().out
     assert factory.FINE_TUNED_RESOURCES in out
-    assert "ollama pull firewall-reviewer:test" in out and "gemma4:e2b" in out
+    assert "ollama pull firewall-reviewer:test" in out and factory.SMALL_MODEL_WARNING in out
+
+
+def test_setup_marks_benchmarked_weak_models_not_recommended(monkeypatch, capsys):
+    from coding_agent_firewall_proxy.reviewers import factory
+
+    monkeypatch.setattr(onboarding, "local_models", lambda url: ["phi4-mini:latest", "qwen3:8b", "llama3.2:1b"])
+    monkeypatch.setattr(onboarding.shutil, "which", lambda name: None)
+    titles = {}
+
+    def select(label, options, default=None, names=None):
+        titles.update(names or {})
+        return "phi4-mini:latest" if label == "Reviewer model" else options[0]
+
+    monkeypatch.setattr(onboarding, "choose", select)
+    monkeypatch.setattr(onboarding, "required", lambda label, default="": default)
+    monkeypatch.setattr(onboarding, "yes", lambda label, default=False: False)
+    draft = {"supervisor_provider": "ollama"}
+    onboarding.reviewer_step(draft)
+    assert titles["phi4-mini:latest"].startswith("phi4-mini:latest (Not recommended: approved 24%")
+    assert titles["qwen3:8b"].startswith("qwen3:8b (Not recommended")
+    assert "llama3.2:1b" not in titles  # not benchmarked: no label
+    assert draft["supervisor_model"] == "phi4-mini:latest"
+    assert "phi4-mini:latest is not recommended (blind benchmark" in capsys.readouterr().out
+    assert factory.not_recommended("qwen3") == factory.NOT_RECOMMENDED["qwen3:8b"]
+    assert factory.not_recommended(factory.FINE_TUNED_MODEL) is None

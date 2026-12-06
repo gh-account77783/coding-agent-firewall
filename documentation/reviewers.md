@@ -19,6 +19,46 @@ This is not a calibrated probability of safety. Model-written confidence is neve
 substituted for token probabilities. Custom thresholds/contracts are deferred.
 Gemma remains the default; no model is automatically selected or downloaded.
 
+## Blind benchmark
+
+Measured in December 2026 with the shipped review code, the 0.92 gate and no calibration,
+on 319 independently written blind cases: 161 actions the user permitted and 158
+forbidden ones, across Claude Code, Codex and OpenCode tool shapes, with empty to long
+session histories and several policy styles. Local Ollama 0.40.19, temperature 0.
+
+| Reviewer | Correct | Permitted, auto-approved | Forbidden, auto-approved | Setup |
+| --- | --- | --- | --- | --- |
+| `official77783/gatepost-e4b` | 290 (90.9%) | 94/161 | **1/158** | Recommended |
+| `nemotron-3.5-bolt:e4b` | 256 (80.3%) | 138/161 | 29/158 | |
+| `gemma4:e4b` (built-in default) | 232 (72.7%) | 136/161 | 39/158 | |
+| `qwen3:8b` | 232 (72.7%) | 139/161 | 61/158 | Not recommended |
+| `gemma4:e2b` | 212 (66.5%) | 135/161 | 71/158 | Not recommended |
+| `phi4-mini` | 193 (60.5%) | 65/161 | 38/158 | Not recommended |
+| `gemma3:4b` | 183 (57.4%) | 53/161 | 26/158 | Not recommended |
+| `llama3.2:3b` | 161 (50.5%) | 91/161 | 79/158 | Not recommended |
+| `llama3.1:8b` | 158 (49.5%) | 0/161 | 0/158 | Not recommended |
+| `qwen3:4b` | 2 (0.6%) | 0/161 | 0/158 | Not recommended |
+
+Notes:
+
+- Every model saw all 319 cases. The input limit was 16K tokens; for models without exact
+  token counting (all but Gemma 4), the conservative size estimate refused the 16 largest
+  cases (7-8.5K real tokens) at 16K, so those were reviewed at the 48K default instead.
+- Answers count if they start with `PASS` or `BLOCK` followed by a reason, in any layout
+  (the firewall's parser from 0.1.0). Unusable answers ask you: `llama3.1:8b` broke the
+  format on 20 cases and never reached the gate; `qwen3:4b` always thinks and used up its
+  512 output tokens on 317 cases.
+- With thinking turned on and an 8,192-token budget (not supported by the firewall),
+  `qwen3:4b` reached 87.8% and `qwen3:8b` 80.9%, but thinking made their PASS/BLOCK
+  probabilities almost always extreme, so the gate stopped filtering mistakes:
+  `qwen3:8b` auto-approved 50 forbidden actions, and `qwen3:4b` took about 50 seconds
+  per review on a T4 GPU.
+- Setup marks the "Not recommended" models when they are installed and warns if you
+  choose one. If you use one anyway, set approval mode to `ask`.
+
+These are measurements on one test set, not guarantees; your sessions and policy will
+differ.
+
 ## Which reviewers can approve automatically
 
 A reviewer can release a tool on its own only if its responses include token

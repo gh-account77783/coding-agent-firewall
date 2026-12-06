@@ -11,6 +11,11 @@ All notable changes to this project are documented here. The format follows
 - Setup recommends the fine-tuned reviewer `official77783/gatepost-e4b` (Apache 2.0,
   [model card](https://huggingface.co/Gaurav77783/gatepost-e4b)) and shows its disk and
   memory needs.
+- A 319-case blind benchmark of local reviewers in the README and
+  [selecting a reviewer](documentation/reviewers.md#blind-benchmark). Setup and
+  `configure` mark the models it found unsafe or unusable for automatic approval
+  (`gemma4:e2b`, `qwen3:8b`, `qwen3:4b`, `llama3.2:3b`, `llama3.1:8b`, `phi4-mini`,
+  `gemma3:4b`) as "Not recommended" and warn when one is chosen.
 - A recommended "self-protection" permission pack, using a new `"firewall"` path scope:
   agent writes, edits and patches to the selected rules and policy files, the
   firewall's settings folder and the conversation's firewall state are denied, as

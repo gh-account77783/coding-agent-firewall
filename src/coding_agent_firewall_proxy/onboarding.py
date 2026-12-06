@@ -209,11 +209,11 @@ def reviewer_step(draft):
         ):
             raise FirewallError("Ollama URL requires HTTP(S) without credentials, query or fragment.")
         draft["supervisor_url"] = url.rstrip("/")
-        from .reviewers.factory import FINE_TUNED_MODEL, FINE_TUNED_RESOURCES, SMALL_MODEL_WARNING
+        from .reviewers.factory import FINE_TUNED_MODEL, FINE_TUNED_RESOURCES, SMALL_MODEL_WARNING, not_recommended
 
         models = local_models(url)
         offered = [FINE_TUNED_MODEL] if FINE_TUNED_MODEL and FINE_TUNED_MODEL not in models else []
-        names = {}
+        names = {m: f"{m} (Not recommended: {not_recommended(m)})" for m in models if not_recommended(m)}
         if FINE_TUNED_MODEL:
             names[FINE_TUNED_MODEL] = f"{FINE_TUNED_MODEL} (Recommended: fine-tuned firewall reviewer)"
             print(f"{FINE_TUNED_MODEL} is the fine-tuned firewall reviewer (recommended). {FINE_TUNED_RESOURCES}")
@@ -227,6 +227,11 @@ def reviewer_step(draft):
         if model == "Enter another model":
             model = required("Reviewer model name", draft.get("supervisor_model", ""))
         draft["supervisor_model"] = model
+        if not_recommended(model):
+            print(
+                f"{model} is not recommended (blind benchmark: {not_recommended(model)}). "
+                "If you keep it, choose approval mode ask."
+            )
         if model not in models:
             print(f"Download with ollama pull {model}. Download size depends on the selected tag.")
             if shutil.which("ollama") and yes("Download now? This may use several GB of disk and network"):
