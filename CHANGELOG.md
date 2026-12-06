@@ -46,6 +46,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- The Python package is named `coding-agent-firewall`, matching the command (was
+  `coding-agent-firewall-proxy`; the import name is unchanged). README links and images
+  are absolute so they also work on PyPI.
 - The reviewer is still asked for `PASS` or `BLOCK` on the first line and a reason on the
   second, but an answer whose first word is `PASS` or `BLOCK` is now accepted with any
   layout after it (for example `PASS: reason` on one line). The score still comes only

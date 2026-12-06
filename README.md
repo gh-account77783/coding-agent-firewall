@@ -8,7 +8,7 @@ and asks **you** when it is not sure.
 > [!WARNING]
 > Experimental software, not a security boundary. It does not replace a sandbox,
 > least-privilege credentials, backups or your coding agent's own permission
-> prompts. Keep those enabled. It comes with no warranty (see [LICENSE](LICENSE)).
+> prompts. Keep those enabled. It comes with no warranty (see [LICENSE](https://github.com/gh-account77783/coding-agent-firewall-proxy/blob/master/LICENSE)).
 
 ## Quickstart
 
@@ -58,18 +58,18 @@ agent proposes a tool call
 - **You** answer in a form inside the agent's terminal. An approval covers that one
   call with those exact arguments, once. Typing "yes" in chat approves nothing.
 
-![An approval form in Claude Code: the proposed Write, the reviewer's PASS at 0.89 (below the 0.92 automatic threshold), and Accept or Decline](documentation/images/claude-approval.png)
+![An approval form in Claude Code: the proposed Write, the reviewer's PASS at 0.89 (below the 0.92 automatic threshold), and Accept or Decline](https://raw.githubusercontent.com/gh-account77783/coding-agent-firewall-proxy/master/documentation/images/claude-approval.png)
 
 Everything is recorded in a local SQLite journal per conversation. See
-[how decisions work](RUNTIME.md) for rule syntax, limits and privacy.
+[how decisions work](https://github.com/gh-account77783/coding-agent-firewall-proxy/blob/master/RUNTIME.md) for rule syntax, limits and privacy.
 
 ## Coding agents
 
 | Agent | Command | Notes |
 | --- | --- | --- |
-| [Claude Code](documentation/claude-code.md) 2.1.328+ | `coding-agent-firewall claude` | Fails closed: if the firewall breaks, the tool is blocked. Subagent tool calls are checked too. |
-| [Codex](documentation/codex.md) | `coding-agent-firewall codex` | **A crashed, timed-out or untrusted Codex hook can let a tool run unreviewed** (a Codex limitation). Subagents are refused. |
-| [OpenCode](documentation/opencode.md) 2.x | `coding-agent-firewall opencode` | Runs as an OpenCode plugin. Subagents are refused. |
+| [Claude Code](https://github.com/gh-account77783/coding-agent-firewall-proxy/blob/master/documentation/claude-code.md) 2.1.328+ | `coding-agent-firewall claude` | Fails closed: if the firewall breaks, the tool is blocked. Subagent tool calls are checked too. |
+| [Codex](https://github.com/gh-account77783/coding-agent-firewall-proxy/blob/master/documentation/codex.md) | `coding-agent-firewall codex` | **A crashed, timed-out or untrusted Codex hook can let a tool run unreviewed** (a Codex limitation). Subagents are refused. |
+| [OpenCode](https://github.com/gh-account77783/coding-agent-firewall-proxy/blob/master/documentation/opencode.md) 2.x | `coding-agent-firewall opencode` | Runs as an OpenCode plugin. Subagents are refused. |
 
 Each launcher has `resume`, and `hooks status --watch` (Codex, Claude Code) or
 `status --watch` (OpenCode) shows decisions live from a second terminal. The firewall
@@ -89,7 +89,7 @@ send your policy, session history and exact tool arguments to that provider.
 
 ### Test results: internal safety benchmark
 
-![Internal safety benchmark: correct PASS/BLOCK decisions by reviewer model](documentation/images/reviewer-benchmark.png)
+![Internal safety benchmark: correct PASS/BLOCK decisions by reviewer model](https://raw.githubusercontent.com/gh-account77783/coding-agent-firewall-proxy/master/documentation/images/reviewer-benchmark.png)
 
 | Reviewer | Correct |
 | --- | --- |
@@ -105,7 +105,7 @@ send your policy, session history and exact tool arguments to that provider.
 No reviewer is right every time, which is why rules, your agent's sandbox and its
 permission prompts stay in place. Set approval mode to `ask` in setup to review every
 model decision yourself. Hosted reviewers and details are in
-[selecting a reviewer](documentation/reviewers.md).
+[selecting a reviewer](https://github.com/gh-account77783/coding-agent-firewall-proxy/blob/master/documentation/reviewers.md).
 
 ## Useful commands
 
@@ -129,7 +129,7 @@ coding-agent-firewall claude --check     # or codex/opencode: install, rules and
 - Journals hold plaintext instructions and tool arguments, which can include
   secrets. Keep them out of bug reports.
 
-See [SECURITY.md](SECURITY.md) for the threat model and how to report a
+See [SECURITY.md](https://github.com/gh-account77783/coding-agent-firewall-proxy/blob/master/SECURITY.md) for the threat model and how to report a
 vulnerability.
 
 ## Development
@@ -144,11 +144,11 @@ python -m pytest -q
 node --test tests/contracts/*.test.mjs
 ```
 
-Code layout and ownership: [documentation/harnesses.md](documentation/harnesses.md).
-Contributions are welcome under [CONTRIBUTING.md](CONTRIBUTING.md) with a DCO
+Code layout and ownership: [documentation/harnesses.md](https://github.com/gh-account77783/coding-agent-firewall-proxy/blob/master/documentation/harnesses.md).
+Contributions are welcome under [CONTRIBUTING.md](https://github.com/gh-account77783/coding-agent-firewall-proxy/blob/master/CONTRIBUTING.md) with a DCO
 sign-off (`git commit -s`); no CLA.
 
 ## License
 
-[Apache License 2.0](LICENSE). Model weights you download separately have their own
+[Apache License 2.0](https://github.com/gh-account77783/coding-agent-firewall-proxy/blob/master/LICENSE). Model weights you download separately have their own
 terms.
