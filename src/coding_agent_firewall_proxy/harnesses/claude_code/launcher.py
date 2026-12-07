@@ -30,6 +30,7 @@ from ..components.launching import (
 )
 from ..components.messages import CLAUDE_SUBAGENT_NOTICE
 from ..components.native_hooks import CLAUDE, SERVER_NAME
+from ... import model_memory
 from ...contracts import REVIEW_TIMEOUT_SECONDS, FirewallError, loads
 from ...rules import Policy, read_small
 from ...state import Store
@@ -240,7 +241,8 @@ def run(command, args, native_args, env, name, directory, workspace, manifest):
     ):
         print(line, file=sys.stderr)
     try:
-        return run_native(command + launch_arguments(settings_path, mcp_path) + native_args, env=env, cwd=workspace)
+        with model_memory.holding(config):
+            return run_native(command + launch_arguments(settings_path, mcp_path) + native_args, env=env, cwd=workspace)
     finally:
         finish_session(directory, name, manifest)
         print(f"Firewall journal: {directory}", file=sys.stderr)

@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- The local reviewer model is unloaded from Ollama when a `claude`, `codex` or
+  `opencode` session exits, unless another firewall session is still using it, and
+  `configure` unloads the previous model after you switch models. Only an Ollama on
+  this computer is affected; remote Ollama servers and hosted reviewers are not.
 - An operator-selectable automatic approval gate. In `auto` mode, setup and `configure`
   offer gates from 0.5 up to 1 (default 0.92, with the trade-off explained); also
   `--supervisor-pass-gate` and `SUPERVISOR_PASS_GATE`. A PASS still runs on its own only

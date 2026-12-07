@@ -21,7 +21,7 @@ import uuid
 import httpx
 import questionary
 
-from . import credentials
+from . import credentials, model_memory
 from .contracts import FirewallError, dumps
 from .reviewers.factory import KEY_ENVIRONMENTS, add_arguments, create_reviewer
 from .reviewers.hosted import PROVIDERS
@@ -639,6 +639,8 @@ def wizard():
         perform(options.index(option) - 1)
     secret = secrets.get(draft.get("supervisor_credential_ref"))
     commit_configuration(draft, original, staged_files, secret)
+    if model_memory.local_model(original) not in (None, model_memory.local_model(draft)):
+        model_memory.report(model_memory.release(original), original, "Previous reviewer model")
     print("\nSaved settings: " + str(config_directory() / "settings.json"))
     print("Policy: " + draft["policy"] + "\nPermissions: " + draft["rules"])
     print("Policy/rules edits are checked live. Relaunch to apply reviewer and approval settings.")

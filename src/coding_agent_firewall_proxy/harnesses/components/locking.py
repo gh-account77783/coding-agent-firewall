@@ -6,10 +6,10 @@ import os
 from ...contracts import LockBusy
 
 
-@contextlib.contextmanager
-def run_lock(directory, *, name="launcher.lock"):
-    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-    handle = (directory / name).open("a+b")
+def lock_file(path):
+    """Open and exclusively lock path without waiting. Returns the open handle (closing it
+    releases the lock) or None when another handle or process already holds it."""
+    handle = path.open("a+b")
     handle.seek(0)
     try:
         if os.name == "nt":
@@ -24,9 +24,18 @@ def run_lock(directory, *, name="launcher.lock"):
             import fcntl
 
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError as exc:
+    except OSError:
         handle.close()
-        raise LockBusy("This firewall conversation is already open in another launcher.") from exc
+        return None
+    return handle
+
+
+@contextlib.contextmanager
+def run_lock(directory, *, name="launcher.lock"):
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    handle = lock_file(directory / name)
+    if handle is None:
+        raise LockBusy("This firewall conversation is already open in another launcher.")
     try:
         yield
     finally:

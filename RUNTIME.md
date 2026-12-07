@@ -215,6 +215,13 @@ model, the next review reads the whole session again: a few seconds on a GPU, bu
 minutes for a long session on a CPU. A review that takes longer than 180 seconds asks
 you.
 
+When `claude`, `codex` or `opencode` exits, the firewall unloads its reviewer model
+so the memory is free again, unless another firewall session is still using that
+model. `configure` likewise unloads the previous model when you switch to a different
+one. This applies only to an Ollama on this computer (`localhost`, `127.0.0.1`,
+`::1`); a remote Ollama server and hosted reviewers are never touched. If the
+launcher is killed rather than exited, Ollama unloads the model after its hour.
+
 ## Journal, privacy and limits
 
 Each conversation has a SQLite journal under the launcher's state directory

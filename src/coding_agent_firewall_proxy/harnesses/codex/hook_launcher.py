@@ -6,6 +6,7 @@ import sys
 import shlex
 
 from .hooks import hook_overrides
+from ... import model_memory
 from ...contracts import REVIEW_TIMEOUT_SECONDS, FirewallError
 from ...rules import Policy
 from ...state import Store
@@ -214,9 +215,10 @@ def launch_hooks(command, args, native_args, env):
         try:
             # No model-provider/base-URL/authentication override. Native login,
             # network transport and sandbox stay owned by the installed CLI.
-            return run_native(
-                command + ["--no-daemon", "-c", 'web_search="disabled"'] + overrides + native_args, env=env
-            )
+            with model_memory.holding(config):
+                return run_native(
+                    command + ["--no-daemon", "-c", 'web_search="disabled"'] + overrides + native_args, env=env
+                )
         finally:
             observed = finish_session(directory, name, manifest)
             print(

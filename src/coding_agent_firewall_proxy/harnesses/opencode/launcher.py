@@ -13,6 +13,7 @@ import sys
 import time
 import uuid
 
+from ... import model_memory
 from ...contracts import REVIEW_TIMEOUT_SECONDS, FirewallError, digest, loads
 from ...rules import Policy
 from ..components.locking import run_lock
@@ -216,19 +217,20 @@ def launch(command, native, args, env):
             "Activity: coding-agent-firewall opencode status --watch (use the same --state-dir/--workspace).",
             file=sys.stderr,
         )
-        child = subprocess.Popen(command + ["--standalone"] + native, env=child_env, cwd=workspace)
-        try:
-            return child.wait()
-        except KeyboardInterrupt:
-            return 130
-        finally:
-            if child.poll() is None:
-                child.terminate()
-                try:
-                    child.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    child.kill()
-                    child.wait()
+        with model_memory.holding(config):
+            child = subprocess.Popen(command + ["--standalone"] + native, env=child_env, cwd=workspace)
+            try:
+                return child.wait()
+            except KeyboardInterrupt:
+                return 130
+            finally:
+                if child.poll() is None:
+                    child.terminate()
+                    try:
+                        child.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        child.kill()
+                        child.wait()
 
 
 def main(argv):
