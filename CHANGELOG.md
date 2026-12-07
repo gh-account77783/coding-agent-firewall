@@ -46,6 +46,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- The approval server uses the MCP Python SDK 2.3.0 (was 1.30.0). Claude Code now
+  negotiates MCP protocol 2026-07-28, where a form cannot be sent mid-call, so its
+  approval is a two-step exchange: the first call saves the pending approval and
+  returns the form, the second carries your answer and releases only that same,
+  still-pending action once. Codex and older clients keep the direct form. MCP 2
+  adds dependencies, all under permissive licences (MIT, BSD, Apache-2.0, PSF).
 - The Python package is named `coding-agent-firewall`, matching the command (was
   `coding-agent-firewall-proxy`; the import name is unchanged). README links and images
   are absolute so they also work on PyPI.

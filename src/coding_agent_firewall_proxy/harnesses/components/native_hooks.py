@@ -203,11 +203,36 @@ def _inside(path, root):
     return path == root or root in path.parents
 
 
+@dataclass(frozen=True)
+class InputRequired:
+    """Round one of a two-step approval: the pending approval is saved and the client must show the form."""
+
+    saved: dict
+
+
+OUTCOMES = ("approved", "denied", "dismissed", "unavailable")
+FEEDBACK = {
+    "approved": "You approved this exact action once; native permissions still apply.",
+    "denied": "The user denied this exact action. It was not executed. Do not retry it unless the user asks.",
+    "dismissed": "The user dismissed the approval form. The action was not executed. Do not retry it unless the "
+    "user asks.",
+    "unavailable": "Native approval failed or disconnected. No tool was released.",
+}
+BINDING_FIELDS = ("session_id", "turn_id", "tool_use_id", "tool_name", "tool_input", "cwd")
+
+
+def binding_for(data):
+    return digest({k: data.get(k) for k in BINDING_FIELDS})
+
+
 class HookAdapter:
-    def __init__(self, config, supervisor, confirm=None, profile=None):
+    def __init__(self, config, supervisor, confirm=None, profile=None, *, two_step=False):
         self.config, self.supervisor = config, supervisor
         self.profile = profile or profile_for(config)
         self.confirm = confirm
+        # MCP 2026-07-28 clients cannot receive a form mid-call: the approval is
+        # saved in round one and answered by a second call (answer_pending).
+        self.two_step = two_step
         self.store = Store(Path(config["directory"]) / "sessions.sqlite3", timeout=2)
         self.session = config["session"]
         if self.store.selected != self.session:
@@ -295,17 +320,23 @@ class HookAdapter:
                     await asyncio.sleep(0.1)
             yield
 
-    async def process(self, data):
+    async def process(self, data, *, answer=None):
         data = normalize(self.profile, data)
         event = data.get("hook_event_name")
+        if event == "PreToolUse" and answer is not None:
+            # Round two holds no review.lock: a queued tool may own it while it waits for this answer.
+            return self.answer_pending(data, *answer)
         if event == "PreToolUse":
             arrival = self.last_submission()
             async with self.tool_slot():
+                await self.wait_for_open_approval(data)
                 expected = None
                 try:
                     result = await self.pre_tool(data, arrival["seq"] if arrival else None)
                     if "id" not in result:
                         return result
+                    if self.two_step:
+                        return InputRequired(result)
                     expected = result
                     return await self.await_confirmation(result)
                 except BaseException:
@@ -482,14 +513,13 @@ class HookAdapter:
                 return self.decision("PreToolUse", True, "Firewall approved this tool; native permissions still apply.")
             pending = {
                 **batch,
-                "binding": digest(
-                    {k: data[k] for k in ("session_id", "turn_id", "tool_use_id", "tool_name", "tool_input", "cwd")}
-                ),
+                "binding": binding_for(data),
                 "reason": review.confirmation_reason,
                 "recommendation": review.recommendation,
                 "deadline": time.time() + approval_seconds(self.config),
-                "guarded": True,
-                "approval_transport": "mcp_elicitation",
+                "guarded": not self.two_step,
+                "two_step": self.two_step,
+                "approval_transport": "mcp_input_required" if self.two_step else "mcp_elicitation",
                 "workspace": data["cwd"],
                 **approval_feedback(review),
             }
@@ -514,6 +544,72 @@ class HookAdapter:
                 "execution": "unknown",
             },
         )
+
+    async def wait_for_open_approval(self, data):
+        """Another tool waits while a two-step approval is open; the same call again means it was abandoned."""
+        while True:
+            with self.store.transaction():
+                self.expire_pending()
+                pending = self.store.pending(self.session)
+                if not pending or not pending.get("two_step"):
+                    return
+                if pending["actions"][0]["call_id"] == data.get("tool_use_id"):
+                    self.cancel_pending(CancelReason.ORPHANED_CALLBACK)
+                    return
+            await asyncio.sleep(0.1)
+
+    def finish(self, pending, outcome):
+        """Record the human's answer to a live pending approval and release only on approval."""
+        if outcome not in OUTCOMES:
+            raise FirewallError("Invalid native approval outcome.")
+        approved = outcome == "approved"
+        self.store.set_pending(self.session, None)
+        if outcome in ("approved", "denied"):
+            self.store.event(
+                self.session,
+                "human_answer",
+                {
+                    "batch": pending["id"],
+                    "answer": "Y" if approved else "N",
+                    "transport": pending.get("approval_transport", "mcp_elicitation"),
+                },
+            )
+        if approved:
+            self.release(pending, "human")
+        else:
+            self.store.event(self.session, "canceled", {"batch": pending["id"], "reason": "native approval " + outcome})
+        self.store.check_storage(self.session)
+        return self.decision("PreToolUse", approved, FEEDBACK[outcome])
+
+    def answer_pending(self, data, state, outcome):
+        """Round two: release only for the exact, live, unanswered two-step approval of this same call."""
+        with self.store.transaction():
+            self.bind(data)
+            pending = self.store.pending(self.session)
+            if (
+                not pending
+                or not pending.get("two_step")
+                or not isinstance(state, str)
+                or pending["id"] != state
+                or pending.get("binding") != binding_for(data)
+            ):
+                return self.decision("PreToolUse", False, "Pending action was canceled or replaced; no tool released.")
+            if self.policy().version != pending["policy"]:
+                self.cancel_pending(CancelReason.POLICY_CHANGED)
+                return self.decision(
+                    "PreToolUse",
+                    False,
+                    "Operator policy changed while awaiting approval; submit a new task. No tool released.",
+                )
+            if time.time() >= pending["deadline"]:
+                self.cancel_pending(CancelReason.APPROVAL_DEADLINE)
+                return self.decision(
+                    "PreToolUse", False, "Firewall approval expired; submit a new task. No tool released."
+                )
+            if outcome not in OUTCOMES:
+                self.activity("approval_unavailable", error="InvalidAnswer")
+                outcome = "unavailable"
+            return self.finish(pending, outcome)
 
     async def await_confirmation(self, expected):
         async def ask():
@@ -552,40 +648,10 @@ class HookAdapter:
                             outcome = "approved" if answer is True else "denied" if answer is False else answer
                             if outcome not in ("approved", "denied", "dismissed"):
                                 raise FirewallError("Invalid native approval outcome.")
-                            approved = outcome == "approved"
                         except (Exception, asyncio.CancelledError) as exc:
-                            approved = False
                             outcome = "unavailable"
                             self.activity("approval_unavailable", error=type(exc).__name__)
-                        self.store.set_pending(self.session, None)
-                        if outcome in ("approved", "denied"):
-                            self.store.event(
-                                self.session,
-                                "human_answer",
-                                {
-                                    "batch": pending["id"],
-                                    "answer": "Y" if approved else "N",
-                                    "transport": "mcp_elicitation",
-                                },
-                            )
-                        if approved:
-                            self.release(pending, "human")
-                        else:
-                            self.store.event(
-                                self.session,
-                                "canceled",
-                                {"batch": pending["id"], "reason": "native approval " + outcome},
-                            )
-                        self.store.check_storage(self.session)
-                        feedback = {
-                            "approved": "You approved this exact action once; native permissions still apply.",
-                            "denied": "The user denied this exact action. It was not executed. Do not retry it "
-                            "unless the user asks.",
-                            "dismissed": "The user dismissed the approval form. The action was not executed. Do not "
-                            "retry it unless the user asks.",
-                            "unavailable": "Native approval failed or disconnected. No tool was released.",
-                        }
-                        return self.decision("PreToolUse", approved, feedback[outcome])
+                        return self.finish(pending, outcome)
                 await asyncio.sleep(0.05)
         finally:
             question.cancel()
@@ -613,7 +679,7 @@ def load_config(path):
     return config
 
 
-async def callback(config, expected_event, data, *, confirm=None):
+async def callback(config, expected_event, data, *, confirm=None, two_step=False, answer=None):
     from ...reviewers.factory import create_reviewer
     from ...reviewers.http import safe_route
 
@@ -623,7 +689,7 @@ async def callback(config, expected_event, data, *, confirm=None):
         raise FirewallError("Native hook event differs from the configured callback.")
     async with httpx.AsyncClient() as client:
         reviewer = create_reviewer(client, config)
-        adapter = HookAdapter(config, reviewer, confirm, profile)
+        adapter = HookAdapter(config, reviewer, confirm, profile, two_step=two_step)
 
         async def response_seen(response):
             route = safe_route(response.request.url.path)
@@ -644,7 +710,10 @@ async def callback(config, expected_event, data, *, confirm=None):
                 if expected_event == "PreToolUse"
                 else 220
             )
-            result = await asyncio.wait_for(adapter.process(data), limit)
+            result = await asyncio.wait_for(adapter.process(data, answer=answer), limit)
+            if isinstance(result, InputRequired):
+                adapter.activity("input_required", event=expected_event, **metadata)
+                return result
             denied = (
                 result.get("decision") == "block"
                 or result.get("hookSpecificOutput", {}).get("permissionDecision") == "deny"

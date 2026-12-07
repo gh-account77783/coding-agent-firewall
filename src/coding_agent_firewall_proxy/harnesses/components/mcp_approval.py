@@ -9,10 +9,21 @@ from __future__ import annotations
 import argparse
 import asyncio
 
-from mcp.server.fastmcp import Context, FastMCP
+from mcp.server.mcpserver import Context, MCPServer
+from mcp.server.request_state import RequestStateSecurity
+from mcp_types import ElicitRequest, ElicitRequestFormParams, ElicitResult, InputRequiredResult
+from mcp_types.version import MODERN_PROTOCOL_VERSIONS
 
 from .approval_text import action_summary as action_summary, headline
-from .native_hooks import REVIEW_TOOL, callback, decision, load_config, profile_for
+from .native_hooks import (
+    APPROVAL_LIMIT,
+    REVIEW_TOOL,
+    InputRequired,
+    callback,
+    decision,
+    load_config,
+    profile_for,
+)
 from ...contracts import FirewallError, MAX_BODY, dumps
 
 # Codex 0.166 rejects additional top-level fields (notably the Pydantic helper's
@@ -65,30 +76,66 @@ def codex_message(saved, actions):
     return "\n".join(lines + [CHOICES["codex"], "", details(saved, actions)])
 
 
-async def confirm_action(ctx, saved, harness="codex"):
+INVALID_ANSWER = "Native approval returned an invalid answer; no action released."
+FORM_KEY = "approval"  # the single input request of a two-step approval
+
+
+def approval_message(saved, harness):
+    """The form text and schema; the same for a direct form and a two-step approval."""
     # Original wire envelopes stay in the journal; display each canonical action
     # once, including its entire arguments, rather than duplicating file bodies.
     actions = [{key: value for key, value in action.items() if key != "original"} for action in saved["actions"]]
     message = (claude_message if harness == "claude" else codex_message)(saved, actions)
     if len(message) > MAX_APPROVAL_TEXT:
         raise FirewallError("Exact action exceeds the native approval display limit; no action approved.")
+    return message, ONE_STEP_SCHEMA if harness == "claude" else CONFIRMATION_SCHEMA
+
+
+def interpret(harness, result):
+    """Only the exact affirmative answer approves; anything unexpected is an error, never approval."""
+    if result.action == "cancel":
+        return "dismissed"
     if harness == "claude":
-        result = await ctx.session.elicit_form(message, ONE_STEP_SCHEMA, related_request_id=ctx.request_id)
-        if result.action == "cancel":
-            return "dismissed"
         if result.action == "decline":
             return "denied"
         if result.action == "accept" and not result.content:
             return "approved"
-        raise FirewallError("Native approval returned an invalid answer; no action released.")
-    result = await ctx.session.elicit_form(message, CONFIRMATION_SCHEMA, related_request_id=ctx.request_id)
-    if result.action == "cancel":
-        return "dismissed"
+        raise FirewallError(INVALID_ANSWER)
     if result.action == "decline" or result.content == {"decision": "Deny"}:
         return "denied"
     if result.action == "accept" and result.content == {"decision": "Approve once"}:
         return "approved"
-    raise FirewallError("Native approval returned an invalid answer; no action released.")
+    raise FirewallError(INVALID_ANSWER)
+
+
+async def confirm_action(ctx, saved, harness="codex"):
+    message, schema = approval_message(saved, harness)
+    result = await ctx.session.elicit_form(message, schema, related_request_id=ctx.request_id)
+    return interpret(harness, result)
+
+
+def approval_form(saved, harness):
+    message, schema = approval_message(saved, harness)
+    return ElicitRequest(params=ElicitRequestFormParams(mode="form", message=message, requested_schema=schema))
+
+
+def two_step_outcome(harness, responses):
+    if (
+        not isinstance(responses, dict)
+        or set(responses) != {FORM_KEY}
+        or not isinstance(responses[FORM_KEY], ElicitResult)
+    ):
+        raise FirewallError(INVALID_ANSWER)
+    return interpret(harness, responses[FORM_KEY])
+
+
+def hook_metadata(meta):
+    """MCP 2 request `_meta` is a plain dict; anything else is refused."""
+    if meta is None:
+        return {}
+    if not isinstance(meta, dict):
+        raise FirewallError("The firewall MCP reviewer received malformed request metadata.")
+    return dict(meta)
 
 
 async def review_event(config, event, ctx):
@@ -103,8 +150,7 @@ async def review_event(config, event, ctx):
     """
     harness = profile_for(config).name
     try:
-        meta = ctx.request_context.meta
-        metadata = meta.model_dump() if meta else {}
+        metadata = hook_metadata(ctx.request_context.meta)
         if (
             not isinstance(event, dict)
             or event.get("hook_event_name") != "PreToolUse"
@@ -114,7 +160,25 @@ async def review_event(config, event, ctx):
             raise FirewallError("The firewall MCP reviewer is reserved for native hook events.")
         if len(dumps(event).encode()) > MAX_BODY:
             raise FirewallError("Native hook input exceeded the body limit.")
-        return await callback(config, "PreToolUse", event, confirm=lambda saved: confirm_action(ctx, saved, harness))
+        if ctx.protocol_version not in MODERN_PROTOCOL_VERSIONS:
+            return await callback(
+                config, "PreToolUse", event, confirm=lambda saved: confirm_action(ctx, saved, harness)
+            )
+        # 2026-07-28: no server-to-client request mid-call. Round one saves the
+        # approval and returns the form; round two carries the human's answer.
+        if ctx.input_responses is None and ctx.request_state is None:
+            result = await callback(config, "PreToolUse", event, two_step=True)
+            if isinstance(result, InputRequired):
+                return InputRequiredResult(
+                    input_requests={FORM_KEY: approval_form(result.saved, harness)},
+                    request_state=result.saved["id"],
+                )
+            return result
+        try:
+            outcome = two_step_outcome(harness, ctx.input_responses)
+        except FirewallError:
+            outcome = "invalid"
+        return await callback(config, "PreToolUse", event, answer=(ctx.request_state, outcome))
     except asyncio.CancelledError:
         raise
     except Exception as exc:
@@ -123,13 +187,20 @@ async def review_event(config, event, ctx):
 
 
 def create_server(config):
-    server = FastMCP("Coding Agent Firewall", log_level="WARNING")
+    # The request state of a two-step approval is sealed (AES-GCM, process-local key);
+    # the firewall's own approval deadline is checked again when the answer arrives.
+    server = MCPServer(
+        "Coding Agent Firewall",
+        log_level="WARNING",
+        request_state_security=RequestStateSecurity.ephemeral(ttl=APPROVAL_LIMIT),
+    )
 
     @server.tool(
         name=REVIEW_TOOL, description="Internal native hook reviewer. Do not call this tool from the coding model."
     )
-    async def review(event: dict, ctx: Context) -> str:
-        return dumps(await review_event(config, event, ctx))
+    async def review(event: dict, ctx: Context):
+        result = await review_event(config, event, ctx)
+        return result if isinstance(result, InputRequiredResult) else dumps(result)
 
     return server
 

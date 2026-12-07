@@ -80,7 +80,7 @@ input is needed. It reuses the existing rules, local model and SQLite journal;
 the installed native CLI executes the original action. No shell-input rewrite,
 browser, subscription gateway or Codex CLI patch is involved.
 
-The adapter uses the official MCP Python SDK **1.30.0** (MIT, copyright Anthropic,
+The adapter uses the official MCP Python SDK **2.3.0** (MIT, copyright Anthropic,
 PBC), pinned in both dependency manifests. It is installed with this package;
 no upstream repository or native Codex source is copied into the active product.
 

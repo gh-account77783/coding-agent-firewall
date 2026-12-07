@@ -69,6 +69,13 @@ cannot show the whole action, its last line says so; see it in full with
 Typing Y or N in the chat does not answer a firewall approval. Approvals wait
 until you answer (up to about 24 hours, then they are denied).
 
+Current Claude Code versions talk to the approval server with MCP protocol
+2026-07-28, where the form is a two-step exchange: the firewall saves the pending
+approval and returns the form, and Claude Code sends your answer in a second call.
+That answer releases only the same, still-pending action, once; a changed action,
+an expired or already-answered approval, a policy change or a new message from
+you releases nothing.
+
 Mouse clicks on the form work only if Claude Code's fullscreen renderer supports
 them (`/tui fullscreen`, a Claude Code research preview); the keyboard always works.
 

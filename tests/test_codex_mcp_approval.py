@@ -98,7 +98,7 @@ def test_exact_arguments_are_displayed_once_with_workspace():
     ],
 )
 def test_ordinary_model_call_cannot_impersonate_hook_or_mutate_journal(setup, meta):
-    ctx = SimpleNamespace(request_context=SimpleNamespace(meta=types.RequestParams.Meta(**meta)))
+    ctx = SimpleNamespace(request_context=SimpleNamespace(meta=dict(meta)), protocol_version="2025-11-25")
     output = asyncio.run(mcp_approval.review_event(setup, event(setup), ctx))
     assert output["hookSpecificOutput"]["permissionDecision"] == "deny"
     store = Store(Path(setup["directory"]) / "sessions.sqlite3")

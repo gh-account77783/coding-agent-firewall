@@ -94,8 +94,10 @@ decision cannot enforce it. Keep native permission checks and sandboxing enabled
 
 Hooks inspect supported individual native tools, including nested Code Mode
 calls; they do not provide atomic multi-call approval or complete coverage.
-Human approval uses native MCP elicitation in the Codex terminal, bound to the
-saved tool and policy version. Ordinary model calls to the internal reviewer are
+Human approval uses native MCP elicitation forms in the Codex and Claude Code
+terminals, bound to the saved tool and policy version. On MCP 2026-07-28 clients
+the form is answered in a second call, whose sealed state must match the same
+live, unanswered approval and exact action. Ordinary model calls to the internal reviewer are
 rejected. The launch routes native approvals to the user; managed restrictions
 and native sandbox checks remain in effect. MCP connection/handler failures have
 the same accepted native hook limitations. Hosted/specialized paths and later process input may be
