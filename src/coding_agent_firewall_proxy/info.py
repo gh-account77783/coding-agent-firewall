@@ -28,7 +28,7 @@ def main(argv):
     print(f"Coding Agent Firewall Proxy {__version__}")
     print("Experimental coding-agent tool-call review with standing rules, session journals and operator approvals.")
     print("License: Apache-2.0")
-    print("Project: https://github.com/gh-account77783/coding-agent-firewall-proxy")
+    print("Project: https://github.com/gh-account77783/coding-agent-firewall")
     print("\nConfiguration directory: " + str(config_directory()))
     file_location("Settings file", config_directory() / "settings.json")
     result = 0
@@ -126,7 +126,7 @@ def main(argv):
     print("Activity: coding-agent-firewall claude hooks status --watch")
     print("Activity: coding-agent-firewall codex hooks status --watch")
     print("Activity: coding-agent-firewall opencode status --watch")
-    print("Guide: https://github.com/gh-account77783/coding-agent-firewall-proxy/blob/master/documentation/setup.md")
+    print("Guide: https://github.com/gh-account77783/coding-agent-firewall/blob/master/documentation/setup.md")
     print("Edit the selected policy/permissions files for live rule changes. Relaunch after reviewer/approval changes.")
     print("Codex callbacks can fail open on hook failures; native permissions and sandboxing still apply.")
     return result

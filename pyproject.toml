@@ -39,9 +39,9 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/gh-account77783/coding-agent-firewall-proxy"
-Repository = "https://github.com/gh-account77783/coding-agent-firewall-proxy"
-Issues = "https://github.com/gh-account77783/coding-agent-firewall-proxy/issues"
+Homepage = "https://github.com/gh-account77783/coding-agent-firewall"
+Repository = "https://github.com/gh-account77783/coding-agent-firewall"
+Issues = "https://github.com/gh-account77783/coding-agent-firewall/issues"
 
 [project.optional-dependencies]
 dev = [
