@@ -46,7 +46,7 @@ Issues = "https://github.com/gh-account77783/coding-agent-firewall/issues"
 [project.optional-dependencies]
 dev = [
     "pytest>=8,<10",
-    "ruff==0.17.6",
+    "ruff==0.17.7",
 ]
 
 [project.scripts]
