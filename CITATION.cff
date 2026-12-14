@@ -7,6 +7,8 @@ authors:
   - given-names: Gaurav
     family-names: Gupta
 license: Apache-2.0
+version: "0.1.0"
+date-released: "2026-12-14"
 repository-code: "https://github.com/gh-account77783/coding-agent-firewall"
 keywords:
   - llm-security

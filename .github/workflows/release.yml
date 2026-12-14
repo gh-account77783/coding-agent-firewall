@@ -4,9 +4,12 @@ name: Release
 # CI first, then builds the packages and creates a draft GitHub Release. The
 # draft is published by hand after its notes are written.
 #
-# Pre-release tags (v0.1.0rc1, v0.1.0.dev2) also upload the same files to
-# TestPyPI through Trusted Publishing: no token is stored. The upload waits in
-# the "testpypi" environment until a maintainer approves it.
+# The same checked files are then uploaded through Trusted Publishing, so no
+# token is stored anywhere:
+# - pre-release tags (v0.1.0rc1, v0.1.0.dev2) go to TestPyPI, through the
+#   "testpypi" environment;
+# - final tags (v0.1.0) go to PyPI, through the "pypi" environment.
+# Each upload waits in its environment until a maintainer approves it.
 on:
   push:
     tags: ["v*"]
@@ -87,3 +90,23 @@ jobs:
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           repository-url: https://test.pypi.org/legacy/
+
+  pypi:
+    name: Upload the release to PyPI
+    needs: release
+    if: ${{ !contains(github.ref_name, 'rc') && !contains(github.ref_name, 'dev') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: pypi
+      url: https://pypi.org/project/coding-agent-firewall/
+    permissions:
+      id-token: write # Trusted Publishing: PyPI trusts this workflow, no token
+    steps:
+      - name: Fetch the files built and checked above
+        uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+      - name: Upload to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1

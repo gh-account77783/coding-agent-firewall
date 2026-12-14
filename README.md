@@ -16,10 +16,14 @@ You need Python 3.10+, one of the coding agents installed and logged in, and
 [Ollama](https://ollama.com) for the default local reviewer.
 
 ```powershell
-python -m pip install "git+https://github.com/gh-account77783/coding-agent-firewall"
+python -m pip install coding-agent-firewall
 ollama pull official77783/gatepost-e4b
 coding-agent-firewall setup
 ```
+
+`pipx install coding-agent-firewall` or `uv tool install coding-agent-firewall`
+also work and keep it in its own environment. For the latest unreleased code, install
+`git+https://github.com/gh-account77783/coding-agent-firewall` instead.
 
 `gatepost-e4b` is the reviewer model setup recommends (see
 [choosing a reviewer](#choosing-a-reviewer)); `gemma4:e4b` works too.

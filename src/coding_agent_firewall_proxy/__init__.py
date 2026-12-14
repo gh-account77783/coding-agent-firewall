@@ -1,3 +1,3 @@
 """Coding Agent Firewall Proxy package."""
 
-__version__ = "0.1.0rc1"
+__version__ = "0.1.0"
