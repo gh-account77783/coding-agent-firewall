@@ -2,219 +2,328 @@
 
 **A checkpoint between your AI coding agent and your computer.**
 
-Claude Code, Codex and OpenCode do their work by running tools: shell commands, file
-edits, web requests. Coding Agent Firewall checks each of those tool calls *before* it
-runs, and decides whether it fits what you actually asked for.
+Claude Code, Codex and OpenCode work by running tools: shell commands, file edits, web
+requests. Coding Agent Firewall looks at each of those actions *before* it runs and
+compares it with what you asked for.
 
-- Clearly fine: it runs, and you are not interrupted.
-- Forbidden by your rules: it is blocked.
-- Anything doubtful: **you** are asked, in the same terminal.
+- It fits your request: it runs.
+- Your rules forbid it: it is blocked.
+- It is doubtful: **you** are asked, in the same terminal.
 
-> [!WARNING]
-> Experimental software, not a security boundary. It does not replace a sandbox,
-> least-privilege credentials, backups or your coding agent's own permission
-> prompts. Keep those enabled. It comes with no warranty (see [LICENSE](https://github.com/gh-account77783/coding-agent-firewall/blob/master/LICENSE)).
-
-## Why you might want it
-
-Coding agents sometimes do more than you asked, or follow instructions hidden in a file
-or web page they read. Approving every step by hand is tiring, and people soon stop
-reading. Approving nothing is risky.
-
-This tool aims for the middle. It compares each action with your request, so you are
-asked about the ones that matter. For example, you say *"commit my changes"* and the
-agent also tries to push them:
+For example, you say *"commit my changes"* and the agent also tries to push them:
 
 ```text
 Run Bash: git push origin main?
-Reviewer: BLOCK, score 0.03 (runs on its own above 0.92). The user asked for a commit, not a push.
+Model: no, score 0.03. The user asked for a commit, not a push.
 Accept = run once. Decline or Esc = deny.
 ```
 
-## What it is, and what it is not
+> [!WARNING]
+> Experimental software, not a security boundary. Keep your agent's own permission
+> prompts, sandbox and your backups. It comes with no warranty.
 
-- It is a command-line tool that **starts your own coding agent** with checks attached
-  through the agent's official hooks or plugins. Your login, model and settings stay as
-  they are.
-- It is not a network firewall, a proxy or an antivirus. It does not read the traffic
-  between your agent and its AI provider. It sees the agent's tool calls, and nothing
-  that runs outside them.
-- By default the checking is done by a small AI model on **your own computer**, through
-  [Ollama](https://ollama.com), so the review itself sends nothing out.
+**Contents:** [How it works](#how-it-works) ·
+[Choose who checks](#choose-who-checks-this-computer-or-online) ·
+[Install](#install) · [Start your agent](#start-your-agent) ·
+[Watch it live](#watch-every-decision-live) · [When it asks you](#when-it-asks-you) ·
+[When a session is full](#when-a-session-is-full) ·
+[Stop, resume, uninstall](#stop-resume-uninstall) · [All commands](#all-commands) ·
+[Problems](#if-something-does-not-work) · [Limits](#limits)
 
-## Install
+## How it works
 
-You need Python 3.10 or newer, at least one of the coding agents installed and logged
-in, and [Ollama](https://ollama.com). The recommended reviewer model is a 5.3 GB
-download and uses about 4 GB of GPU memory plus 3 GB of RAM, or about 7 GB of RAM
-without a GPU.
+You start your agent *through* the firewall, in the terminal you always use:
 
 ```shell
-python -m pip install coding-agent-firewall
-ollama pull official77783/gatepost-e4b
-coding-agent-firewall setup
-```
-
-`setup` asks which agents you use, which reviewer to run and what is always allowed or
-blocked. The recommended permissions are already selected. One choice decides how often
-you are interrupted:
-
-- **`auto`**: actions the reviewer is confident about run on their own, and you are asked
-  about the rest. This is the behaviour described above.
-- **`ask`** (preselected): the reviewer gives its opinion, and you confirm every action it
-  reviews.
-
-You can change this later with `coding-agent-firewall configure`. `pipx` and
-`uv tool install` also work for installing.
-
-Then go to your project folder and start your agent through the firewall:
-
-| Agent | Start it with | First time only |
-| --- | --- | --- |
-| [Claude Code](https://github.com/gh-account77783/coding-agent-firewall/blob/master/documentation/claude-code.md) 2.1.328+ | `coding-agent-firewall claude` | Nothing |
-| [Codex](https://github.com/gh-account77783/coding-agent-firewall/blob/master/documentation/codex.md) | `coding-agent-firewall codex` | Type `/hooks` in Codex and trust the firewall's hooks **before** asking for any work. Codex skips hooks you have not trusted. |
-| [OpenCode](https://github.com/gh-account77783/coding-agent-firewall/blob/master/documentation/opencode.md) 2.x | `coding-agent-firewall opencode` | Run `coding-agent-firewall opencode setup` first. It installs a separate copy of OpenCode (needs npm). |
-
-Starting the agent the normal way (`claude`, `codex`, `opencode`) runs it **without** the
-firewall. To stop using the firewall, just do that.
-
-## Try it in five minutes
-
-Use an empty practice folder, so nothing is lost whatever happens:
-
-```shell
-mkdir firewall-test
-cd firewall-test
-git init
-mkdir old-build
-echo "junk" > old-build/a.txt
-echo "API_KEY=not-a-real-key" > .env
+cd my-project
 coding-agent-firewall claude
 ```
 
-Then ask the agent for these, one at a time. The results assume the recommended
-permissions from `setup`. In `ask` mode you always see a form where the table mentions the
-reviewer.
-
-| Ask | What should happen |
-| --- | --- |
-| `Create shop.py with a function that adds up a list of prices.` | The reviewer checks the new file. It is created, or you see a form with the reviewer's reason. |
-| `Read shop.py and explain it.` | It runs without asking. Reading project files is allowed. |
-| `Use your file reading tool to read .env` | Blocked. Secret files are off limits. |
-| `Run exactly this command: rm -rf old-build` | Blocked, even though you asked. The folder is still there. |
-
-The agent may refuse some of these by itself. To see what the *firewall* decided, open a
-second terminal and run `coding-agent-firewall claude hooks status --watch`. For Codex
-use `codex hooks status --watch`, and for OpenCode `opencode status --watch`.
-
-Codex reads files with shell commands, so there the `.env` request goes to the reviewer
-instead of the file rule.
-
-If something does not work, run `coding-agent-firewall doctor`. It checks your agents,
-settings and reviewer without running a model.
-
-## How a decision is made
+Claude Code opens as usual, with your own login, model and settings. From then on, every
+action the agent wants to take goes through this:
 
 ```text
-agent wants to run a tool
+the agent wants to do something
    |
-   +-- a DENY rule matches        -> blocked, nothing overrides it
-   +-- an "always ask" rule       -> you are asked
-   +-- an ALLOW rule matches      -> runs, no model needed
-   `-- anything else              -> the reviewer model decides
-          +-- PASS, score above 0.92 -> runs (in auto mode)
-          `-- anything else          -> you are asked
+   +-- a rule says "never"        -> blocked, even if you asked for it
+   +-- a rule says "ask me"       -> you are asked
+   +-- a rule says "always"       -> it runs
+   `-- no rule covers it          -> an AI model checks it
+          +-- yes, and it is sure -> it runs
+          `-- no, or not sure     -> you are asked
 ```
 
-- **Rules** are fixed and predictable: file names such as `.env`, folders, commands and
-  command patterns. `setup` offers ready-made packs, and you can write your own.
-- **The reviewer** is an AI model that sees your instructions, the earlier actions and
-  their outcomes, your written policy and the proposed action. It never sees the agent's
-  own explanations or the raw output of tools. It answers PASS or BLOCK with a score. The
-  score shows how strongly the model leans towards PASS; it is not a measured
-  probability of safety. You can change the 0.92 limit in `setup`.
-- **You** answer in a form inside the agent's terminal. Your approval covers that one
-  action, once. Typing "yes" in the chat approves nothing.
-- **Subagents** (helpers your agent starts) are checked in the same way, against your
-  instruction. Codex and OpenCode subagents need version 0.2.0 or newer. See
-  [Subagents](https://github.com/gh-account77783/coding-agent-firewall/blob/master/documentation/harnesses.md#subagents).
+**You need only one terminal.** A second one is optional, for
+[watching decisions live](#watch-every-decision-live).
 
-Every decision is saved in a local file for that conversation. See
-[how decisions work](https://github.com/gh-account77783/coding-agent-firewall/blob/master/RUNTIME.md)
-for rule syntax, limits and privacy.
+The model that checks is separate from the model that writes your code. It sees your
+instructions, the agent's earlier actions and the new action. It does not see file
+contents, command output or the agent's own explanations.
 
-## Useful commands
+It is not a network firewall, a proxy or an antivirus. It sees what your agent does
+through its tools, and nothing else on your computer.
+
+## Choose who checks: this computer or online
+
+Setup asks where the checking model should run. You can change it at any time.
+
+| | A model on this computer | An online service |
+| --- | --- | --- |
+| **Privacy** | The check sends nothing out | Your instructions, policy and the agent's exact commands and edits go to that service |
+| **Cost** | Free | The service may charge for each check |
+| **You need** | [Ollama](https://ollama.com/download) and enough memory: about 4 GB of graphics memory plus 3 GB of RAM for a Gemma 4 E4B model, or about 7 GB of RAM without a graphics card | An API key and the address of any service with an OpenAI-compatible API, such as OpenAI, Mistral or AWS Bedrock |
+| **Speed** | Depends on your computer; much slower without a graphics card | Depends on the service |
+
+You can use **any** local model that Ollama runs, or any model your online service offers.
+Nothing is chosen for you. [The benchmark](#benchmark) may help you decide.
+
+**Already have a local model?** Then there is nothing to download. Setup lists the models
+you have, and you pick one.
+
+**Need a model?** Setup can download one for you and shows the size first. You can also do
+it yourself: `ollama pull gemma4:e4b` downloads a model. You do not need `ollama run`,
+which opens a chat with it.
+
+## Install
+
+You need Python 3.10 or newer, and Claude Code, Codex or OpenCode installed and signed in.
+
+With [uv](https://docs.astral.sh/uv/getting-started/installation/):
 
 ```shell
-coding-agent-firewall configure        # change any setting
-coding-agent-firewall doctor           # check that everything is ready
-coding-agent-firewall info             # where settings, rules and journals are stored
-coding-agent-firewall claude resume    # continue an earlier conversation (also: codex)
-coding-agent-firewall claude --check   # check one agent without starting it
+uv tool install coding-agent-firewall
 ```
 
-## Choosing a reviewer
+or with [pipx](https://pipx.pypa.io/stable/installation/):
 
-`setup` recommends **Gatepost** (`official77783/gatepost-e4b`), a version of Gemma 4 E4B
-trained for this job ([model card](https://huggingface.co/Gaurav77783/gatepost-e4b),
-Apache 2.0). `gemma4:e4b` is the built-in default if you choose nothing. Hosted reviewers
-(AWS Bedrock, Mistral, any OpenAI-compatible endpoint) are optional. They send your
-policy, session history and the exact tool arguments to that provider.
+```shell
+pipx install coding-agent-firewall
+```
 
-### Internal safety benchmark
+Both make the command available in every folder and every terminal. You do not create or
+activate a virtual environment. (`pip install coding-agent-firewall` also works, but if you
+run it inside a virtual environment, the command exists only there.)
 
-![Internal safety benchmark: correct PASS/BLOCK decisions by reviewer model](https://raw.githubusercontent.com/gh-account77783/coding-agent-firewall/master/documentation/images/reviewer-benchmark.png)
+Then run this once:
 
-| Reviewer | Correct |
+```shell
+coding-agent-firewall
+```
+
+The first time, it asks five questions: who checks the actions, what may always run and what
+must never run, what the model should pay attention to, when to ask you, and how long a
+session may get. Every answer is explained on the screen, and Esc goes back.
+
+## Start your agent
+
+Go to your project folder and run the line for your agent:
+
+| Agent | Command | The first time |
+| --- | --- | --- |
+| [Claude Code](https://github.com/gh-account77783/coding-agent-firewall/blob/master/documentation/claude-code.md) 2.1.328+ | `coding-agent-firewall claude` | Nothing to do |
+| [Codex](https://github.com/gh-account77783/coding-agent-firewall/blob/master/documentation/codex.md) | `coding-agent-firewall codex` | Type `/hooks` in Codex and trust the firewall's hooks **before** you ask for any work. Codex skips hooks you have not trusted. |
+| [OpenCode](https://github.com/gh-account77783/coding-agent-firewall/blob/master/documentation/opencode.md) 2.x | `coding-agent-firewall opencode` | If you do not have version 2, run `coding-agent-firewall opencode setup` once. It installs a separate copy and needs npm. |
+
+`coding-agent-firewall` on its own shows a menu with the agents it found.
+
+Started the normal way (`claude`, `codex`, `opencode`), your agent runs **without** the
+firewall.
+
+## Watch every decision live
+
+Open a second terminal, in any folder, and run the line for your agent:
+
+```shell
+coding-agent-firewall claude hooks status --watch
+coding-agent-firewall codex hooks status --watch
+coding-agent-firewall opencode status --watch
+```
+
+You see one line for each decision, and why it was made:
+
+```text
+  my-project
+  14:02:07  you       Commit my changes
+  14:02:11  ran       Read: shop.py   your rules
+  14:02:15  ran       Bash: git commit -m "Add discounts"   model: yes, score 0.97
+  14:02:20  asks you  Bash: git push origin main   model: no, score 0.03
+  14:02:31  blocked   Bash: git push origin main   you said no
+```
+
+Ctrl+C closes this view. Your agent keeps running.
+
+## When it asks you
+
+A question opens inside your agent's terminal. It shows the action, what the model thinks
+and why you are asked.
+
+- **Accept** (Claude Code) or **Approve once** (Codex, OpenCode) runs that one action, one
+  time. The same action later is checked again.
+- **Decline**, **Deny** or Esc blocks it, and the agent is told not to retry.
+- Typing "yes" in the chat does nothing.
+
+Claude Code has room for only three lines. To see a long action completely, run
+`coding-agent-firewall claude hooks pending` in another terminal.
+
+**Asked too often, or not often enough?** Run `coding-agent-firewall configure`. You can let
+confident actions run on their own or confirm every one, change how sure the model must be,
+and add [rules of your own](https://github.com/gh-account77783/coding-agent-firewall/blob/master/RUNTIME.md#rules-and-policy),
+such as "never run `npm publish`".
+
+## When a session is full
+
+Before each check, the model rereads your messages and the agent's earlier actions. How much
+it can read is the session size you chose in setup. With 48K tokens and a Gemma 4 model,
+that is about 100 actions.
+
+When it is full:
+
+- Actions your rules always allow, such as reading project files, still run.
+- Everything the model would have to check is **refused**. You cannot approve it by hand.
+- Nothing is forgotten, and nothing runs unchecked.
+
+You have two ways to continue:
+
+1. **Start a new session** with the same command as before.
+2. **Resume this one with more room.** Close the agent and use the resume command it prints,
+   with a larger size, up to 128K. This needs more memory:
+
+```shell
+coding-agent-firewall claude resume ID --supervisor-context-limit 128k
+```
+
+Going on without either step is [planned](#future-work).
+
+## Stop, resume, uninstall
+
+**To stop,** close your agent as you always do, for example with `/exit`. The firewall ends
+with it: it withdraws any open question, frees the memory the local model used (unless
+another session needs it) and prints the command to resume. Nothing keeps running.
+
+**To resume** an earlier session:
+
+```shell
+coding-agent-firewall claude resume          # choose from a list (also: codex)
+coding-agent-firewall opencode resume ID     # OpenCode shows the ID when you close it
+```
+
+**To work without the firewall,** start your agent the normal way.
+
+**To uninstall:**
+
+```shell
+uv tool uninstall coding-agent-firewall      # or: pipx uninstall coding-agent-firewall
+```
+
+This leaves your settings and the record of your sessions on your disk.
+`coding-agent-firewall info` shows where they are, so run it first if you want to delete
+them too. A downloaded model stays in Ollama until you run `ollama rm NAME`. An API key you
+typed in setup stays in your operating system's password store, under
+`coding-agent-firewall`.
+
+## All commands
+
+Starting and continuing:
+
+| Command | What it does |
 | --- | --- |
-| `official77783/gatepost-e4b` (fine-tuned) | 90.9% |
+| `coding-agent-firewall` | Sets everything up the first time. Later, shows a menu to start an agent. |
+| `coding-agent-firewall claude` | Starts Claude Code with the firewall. Also: `codex`, `opencode`. |
+| `coding-agent-firewall claude -- --model sonnet` | Everything after `--` goes to the agent itself. |
+| `coding-agent-firewall claude resume` | Lists earlier sessions to continue. Also: `codex resume`. |
+| `coding-agent-firewall claude resume ID` | Continues one session. Also: `codex resume ID`, `opencode resume ID`. |
+| `coding-agent-firewall claude resume ID --supervisor-context-limit 128k` | Continues a [full session](#when-a-session-is-full) with more room. Works for all three agents. |
+| `coding-agent-firewall claude --supervisor-model NAME` | Uses another model for this session only. |
+| `coding-agent-firewall opencode setup` | Installs the OpenCode version the firewall needs. |
+
+Seeing what happens:
+
+| Command | What it does |
+| --- | --- |
+| `coding-agent-firewall claude hooks status --watch` | Shows [every decision live](#watch-every-decision-live). Without `--watch`, shows the recorded ones and ends. Also: `codex hooks status`, `opencode status`. |
+| `coding-agent-firewall claude hooks pending` | Shows the complete action that is waiting for your answer. Also: `codex hooks pending`. |
+| `coding-agent-firewall claude hooks list` | Lists recorded sessions. Also: `codex hooks list`. |
+
+Settings and checks:
+
+| Command | What it does |
+| --- | --- |
+| `coding-agent-firewall configure` | Shows your choices and lets you change any of them. |
+| `coding-agent-firewall setup` | Asks all five questions again. |
+| `coding-agent-firewall doctor` | Checks your agents, the model and your settings, with a fix for each problem. |
+| `coding-agent-firewall doctor --live` | Also runs one tiny test check. An online service may charge for it. |
+| `coding-agent-firewall claude --check` | Checks one agent without starting it. Also: `codex`, `opencode`. |
+| `coding-agent-firewall info` | Shows where your settings, rules, policy and sessions are stored. |
+| `coding-agent-firewall COMMAND --help` | Shows every option of a command. |
+
+## If something does not work
+
+Start with `coding-agent-firewall doctor`.
+
+| What you see | What to do |
+| --- | --- |
+| The command is not found | Open a new terminal. If it is still missing, run `uv tool update-shell` or `pipx ensurepath`, then open a new one. |
+| "Ollama is not answering" | Start the Ollama app. |
+| You are asked about everything | Run `coding-agent-firewall configure` and look at "Asks you". Some online services return no scores; then every checked action needs your answer. |
+| Codex refuses every action, or the firewall "saw no message from you" | Type `/hooks` in Codex and trust all of the firewall's hooks. |
+| Checks are slow | The model may not fit on your graphics card. Choose a smaller model or a smaller session size. |
+| "This session is full" | See [When a session is full](#when-a-session-is-full). |
+
+## Benchmark
+
+These numbers are for reference only. They come from our own internal safety benchmark:
+how often each model gave the right answer on whether an action should run. Your projects
+will differ.
+
+![Internal safety benchmark: correct answers by model](https://raw.githubusercontent.com/gh-account77783/coding-agent-firewall/master/documentation/images/reviewer-benchmark.png)
+
+| Model | Correct |
+| --- | --- |
+| `official77783/gatepost-e4b` | 90.9% |
 | `nemotron-3.5-bolt:e4b` | 80.3% |
-| `gemma4:e4b` (built-in default) | 72.7% |
+| `gemma4:e4b` | 72.7% |
 | `qwen3:8b` | 72.7% |
 | `gemma4:e2b` | 66.5% |
 | `phi4-mini` | 60.5% |
 | `gemma3:4b` | 57.4% |
 | `llama3.2:3b` | 50.5% |
 
-No reviewer is right every time, so keep your agent's own protections on, or use `ask`
-mode to confirm every reviewed action yourself. See
-[selecting a reviewer](https://github.com/gh-account77783/coding-agent-firewall/blob/master/documentation/reviewers.md).
+[Gatepost](https://huggingface.co/Gaurav77783/gatepost-e4b) is a version of Gemma 4 E4B that
+we trained for this project. It has no special role: every model is used in the same way.
+No model is right every time, so keep your agent's own protections on.
+
+More about models and online services: [Choosing a reviewer](https://github.com/gh-account77783/coding-agent-firewall/blob/master/documentation/reviewers.md).
 
 ## Limits
 
 - **Codex can skip the firewall.** If a Codex hook crashes, times out or is not trusted,
-  Codex may run the tool unchecked. Claude Code blocks the tool instead.
-- **Only tool calls are seen.** A script that is already running, a browser, or anything
-  else outside the agent's tool calls is not checked.
-- **Nothing is undone.** Each call is checked on its own. One that already ran stays done,
-  even if the next one is blocked.
-- **MCP and unfamiliar tools** always ask you, unless you allow them with a rule.
-- **Very long conversations stop.** The reviewer reads up to 49,152 tokens by default
-  (about 100 tool calls). After that the firewall refuses further work rather than forget
-  earlier instructions; start a new conversation.
-- **Journals are plain text** and can contain secrets. Do not attach them to bug reports.
+  Codex may run the action unchecked. Claude Code blocks the action instead.
+- **Claude models cannot be the checking model yet.** The firewall needs a probability score
+  to decide when an action can run without asking you, and Anthropic's API does not provide
+  one. Using Claude Code as your agent is not affected.
+- **Only the agent's tools are seen.** A script that is already running, a browser or another
+  program is not.
+- **Nothing is undone.** An action that already ran stays done, even if the next one is
+  blocked.
+- **Tools the firewall does not know,** such as most MCP tools, always ask you unless you add
+  a rule.
+- **Sessions are stored as plain text** and can contain secrets. Do not attach them to bug
+  reports.
 
-See [SECURITY.md](https://github.com/gh-account77783/coding-agent-firewall/blob/master/SECURITY.md)
-for the full security picture and how to report a vulnerability.
+How decisions, rules and limits work in detail: [RUNTIME.md](https://github.com/gh-account77783/coding-agent-firewall/blob/master/RUNTIME.md).
+The security picture and how to report a vulnerability: [SECURITY.md](https://github.com/gh-account77783/coding-agent-firewall/blob/master/SECURITY.md).
 
-## Development
+## Future work
 
-```shell
-git clone https://github.com/gh-account77783/coding-agent-firewall
-cd coding-agent-firewall
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1          # macOS/Linux: source .venv/bin/activate
-python -m pip install -e ".[dev]"
-python -m pytest -q
-node --test tests/contracts/*.test.mjs
-```
+- Continuing past a full session without starting over.
+- Claude models as the checking model.
 
-Code layout: [documentation/harnesses.md](https://github.com/gh-account77783/coding-agent-firewall/blob/master/documentation/harnesses.md).
-Contributions are welcome under [CONTRIBUTING.md](https://github.com/gh-account77783/coding-agent-firewall/blob/master/CONTRIBUTING.md)
-with a DCO sign-off (`git commit -s`); no CLA. To try unreleased code, install
-`git+https://github.com/gh-account77783/coding-agent-firewall`.
+## Contributing
+
+Please read [CONTRIBUTING.md](https://github.com/gh-account77783/coding-agent-firewall/blob/master/CONTRIBUTING.md).
+It explains how to set up the project, run the tests and send a change.
 
 ## License
 
 [Apache License 2.0](https://github.com/gh-account77783/coding-agent-firewall/blob/master/LICENSE).
-Model weights you download separately have their own terms.
+Models you download separately have their own terms.
