@@ -28,7 +28,7 @@ from ..components.launching import (
     state_root,
     write_private_json,
 )
-from ..components.messages import SUBAGENT_NOTICE
+from ..components.messages import ended, started
 from ..components.native_hooks import CLAUDE, SERVER_NAME
 from ... import model_memory
 from ...contracts import REVIEW_TIMEOUT_SECONDS, FirewallError, loads
@@ -227,27 +227,14 @@ def run(command, args, native_args, env, name, directory, workspace, manifest):
     finally:
         store.close()
     save_manifest(directory, manifest)
-    if config.get("supervisor_provider") not in ("", "ollama", None):
-        print(
-            "Hosted reviewer selected: policy, session history and exact tool arguments leave this PC; automatic review requires usable PASS/BLOCK probabilities and operator auto mode.",
-            file=sys.stderr,
-        )
-    for line in (
-        "Firewall ON: Claude Code hooks for this launch only. If the firewall fails, Claude Code blocks the tool.",
-        "Approvals appear as a form in this terminal: Accept runs the action once; Decline or Esc denies it.",
-        SUBAGENT_NOTICE,
-        "Claude Code's own deny/ask rules and protected paths still apply after the firewall allows a tool.",
-        f"Backend activity: coding-agent-firewall {CLAUDE.status_hint} (add the same --state-dir if customized).",
-    ):
-        print(line, file=sys.stderr)
+    started(config, CLAUDE.status_hint)
     try:
         with model_memory.holding(config):
             return run_native(command + launch_arguments(settings_path, mcp_path) + native_args, env=env, cwd=workspace)
     finally:
         finish_session(directory, name, manifest)
-        print(f"Firewall journal: {directory}", file=sys.stderr)
-        if manifest.get("native_session"):
-            print(f"Resume: coding-agent-firewall claude resume {manifest['native_session']}", file=sys.stderr)
+        native = manifest.get("native_session")
+        ended(directory, native and f"coding-agent-firewall claude resume {native}")
 
 
 def main(argv):
