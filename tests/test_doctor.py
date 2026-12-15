@@ -60,9 +60,10 @@ def test_each_problem_comes_with_a_fix(reviewer, monkeypatch, capsys):
     assert out.count("Fix: ") == 3 and "ollama pull llama3.2:1b" in out and "Fixture reason." in out
 
 
-def test_it_works_before_setup_and_with_unreadable_settings(reviewer, capsys):
-    assert doctor.main([]) == 0
-    assert "Setup has not been run yet" in capsys.readouterr().out
+def test_before_setup_it_says_so_and_with_unreadable_settings_too(reviewer, capsys):
+    assert doctor.main([]) == 1
+    out = capsys.readouterr().out
+    assert "Setup has not been run yet" in out and "ready" not in out
     settings.atomic_write(settings.config_directory() / "settings.json", '{"unexpected": "private-value"}')
     assert doctor.main([]) == 1
     out = capsys.readouterr().out

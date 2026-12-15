@@ -139,5 +139,7 @@ def follow(targets, *, watch):
             show(row)
         first = False
         if not watch:
+            if not fresh:
+                print("  No decisions yet.")
             return 0
         time.sleep(0.5)

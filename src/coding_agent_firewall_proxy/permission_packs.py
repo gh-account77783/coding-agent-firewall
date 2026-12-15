@@ -153,7 +153,7 @@ PACKS = {
     },
     "secret-files": {
         "group": NEVER,
-        "title": f"Reading secret files: .env, *.pem, *.key, id_rsa* and {len(SECRET_NAMES) - 4} more",
+        "title": f"Opening secret files with file tools: .env, *.pem, *.key and {len(SECRET_NAMES) - 3} more",
         "recommended": True,
         "exact": ", ".join(SECRET_NAMES) + ". This covers the agent's file tools; a shell command such as "
         "cat .env is checked by the model instead.",

@@ -144,8 +144,9 @@ def main(argv):
         saved = load_settings()
         launch_defaults(args)
         config = {name: getattr(args, name) for name in FIELDS if getattr(args, name, None) is not None}
-        if not saved:
-            line(None, "Setup has not been run yet", "coding-agent-firewall setup")
+        if not saved and not config:
+            line(False, "Setup has not been run yet", "coding-agent-firewall")
+            return 1
         results = [check_agents(saved), check_rules(config), check_reviewer(config, args.live)]
         show_choices(config)
     except (FirewallError, OSError, ValueError) as error:

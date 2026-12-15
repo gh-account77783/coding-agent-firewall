@@ -127,10 +127,11 @@ def main(argv, *, prog, client, events, default_root, harness):
     )
     commands = parser.add_subparsers(dest="command", required=True)
     listing = commands.add_parser("list", help="list recorded sessions and where they are stored")
-    listing.add_argument("--state-dir", help="same operator state root used by the launcher")
+    listing.add_argument("--state-dir", help="folder of the session records, if you chose another")
+    listing.add_argument("--json", action="store_true", help="one JSON object per session")
     status = commands.add_parser("status", help="show every decision, one line each")
     status.add_argument("--config", help="one exact operator config, instead of discovering the state root")
-    status.add_argument("--state-dir", help="same state root used by the launcher")
+    status.add_argument("--state-dir", help="folder of the session records, if you chose another")
     status.add_argument("--firewall-session", help="optional exact session filter")
     status.add_argument("--watch", action="store_true", help="keep showing new decisions until Ctrl+C")
     status.add_argument("--json", action="store_true", help="raw events without commands or prompts, for bug reports")
@@ -139,7 +140,7 @@ def main(argv, *, prog, client, events, default_root, harness):
     cb.add_argument("--event", required=True, choices=events)
     view = commands.add_parser("pending", help="show the complete action that is waiting for your answer")
     view.add_argument("--config", help="one exact operator config; default: every session in the state root")
-    view.add_argument("--state-dir", help="same state root used by the launcher")
+    view.add_argument("--state-dir", help="folder of the session records, if you chose another")
     view.add_argument(
         "--watch", action="store_true", help="watch until interrupted; private tool arguments are displayed"
     )
@@ -153,8 +154,15 @@ def main(argv, *, prog, client, events, default_root, harness):
             return status_command(args, default_root=default_root, harness=harness)
         if args.command == "list":
             root = Path(args.state_dir).expanduser().resolve() if args.state_dir else default_root
-            for row in list_sessions(root, resumable_only=False, harness=harness):
-                print(dumps({key: value for key, value in row.items() if key != "last_used"}))
+            rows = list_sessions(root, resumable_only=False, harness=harness)
+            for row in rows:
+                if args.json:
+                    print(dumps({key: value for key, value in row.items() if key != "last_used"}))
+                else:
+                    when = time.strftime("%Y-%m-%d %H:%M", time.localtime(row["last_used"]))
+                    print(f"  {when}  {row['native_session'] or 'cannot be resumed':<38}  {row['workspace']}")
+            if not rows and not args.json:
+                print("  No sessions yet.")
             return 0
         if args.config and args.state_dir:
             raise FirewallError("Use --config or --state-dir, not both.")

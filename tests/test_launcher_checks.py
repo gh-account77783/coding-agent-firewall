@@ -13,8 +13,10 @@ from coding_agent_firewall_proxy.reviewers import factory
 class StubReviewer:
     deployment = {"mode": "automatic_profile", "status_reason": "stub metadata"}
 
+    ready = True
+
     async def context_counter(self):
-        return None
+        return object() if self.ready else None
 
 
 @pytest.fixture
@@ -53,8 +55,18 @@ def test_check_reports_rules_and_reviewer_without_launching(isolated, capsys, na
     assert LAUNCHERS[name](["--check", "--rules", str(rules)]) == 0
     out = capsys.readouterr().out
     assert "Rules and policy: valid" in out
-    assert "automatic_profile" in out
-    assert "coding agent was not started" in out
+    assert "can be used" in out and "Nothing was started" in out
+    assert "automatic_profile" not in out
+
+
+@pytest.mark.parametrize("name", LAUNCHERS)
+def test_check_fails_when_the_model_cannot_be_used(isolated, monkeypatch, capsys, name):
+    monkeypatch.setattr(StubReviewer, "ready", False)
+    try:
+        code = LAUNCHERS[name](["--check"])
+    except SystemExit as exit:
+        code = exit.code
+    assert code != 0 and "The model cannot be used. stub metadata" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("name", LAUNCHERS)

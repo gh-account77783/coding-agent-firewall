@@ -29,7 +29,7 @@ from .contracts import FirewallError, input_token_limit, pass_gate
 from .reviewers import ollama_library as library
 from .reviewers.factory import DEFAULT_KEY_ENVIRONMENT, FINE_TUNED_MODEL, create_reviewer
 from .reviewers.hosted import endpoint
-from .rules import BUCKETS, DEFAULT_RULES, Policy, read_small, validate_rules
+from .rules import BUCKETS, DEFAULT_RULES, Policy, read_small, validate_command, validate_rules
 from .settings import (
     FIELDS,
     atomic_write,
@@ -478,7 +478,7 @@ def packs_page(state):
         state.screen(
             2,
             "What may always run, and what must never run?",
-            "These rules come first; the model checks everything else. Below the list you see exactly what the "
+            "Each line is a pack of ready-made rules. Rules come first; the model checks everything else. Below the list you see exactly what the "
             "marked line matches.",
         ),
         [Option(name, pack["title"], group=pack["group"], detail=pack["exact"]) for name, pack in PACKS.items()],
@@ -506,6 +506,15 @@ def own_rules(rules):
     return found
 
 
+# A rule that blocks or asks finds its words anywhere in a command, so "cd x && npm publish" counts too.
+# One that always runs matches a single plain command only, so nothing can hide behind it.
+WORDS_START, WORDS_END = r"(?<![\w./-])", r"(?![\w-])"
+
+
+def words_pattern(words):
+    return WORDS_START + r"\s+".join(re.escape(word) for word in words) + WORDS_END
+
+
 def describe_rule(shape, tools):
     from .permission_packs import SHELL_TOOLS
 
@@ -513,6 +522,10 @@ def describe_rule(shape, tools):
     command, path = shape.get("command", {}), shape.get("path", {})
     if "prefix" in command:
         return f"{where} starting with: {' '.join(command['prefix'])}"
+    if command.get("pattern", "").startswith(WORDS_START):
+        words = command["pattern"][len(WORDS_START) : -len(WORDS_END)].split(r"\s+")
+        found = " ".join(re.sub(r"\\(.)", r"\1", word) for word in words)
+        return f"{where} containing: {found}"
     if "pattern" in command:
         return f"{where} matching: {command['pattern']}"
     if "names" in path:
@@ -552,6 +565,21 @@ def own_rules_page(state):
     return "own_rules"
 
 
+def why_invalid(command):
+    try:
+        validate_command(command)
+    except FirewallError as error:
+        return str(error)
+
+
+def is_json(text):
+    try:
+        json.loads(text)
+        return True
+    except ValueError:
+        return False
+
+
 def add_rule(state):
     from .permission_packs import READ_TOOLS, SHELL_TOOLS
 
@@ -569,7 +597,7 @@ def add_rule(state):
         ui.menu,
         follow_up(2, "What is the rule about?"),
         [
-            Option("starts", "Shell commands that start with certain words", "git push"),
+            Option("words", "Shell commands with certain words", "git push"),
             Option("exact", "One exact shell command", "npm run deploy"),
             Option("pattern", "Shell commands that match a pattern", "regular expression"),
             Option("names", "Reading files with certain names", "*.sqlite, notes.txt"),
@@ -578,16 +606,24 @@ def add_rule(state):
         ],
     )
     tools, shape = SHELL_TOOLS, {"kind": "function"}
-    if kind == "starts":
-        words = inner(
-            ui.text,
-            follow_up(
-                2,
-                "Which words does the command start with?",
-                "Only plain commands match: no quotes, pipes or variables. Example: git push",
-            ),
+    if kind == "words":
+        explain = (
+            "The command must start with these words and be one plain command, without quotes, pipes or variables."
+            if bucket == "allow"
+            else "They are found anywhere in a command, also after && or ; or before a pipe. Words in between, as in "
+            "npm --prefix x publish, are not recognised; use a pattern for that."
         )
-        shape["command"] = {"prefix": words.split()}
+
+        def form(value):
+            return {"prefix": value.split()} if bucket == "allow" else {"pattern": words_pattern(value.split())}
+
+        shape["command"] = form(
+            inner(
+                ui.text,
+                follow_up(2, "Which words?", explain, "Example: npm publish"),
+                check=lambda value: why_invalid(form(value)),
+            )
+        )
     elif kind == "exact":
         command = inner(ui.text, follow_up(2, "What is the exact command?"))
         shape["command"] = {"pattern": f"(?-i:\\A{re.escape(command)}\\Z)"}
@@ -600,6 +636,7 @@ def add_rule(state):
                     "What is the pattern?",
                     "A regular expression, found anywhere in the command, in capitals or not. Example: \\bdocker\\b",
                 ),
+                check=lambda value: why_invalid({"pattern": value}),
             )
         }
     elif kind == "names":
@@ -620,7 +657,13 @@ def add_rule(state):
         if kind == "json":
             example = '{"path": "notes.txt"}'
             shape["arguments"] = json.loads(
-                inner(ui.text, follow_up(2, "Which arguments?", f"As JSON, for example {example}"))
+                inner(
+                    ui.text,
+                    follow_up(2, "Which arguments?", f"As JSON, for example {example}"),
+                    check=lambda value: (
+                        None if value.startswith("{") and is_json(value) else "That is not a JSON object."
+                    ),
+                )
             )
     candidate = copy.deepcopy(state.rules)
     candidate["version"] = 2
@@ -872,7 +915,7 @@ def overview(state):
         for label in ("Always run", "Never run", "Always ask")
     }
     asks = (
-        f"when the score is {pass_gate(draft.get('supervisor_pass_gate')):g} or lower"
+        f"when the model says no, or its score is {pass_gate(draft.get('supervisor_pass_gate')):g} or lower"
         if draft.get("supervisor_approval_mode") == "auto"
         else "about every action the model checks"
     )
@@ -892,7 +935,7 @@ def save_page(state):
     active = [variable for variable in FIELDS.values() if variable in os.environ]
     choice = ui.menu(
         state.screen(
-            STEPS,
+            0 if state.original else STEPS,
             "Your choices",
             *(f"   {label:<12}{value}" for label, value in overview(state)),
             *([f"These environment variables override the saved values: {', '.join(active)}."] if active else []),
@@ -1122,6 +1165,7 @@ def home():
                 (f"Project folder: {Path.cwd()}",)
                 + (() if agents else ("No coding agent was found. Install Claude Code, Codex or OpenCode.",)),
                 back=False,
+                saving=False,
             ),
             [
                 *(Option(name, f"Start {AGENTS[name]} with the firewall") for name in agents),

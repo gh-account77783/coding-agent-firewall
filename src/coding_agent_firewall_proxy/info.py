@@ -71,7 +71,7 @@ def main(argv):
     from .harnesses.codex.launcher import default_state_dir as codex_sessions
     from .harnesses.opencode.launcher import default_state_dir as opencode_sessions
 
-    print("\n  Sessions, as plain text: what you asked, what the agent did and every decision")
+    print("\n  Sessions, unencrypted: what you asked, what the agent did and every decision")
     row("Claude Code", claude_sessions())
     row("Codex", codex_sessions())
     row("OpenCode", opencode_sessions())
