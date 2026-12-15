@@ -9,6 +9,7 @@ import sys
 import time
 
 from .hook_sessions import list_sessions
+from .live_view import follow
 from .native_hooks import load_config, run_callback
 from ...contracts import FirewallError, dumps
 from ...state import Store
@@ -71,10 +72,23 @@ def status_snapshot(config, *, event_limit=100):
 
 
 def status_command(args, *, default_root, harness="codex-hooks"):
+    if not args.json:
+
+        def targets():
+            if args.config:
+                config = load_config(args.config)
+                found = [(config["directory"], config["session"], config["workspace"])]
+            else:
+                root = Path(args.state_dir).expanduser().resolve() if args.state_dir else default_root
+                found = [
+                    (Path(row["config"]).parent, row["session"], row["workspace"])
+                    for row in list_sessions(root, resumable_only=False, harness=harness)
+                    if not args.firewall_session or row["session"] == args.firewall_session
+                ]
+            return [(Path(directory) / "sessions.sqlite3", name, folder) for directory, name, folder in found]
+
+        return follow(targets, watch=args.watch)
     seen, summaries = {}, {}
-    print(
-        "Hook activity, native model-request outcomes and local supervisor HTTP status. Coding-model HTTPS is not intercepted."
-    )
     while True:
         if args.config:
             targets = [load_config(args.config)]
@@ -109,22 +123,21 @@ def status_command(args, *, default_root, harness="codex-hooks"):
 def main(argv, *, prog, client, events, default_root, harness):
     parser = argparse.ArgumentParser(
         prog=prog,
-        description=f"Native hook activity; approvals appear in the {client} terminal.",
+        description=f"See what the firewall decided. Approvals are answered in the {client} terminal.",
     )
     commands = parser.add_subparsers(dest="command", required=True)
-    listing = commands.add_parser(
-        "list", help="find hook session/config paths after the native TUI clears startup output"
-    )
+    listing = commands.add_parser("list", help="list recorded sessions and where they are stored")
     listing.add_argument("--state-dir", help="same operator state root used by the launcher")
-    status = commands.add_parser("status", help="watch hook decisions, approvals and local supervisor HTTP status")
+    status = commands.add_parser("status", help="show every decision, one line each")
     status.add_argument("--config", help="one exact operator config, instead of discovering the state root")
     status.add_argument("--state-dir", help="same state root used by the launcher")
     status.add_argument("--firewall-session", help="optional exact session filter")
-    status.add_argument("--watch", action="store_true")
+    status.add_argument("--watch", action="store_true", help="keep showing new decisions until Ctrl+C")
+    status.add_argument("--json", action="store_true", help="raw events without commands or prompts, for bug reports")
     cb = commands.add_parser("callback", help="internal synchronous native hook handler")
     cb.add_argument("--config", help="operator config; default: the one this launch named in its environment")
     cb.add_argument("--event", required=True, choices=events)
-    view = commands.add_parser("pending", help="read-only view of the exact tool awaiting native confirmation")
+    view = commands.add_parser("pending", help="show the complete action that is waiting for your answer")
     view.add_argument("--config", help="one exact operator config; default: every session in the state root")
     view.add_argument("--state-dir", help="same state root used by the launcher")
     view.add_argument(
