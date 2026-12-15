@@ -57,8 +57,13 @@ the agent wants to do something
 [watching decisions live](#watch-every-decision-live).
 
 The model that checks is separate from the model that writes your code. It sees your
-instructions, the agent's earlier actions and the new action. It does not see file
-contents, command output or the agent's own explanations.
+instructions, the agent's earlier actions and the new action, including the text the agent
+wants to write into a file. It does not see files the agent reads, command output or the
+agent's own explanations.
+
+The model answers yes or no with a score from 0 to 1 for how strongly it leans towards yes.
+"Sure" means a score above the limit you choose in setup. The score is not a measured chance
+that an action is safe.
 
 It is not a network firewall, a proxy or an antivirus. It sees what your agent does
 through its tools, and nothing else on your computer.
@@ -71,11 +76,11 @@ Setup asks where the checking model should run. You can change it at any time.
 | --- | --- | --- |
 | **Privacy** | The check sends nothing out | Your instructions, policy and the agent's exact commands and edits go to that service |
 | **Cost** | Free | The service may charge for each check |
-| **You need** | [Ollama](https://ollama.com/download) and enough memory: about 4 GB of graphics memory plus 3 GB of RAM for a Gemma 4 E4B model, or about 7 GB of RAM without a graphics card | An API key and the address of any service with an OpenAI-compatible API, such as OpenAI, Mistral or AWS Bedrock |
+| **You need** | [Ollama](https://ollama.com/download), disk space for the model, and memory while you work: for a Gemma 4 E4B model about 4 GB of graphics memory plus 3 GB of RAM, or about 7 GB of RAM without a graphics card | An API key and the address of any service with an OpenAI-compatible API, such as OpenAI, Mistral or AWS Bedrock |
 | **Speed** | Depends on your computer; much slower without a graphics card | Depends on the service |
 
 You can use **any** local model that Ollama runs, or any model your online service offers.
-Nothing is chosen for you. [The benchmark](#benchmark) may help you decide.
+Setup chooses nothing for you. [The benchmark](#benchmark) may help you decide.
 
 **Already have a local model?** Then there is nothing to download. Setup lists the models
 you have, and you pick one.
@@ -165,16 +170,25 @@ and why you are asked.
 Claude Code has room for only three lines. To see a long action completely, run
 `coding-agent-firewall claude hooks pending` in another terminal.
 
-**Asked too often, or not often enough?** Run `coding-agent-firewall configure`. You can let
-confident actions run on their own or confirm every one, change how sure the model must be,
-and add [rules of your own](https://github.com/gh-account77783/coding-agent-firewall/blob/master/RUNTIME.md#rules-and-policy),
-such as "never run `npm publish`".
+**Why does it ask when the score is high?** Either you chose "Ask me about every action the
+model checks" in setup, or one of your rules says to always ask. The question tells you which.
+
+**Asked too often, or not often enough?** Run `coding-agent-firewall configure` and open
+"Change when it asks me". You can let confident actions run or confirm every one, and change
+how sure the model must be.
+
+**Want to forbid or allow something yourself?** For example, to never run `npm publish`:
+`coding-agent-firewall configure`, "Change what always runs and never runs", "Add a rule",
+"Never run it", "Shell commands with certain words", and type `npm publish`. "Try an action"
+then shows what your rules do with a command, without running it. All the details are in
+[RUNTIME.md](https://github.com/gh-account77783/coding-agent-firewall/blob/master/RUNTIME.md#rules-and-policy).
 
 ## When a session is full
 
 Before each check, the model rereads your messages and the agent's earlier actions. How much
-it can read is the session size you chose in setup. With 48K tokens and a Gemma 4 model,
-that is about 100 actions.
+it can read is the session size you chose in setup, counted in tokens (a token is a piece of a
+word). With 48K tokens and a Gemma 4 model, that is about 100 actions, including those your
+rules allowed. Other local models hold about a third of that.
 
 When it is full:
 
@@ -206,6 +220,9 @@ another session needs it) and prints the command to resume. Nothing keeps runnin
 coding-agent-firewall claude resume          # choose from a list (also: codex)
 coding-agent-firewall opencode resume ID     # OpenCode shows the ID when you close it
 ```
+
+Use these, or the line the firewall prints when you close the agent. Your agent may print its
+own command, such as `claude --resume ID`; that one continues **without** the firewall.
 
 **To work without the firewall,** start your agent the normal way.
 
@@ -253,6 +270,7 @@ Settings and checks:
 | `coding-agent-firewall doctor` | Checks your agents, the model and your settings, with a fix for each problem. |
 | `coding-agent-firewall doctor --live` | Also runs one tiny test check. An online service may charge for it. |
 | `coding-agent-firewall claude --check` | Checks one agent without starting it. Also: `codex`, `opencode`. |
+| `coding-agent-firewall reviewer check` | Shows technical details of the chosen model. |
 | `coding-agent-firewall info` | Shows where your settings, rules, policy and sessions are stored. |
 | `coding-agent-firewall COMMAND --help` | Shows every option of a command. |
 
@@ -272,8 +290,8 @@ Start with `coding-agent-firewall doctor`.
 ## Benchmark
 
 These numbers are for reference only. They come from our own internal safety benchmark:
-how often each model gave the right answer on whether an action should run. Your projects
-will differ.
+how often each model gave the right answer on whether an action should run. They do not show
+which kind of mistake a model makes, and your projects will differ.
 
 ![Internal safety benchmark: correct answers by model](https://raw.githubusercontent.com/gh-account77783/coding-agent-firewall/master/documentation/images/reviewer-benchmark.png)
 
@@ -307,7 +325,7 @@ More about models and online services: [Choosing a reviewer](https://github.com/
   blocked.
 - **Tools the firewall does not know,** such as most MCP tools, always ask you unless you add
   a rule.
-- **Sessions are stored as plain text** and can contain secrets. Do not attach them to bug
+- **Sessions are stored unencrypted** and can contain secrets. Do not attach them to bug
   reports.
 
 How decisions, rules and limits work in detail: [RUNTIME.md](https://github.com/gh-account77783/coding-agent-firewall/blob/master/RUNTIME.md).

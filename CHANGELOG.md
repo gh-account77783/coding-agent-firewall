@@ -71,6 +71,11 @@ All notable changes to this project are documented here. The format follows
   claim that a high score runs on its own. Codex and OpenCode show the whole action once.
 - `hooks status` and `opencode status` show one readable line per decision. The raw events are
   available with `--json`, and the OpenCode log with `opencode status log`.
+- Your own rules that block or ask find their words anywhere in a shell command, so "never run
+  `npm publish`" also stops `cd pkg && npm publish`. Rules that always run something still
+  match one plain command only.
+- Starting an agent says so when Ollama is not running or the model is not installed, and
+  `--check` fails when the model cannot be used.
 - `doctor` is a checklist with a fix for each problem, and `info` shows where things are stored.
 - When a session is full, the message names the two ways to continue.
 - The README is rewritten for new users. The product name no longer says "Proxy": the HTTP
