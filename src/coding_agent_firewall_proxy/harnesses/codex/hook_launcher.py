@@ -6,6 +6,8 @@ import sys
 import shlex
 
 from .hooks import hook_environment, hook_overrides
+from ..components.messages import ended, started
+from ..components.native_hooks import CODEX
 from ... import model_memory
 from ...contracts import REVIEW_TIMEOUT_SECONDS, FirewallError
 from ...rules import Policy
@@ -184,34 +186,12 @@ def launch_hooks(command, args, native_args, env):
         finally:
             store.close()
         save_manifest(directory, manifest)
-        if config.get("supervisor_provider") not in ("", "ollama"):
-            print(
-                "Hosted reviewer selected: policy, session history and exact tool arguments leave this PC; automatic review requires usable PASS/BLOCK probabilities and operator auto mode.",
-                file=sys.stderr,
-            )
-        print(
-            "Firewall ON: native Codex hooks. Known limitation: callback crashes/timeouts/malformed output can let tools run without review.",
-            file=sys.stderr,
-        )
-        print(
-            "Before requesting work, check in Codex /hooks that every firewall hook is trusted. Codex remembers this "
-            "until a firewall update changes the hooks. No hook-trust bypass is used.",
-            file=sys.stderr,
-        )
-        print(
-            "Firewall approvals appear as native forms in this Codex terminal; select Deny or Approve once. Chat Y/N is not an approval.",
-            file=sys.stderr,
-        )
-        print("Approvals wait until you answer (up to about 24 hours, then they are denied).", file=sys.stderr)
-        from ..components.messages import SUBAGENT_NOTICE
-
-        print(SUBAGENT_NOTICE, file=sys.stderr)
-        for line in approval_routing(native_args, env):
-            print(line, file=sys.stderr)
-        print(f"Read-only activity config: {path}", file=sys.stderr)
-        print(
-            "Backend activity: coding-agent-firewall codex hooks status --watch (add the same --state-dir if customized).",
-            file=sys.stderr,
+        started(
+            config,
+            CODEX.status_hint,
+            "Codex runs tools without any check while the firewall's hooks are not trusted. Type /hooks first and make "
+            "sure all of them are; it remembers this until an update of the firewall.",
+            *approval_routing(native_args, env)[1:],
         )
         try:
             # No model-provider/base-URL/authentication override. Native login,
@@ -223,18 +203,17 @@ def launch_hooks(command, args, native_args, env):
                 )
         finally:
             observed = finish_session(directory, name, manifest)
-            print(
-                f"Hook state: {directory}; user callback observed={observed}. This is not complete boundary verification.",
-                file=sys.stderr,
-            )
+            resume = None
             if manifest.get("native_session"):
                 quote = (lambda value: "'" + value.replace("'", "''") + "'") if sys.platform == "win32" else shlex.quote
                 from .launcher import default_state_dir
 
-                extra = " --codex-path " + quote(args.codex_path) if getattr(args, "codex_path", None) else ""
+                from ...settings import load_settings
+
+                path = getattr(args, "codex_path", None)
+                extra = " --codex-path " + quote(path) if path and path != load_settings().get("codex_path") else ""
                 if directory.parent != default_state_dir().resolve():
                     extra += " --state-dir " + quote(str(directory.parent))
-                print(
-                    f"Guarded resume: coding-agent-firewall codex{extra} resume {quote(manifest['native_session'])}",
-                    file=sys.stderr,
-                )
+                resume = f"coding-agent-firewall codex{extra} resume {quote(manifest['native_session'])}"
+            unseen = "It saw no message from you. If you did work in it, its hooks were not trusted: check /hooks."
+            ended(directory, resume, *([] if observed else [unseen]))

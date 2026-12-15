@@ -1,9 +1,44 @@
-"""User-facing notices shared by launchers, setup and native denials."""
+"""User-facing notices shared by launchers and native denials."""
 
-SUBAGENT_NOTICE = (
-    "Subagents are covered: your rules or the reviewer decide whether one may start, each of its tool calls is "
-    "checked separately, and a subagent started for an earlier instruction may not act after you give a new one."
-)
+import sys
+
+from ...contracts import pass_gate
+
+
+def started(config, watch, *extra):
+    """What every launcher says before the agent opens: who checks, when it asks, and how to watch."""
+    online = config.get("supervisor_provider") not in ("", "ollama", None)
+    asks = (
+        "about every action the model checks"
+        if config.get("supervisor_approval_mode") == "ask"
+        else f"when the model says no or its score is {pass_gate(config.get('supervisor_pass_gate')):g} or lower"
+    )
+    where = f"at {config.get('supervisor_url')}" if online else "on this computer"
+    for line in (
+        "",
+        f"The firewall is on. {config.get('supervisor_model')} {where} checks the actions.",
+        *(["Your instructions and the agent's exact actions are sent there."] if online else []),
+        f"It asks you {asks}. The question opens here, in this terminal.",
+        *extra,
+        f"To watch every decision live, run this in a second terminal: coding-agent-firewall {watch}",
+        "",
+    ):
+        print("  " + line if line else "", file=sys.stderr)
+
+
+def ended(record, resume=None, *extra):
+    """What every launcher says after the agent closed."""
+    for line in (
+        "",
+        "The session has ended.",
+        *extra,
+        *([f"To continue it later: {resume}"] if resume else []),
+        f"Its record is in {record}",
+        "",
+    ):
+        print("  " + line if line else "", file=sys.stderr)
+
+
 # Agent work the firewall cannot follow (scheduled runs, another agent process or a cloud subagent).
 UNGUARDED_AGENT_DENIAL = (
     "This tool starts agent work the firewall cannot guard, so it was denied. "

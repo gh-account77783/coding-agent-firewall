@@ -194,29 +194,9 @@ def launch(command, native, args, env):
             raise FirewallError(
                 "OpenCode firewall plugin did not register successfully; coding launch withheld. Check native plugin policy/configuration."
             )
-        if config.get("supervisor_provider") not in ("", "ollama"):
-            print(
-                "Hosted reviewer selected: policy, session history and exact tool arguments leave this PC; automatic review requires usable PASS/BLOCK probabilities and operator auto mode.",
-                file=sys.stderr,
-            )
-        print(
-            f"Firewall ON: OpenCode {observed_version}, official native tool/permission hooks registered.",
-            file=sys.stderr,
-        )
-        print(
-            "Firewall approvals use native question forms: Deny or Approve once. Chat Y/N and native Always do not approve them.",
-            file=sys.stderr,
-        )
-        print("Approvals wait until you answer; no tool runs while a question is open.", file=sys.stderr)
-        from ..components.messages import SUBAGENT_NOTICE
+        from ..components.messages import ended, started
 
-        print(SUBAGENT_NOTICE, file=sys.stderr)
-        print(f"Backend log: {directory / 'backend.log'}", file=sys.stderr)
-        print(f"Journal directory: {directory / 'sessions'}", file=sys.stderr)
-        print(
-            "Activity: coding-agent-firewall opencode status --watch (use the same --state-dir/--workspace).",
-            file=sys.stderr,
-        )
+        started(config, "opencode status --watch")
         with model_memory.holding(config):
             child = subprocess.Popen(command + ["--standalone"] + native, env=child_env, cwd=workspace)
             try:
@@ -231,6 +211,7 @@ def launch(command, native, args, env):
                     except subprocess.TimeoutExpired:
                         child.kill()
                         child.wait()
+                ended(directory, "coding-agent-firewall opencode resume SESSION_ID (OpenCode lists the IDs)")
 
 
 def main(argv):
