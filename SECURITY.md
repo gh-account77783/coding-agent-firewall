@@ -73,8 +73,8 @@ confirmation; model-written confidence never substitutes for them. Deterministic
 ALLOW/DENY retain their usual meaning. Transport compatibility does not establish
 guard accuracy. Startup/doctor do not run model-quality tests or synthetic inference.
 Remote-backed Ollama tags are refused. Explicit hosted reviewer selection permits
-sending policy/history/exact arguments to Bedrock, Mistral or an operator-selected
-HTTPS Chat Completions endpoint. Separate per-request Bearer credentials, no
+sending policy/history/exact arguments to an operator-selected HTTPS Chat Completions
+endpoint. Separate per-request Bearer credentials, no
 redirects/retries and bounded strict responses do not establish provider trust or
 guard accuracy. Saved secret-file paths and key-variable names are references,
 not key values; protect settings and referenced files. See

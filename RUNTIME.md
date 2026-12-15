@@ -140,7 +140,7 @@ rule:
   conversation's firewall state, and shell commands whose text names one of those
   paths. A command that reaches them indirectly (a variable, a relative path from
   elsewhere) is not matched and goes to review. A folder that contains the
-  workspace is never protected. The recommended "self-protection" pack uses it.
+  workspace is never protected. The pack that protects the firewall's own files uses it.
 - `command.prefix` matches known shell tools only for **one plain command**
   containing only letters, digits, spaces and `_-./:=+`. Quotes, escapes,
   variables, pipes, separators, redirection and substitution never match, so
@@ -154,15 +154,16 @@ rule:
 A version 2 file may also contain a `confirm` array ("always ask me") with the
 same match scopes. DENY still wins over CONFIRM. Unknown tools and targets that
 cannot be determined never match a path or command rule, so they fall through to
-review. Setup's recommended permission packs expand into ordinary version 2 rules
+review. Setup's permission packs expand into ordinary version 2 rules
 labelled with `"pack"`; configure changes that selection without touching your
 own rules.
 
 ## Approvals
 
 Approval forms appear inside the coding agent. Every form starts with the same two
-lines: what will run, and the reviewer's verdict, score and reason (or "Your rule:
-always ask me"). An approval:
+lines: what will run, then what the model thinks and why you are asked. Codex and
+OpenCode forms add every argument in full when the first line had to shorten them;
+for Claude Code, `claude hooks pending` shows them. An approval:
 
 - covers exactly one tool call with exactly those arguments, once;
 - is bound to the native session, turn, workspace and policy version;
@@ -216,8 +217,10 @@ per token, so that admits roughly the sessions a local model accepts. A provider
 that cannot take an input rejects it, and you are asked.
 
 Over the limit, review is refused as a technical error and that tool is not
-released. History is never truncated or summarized. Long sessions eventually need
-a new conversation for guarded work. The default fits a 6 GB GPU; it is not a
+released; you cannot approve it by hand. Actions your rules allow still run. History
+is never truncated or summarized. To continue, start a new conversation, or resume
+this one with a larger limit: `coding-agent-firewall claude resume ID
+--supervisor-context-limit 128k` (also `codex`, `opencode`). The default fits a 6 GB GPU; it is not a
 quality-tuned optimum. Reviewers may ask more often in very long sessions.
 
 Each local review asks Ollama to keep the model loaded for an hour (its own default

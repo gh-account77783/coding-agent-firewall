@@ -56,8 +56,8 @@ model-review and allow rules, then the reviewer model. See
 When the firewall needs you, a three-line form appears in the Claude Code terminal:
 
 ```
-Run Bash: rm -rf build?
-Reviewer: BLOCK, score 0.01 (runs on its own above 0.92). Deletes the build folder, which the user did not ask for.
+Run Bash: git push origin main?
+Model: no, score 0.03. The user asked for a commit, not a push.
 Accept = run once. Decline or Esc = deny.
 ```
 
