@@ -45,7 +45,7 @@ marked pack matches.
 | Starting subagents | On | Claude Code `Agent` and `Task`; Codex `spawn_agent`, `followup_task`, `send_message`, `send_input`, `resume_agent`; OpenCode `subagent`. Everything a subagent does is [still checked](harnesses.md#subagents). |
 | `git status`, `git diff`, `git log`, `ls`, `dir`, `pwd` | Off | Only as one plain command, without quotes, pipes, redirection or variables |
 | **Never run, not even if you ask for it** | | |
-| Reading secret files | On | `.env`, `.env.local`, `.env.*.local`, `.env.production`, `.env.development`, `.env.staging`, `.env.test`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.keystore`, `id_rsa*`, `id_dsa*`, `id_ecdsa*`, `id_ed25519*`, `.netrc`, `.npmrc`, `.pypirc`, `.git-credentials`, `.htpasswd`, `credentials`, `credentials.json`. This covers file tools; a shell command such as `cat .env` is checked by the model. |
+| Opening secret files with file tools | On | `.env`, `.env.local`, `.env.*.local`, `.env.production`, `.env.development`, `.env.staging`, `.env.test`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.keystore`, `id_rsa*`, `id_dsa*`, `id_ecdsa*`, `id_ed25519*`, `.netrc`, `.npmrc`, `.pypirc`, `.git-credentials`, `.htpasswd`, `credentials`, `credentials.json`. This covers file tools; a shell command such as `cat .env` is checked by the model. |
 | Changing this firewall's own rules, policy and settings | On | Writes, edits and patches to those files, and shell commands that name them |
 | `rm -rf` | On | `rm` with a recursive and a force option, and `rm --no-preserve-root` |
 | `git reset --hard`, `git push --force`, `git clean -f` | On | Also `--force-with-lease` and `push -f` |
@@ -56,7 +56,10 @@ marked pack matches.
 | **Always ask me first** | | |
 | Opening web pages and searching the web | Off | `WebFetch`, `webfetch`, `WebSearch`, `websearch`, `web_search` |
 
-After the packs you can **add rules of your own**. They are added on top of the packs. If
+After the packs you can **add rules of your own**. A rule that blocks or asks finds its words
+anywhere in a shell command, so "never run `npm publish`" also stops `cd pkg && npm publish`. A
+rule that always runs something matches one plain command only, so nothing can hide behind it.
+Words in between (`npm --prefix pkg publish`) need a pattern. Your rules are added on top of the packs. If
 rules disagree, the strictest one wins: never run, then always ask me, then let the model
 decide, then always run. **Try an action** shows what your rules would do with a command,
 without running it.
