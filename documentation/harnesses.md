@@ -25,11 +25,57 @@ OpenCode's verified V2 argument shapes are adapted only for effect lookup: nativ
 identity and full arguments stay unchanged for rule matching, display and audit.
 
 Use one supported conversation/launcher at a time within its configured scope.
-Subagents are covered for Claude Code launched with `coding-agent-firewall claude`:
-each subagent tool call reaches the same hook. Elsewhere they are not supported yet:
-delegated calls are denied (Codex, OpenCode). Launchers and setup say so.
+Subagents are covered in all three agents; see [Subagents](#subagents) below.
 The integrations gate individual tools and do not undo earlier sibling actions. Native permissions remain enabled. These are
 trusted-harness integrations, not system-wide interception or verified execution.
+
+## Subagents
+
+A subagent is a helper agent that the main agent starts for part of a task. The
+firewall treats it like this:
+
+- **Starting or instructing a subagent is an ordinary action.** Rules apply first:
+  the recommended "Start and instruct subagents" pack allows it (see below). Without
+  that pack, the reviewer sees it as a delegation and judges whether that task fits
+  what you asked, then you decide if needed.
+- **Every tool call the subagent makes is checked like the main agent's.** Rules
+  first, then the reviewer, then you. It is judged against **your** latest
+  instruction in the main conversation, never against the task text the main agent
+  wrote for the subagent. It is recorded in the main conversation's journal with
+  the subagent's identity.
+- **A subagent belongs to the instruction it was started for.** It may act only if a
+  delegation was released for your current instruction. When you send a new
+  instruction, subagents started for the earlier one are withheld until the main
+  agent instructs that same subagent again. Starting a different subagent does not
+  bring an old one back. (Codex can name a subagent by its task name, which its hooks
+  do not link to an identity; there, instructing a subagent by task name re-admits the
+  older ones too. Their actions are still checked.)
+- **Agent messages are never your instructions.** This covers the task the main agent
+  gives a subagent and, in Claude Code, a subagent's report, a background subagent's
+  completion notice and messages from other sessions, which arrive as prompts. They
+  never replace your instruction and never cancel a pending approval. If you paste
+  such a report into Claude Code and add your own words after it, the message is
+  refused: send your words separately. A withheld subagent can still hand its report
+  back, but cannot stop other subagents or tasks.
+- **Approval forms say who is asking**, for example
+  `[subagent general-purpose] Run Bash: ...?`. In OpenCode the form opens in the main
+  session you are looking at.
+
+| Agent | Starts or instructs a subagent | Notes |
+| --- | --- | --- |
+| Claude Code | `Agent` (`Task`); `SendMessage` to a subagent this conversation started | A subagent in the cloud (`isolation: "remote"`) is always denied: these hooks do not exist on that machine. `SendMessage` to anything else, such as another Claude session, needs your approval: the firewall cannot follow that session. |
+| Codex | `spawn_agent`, `followup_task`, `send_message` (and the older `send_input`, `resume_agent`) | Codex passes the instructions to a subagent encrypted, so the reviewer judges the task name and your instruction. Waiting for, listing or stopping subagents has no effect of its own. |
+| OpenCode 2.x | `subagent` (`sessionID` continues an existing one) | The `opencode`, `schedule` and `schedule_*` tools and the older `task` tool are denied: they start work the firewall cannot follow or that was never verified. |
+
+Two recommended permission packs cover subagents:
+- **Start and instruct subagents** allows the tools in the table (except Claude Code
+  `SendMessage`) without review. The subagent's own actions are still checked.
+  Untick it if you want to approve each delegation yourself.
+- **Agent bookkeeping** allows the tools that only wait for, list or stop subagents
+  and the session's background tasks.
+
+Rerun `coding-agent-firewall configure` to add them to saved packs. Without the
+first pack, starting a subagent goes to the reviewer like any other call.
 
 See [Claude Code usage](claude-code.md), [Codex usage](codex.md), [OpenCode usage](opencode.md),
 [how decisions work](../RUNTIME.md) and [security boundaries](../SECURITY.md).

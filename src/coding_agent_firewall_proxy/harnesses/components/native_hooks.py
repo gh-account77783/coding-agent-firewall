@@ -21,7 +21,8 @@ import uuid
 
 import httpx
 
-from .messages import SUBAGENT_DENIAL
+from . import subagents
+from .messages import MIXED_AGENT_PROMPT, UNGUARDED_AGENT_DENIAL
 from ...contracts import (
     REVIEW_TIMEOUT_SECONDS,
     Action,
@@ -37,7 +38,7 @@ from ...reviewing import ReviewService, approval_feedback
 from ...rules import Policy, read_small
 from ...state import Store
 from ...supervisor import current_instruction
-from ...tool_effects import delegation_contract, review_batch
+from ...tool_effects import delegation_contract, delegation_names, review_batch, runs_elsewhere
 
 # A timed-out Codex PreToolUse hook lets the tool run, so every firewall wait
 # ends with an explicit decision BEFORE the native timeout: the review callback
@@ -63,12 +64,19 @@ class Profile:
     explicit_allow: bool
     # Native field carrying the per-prompt turn identity, mapped to turn_id.
     turn_key: str
-    denied_delegation: frozenset
-    reviewed_delegation: frozenset
+    # Tools that start or instruct a subagent. They are reviewed like any action
+    # (with a delegation contract); each subagent tool call then reaches the same
+    # PreToolUse hook with agent_id and is checked on its own.
+    delegation: frozenset
     # Claude Code reports the agent's current directory, which may be a
     # subdirectory of the workspace; Codex reports the launch directory.
     cwd_inside_workspace: bool
+    # Claude Code delivers subagent reports and notices to the main agent as prompts.
+    agent_prompts: bool
 
+
+# Lifecycle events that carry no turn of their own.
+TURNLESS = frozenset({"SessionStart", "SubagentStart", "SubagentStop"})
 
 CODEX = Profile(
     name="codex",
@@ -82,27 +90,35 @@ CODEX = Profile(
         "PostToolUse",
         "Interrupt",
         "PostModelRequest",
+        "SubagentStart",
+        "SubagentStop",
     ),
     status_hint="codex hooks status --watch",
     explicit_allow=False,
     turn_key="turn_id",
-    denied_delegation=frozenset({"spawn_agent", "Agent", "collaboration.spawn_agent"}),
-    reviewed_delegation=frozenset(),
+    delegation=delegation_names("codex"),
     cwd_inside_workspace=False,
+    agent_prompts=False,
 )
 CLAUDE = Profile(
     name="claude",
     provider="claude-hooks",
     client="Claude Code",
-    events=("SessionStart", "UserPromptSubmit", "PreToolUse", "PermissionRequest", "PostToolUse"),
+    events=(
+        "SessionStart",
+        "UserPromptSubmit",
+        "PreToolUse",
+        "PermissionRequest",
+        "PostToolUse",
+        "SubagentStart",
+        "SubagentStop",
+    ),
     status_hint="claude hooks status --watch",
     explicit_allow=True,
     turn_key="prompt_id",
-    denied_delegation=frozenset(),
-    # Each subagent tool call reaches the same PreToolUse hook (with agent_id),
-    # so starting a subagent is reviewed like any other action.
-    reviewed_delegation=frozenset({"Agent", "Task"}),
+    delegation=delegation_names("claude"),
     cwd_inside_workspace=True,
+    agent_prompts=True,
 )
 PROFILES = {profile.name: profile for profile in (CODEX, CLAUDE)}
 
@@ -266,9 +282,10 @@ class HookAdapter:
         ):
             raise FirewallError("Native hook event/session/workspace identity is invalid.")
         self.store.bind_harness(self.session, self.profile.provider, data["session_id"])
-        if data["hook_event_name"] != "SessionStart":
+        if data["hook_event_name"] not in TURNLESS:
             if not isinstance(data.get("turn_id"), str) or not data["turn_id"]:
                 raise FirewallError("Native hook turn identity is missing.")
+        return subagents.identity(data.get("agent_id"))
 
     def activity(self, phase, **metadata):
         self.store.event(self.session, "hook_activity", {"phase": phase, **metadata})
@@ -347,9 +364,27 @@ class HookAdapter:
                                 self.cancel_pending(CancelReason.CALLBACK_INTERRUPTED)
                     raise
         with self.store.transaction():
-            self.bind(data)
+            agent = self.bind(data)
             self.expire_pending()
             if event == "SessionStart":
+                return {}
+            if event == "SubagentStart":
+                # The start of a subagent cannot be blocked natively; one that was not
+                # started by a delegation released for this instruction may not act.
+                user = self.last_submission()
+                refusal = subagents.record_start(
+                    self.store,
+                    self.session,
+                    data.get("agent_id"),
+                    data.get("agent_type"),
+                    user["seq"] if user else None,
+                    self.profile.delegation,
+                )
+                if refusal:
+                    self.activity("subagent_refused", agent_id=agent)
+                return {}
+            if event == "SubagentStop":
+                subagents.record_stop(self.store, self.session, agent)
                 return {}
             if event == "PostModelRequest":
                 status = data.get("status")
@@ -364,6 +399,20 @@ class HookAdapter:
                 prompt = data.get("prompt")
                 if not isinstance(prompt, str):
                     raise FirewallError("Native user submission is invalid.")
+                if agent is not None:
+                    # A message to a subagent was written by its parent agent, not the human:
+                    # it is never an instruction and never cancels a pending approval.
+                    self.activity("subagent_prompt", agent_id=agent, turn_id=data["turn_id"])
+                    return {}
+                if self.profile.agent_prompts and subagents.is_agent_output(prompt):
+                    if subagents.has_text_after_agent_output(prompt):
+                        return self.decision(event, False, MIXED_AGENT_PROMPT)
+                    # A subagent's report arrives as a prompt in a new turn. Its text is agent
+                    # output: the main agent continues the human's instruction.
+                    current = self.last_submission()
+                    if current is not None:
+                        subagents.record_continuation(self.store, self.session, data["turn_id"], current["seq"])
+                    return {}
                 if prompt.strip().upper() in ("Y", "N"):
                     return self.decision(
                         event,
@@ -420,7 +469,7 @@ class HookAdapter:
 
     async def pre_tool(self, data, expected_submission):
         with self.store.transaction():
-            self.bind(data)
+            agent = self.bind(data)
             self.expire_pending()
             pending = self.store.pending(self.session)
             if pending and pending.get("guarded"):
@@ -441,7 +490,16 @@ class HookAdapter:
                 return self.decision(
                     "PreToolUse", False, "User instruction changed while this tool was queued; old action withheld."
                 )
-            if not user or user["data"].get("turn_id") != data["turn_id"] or current_instruction(history) is None:
+            # A subagent runs its own turns; it belongs to the instruction it was started for (checked below).
+            if (
+                not user
+                or (
+                    agent is None
+                    and user["data"].get("turn_id") != data["turn_id"]
+                    and not subagents.continues(self.store, self.session, data["turn_id"], user["seq"])
+                )
+                or current_instruction(history) is None
+            ):
                 raise FirewallError("No current native user instruction was recorded; no action approved.")
             journal = self.store.history(self.session)
             if self.store.released(self.session, action.call_id):
@@ -466,23 +524,33 @@ class HookAdapter:
                 "provider": self.profile.provider,
                 "submission": user["seq"],
             }
-            if isinstance(data.get("agent_id"), str) and data["agent_id"]:
-                batch["agent_id"] = data["agent_id"][:256]
+            if agent is not None:
+                batch["agent_id"] = agent
+                # Codex reports the type only at SubagentStart; Claude Code on every call.
+                kind = data.get("agent_type") or subagents.agent_type(self.store, self.session, agent)
+                if isinstance(kind, str) and kind:
+                    batch["agent_type"] = kind[:256]
+            started = subagents.known(self.store, self.session)
             self.store.event(self.session, "proposed", batch)
             if outcome == "DENY":
                 self.store.event(self.session, "denied", {"batch": batch["id"], "reason": "deterministic DENY"})
                 return self.decision(
                     "PreToolUse", False, "Deterministic firewall DENY; chat cannot override this rule."
                 )
-            if action.name in self.profile.denied_delegation:
-                self.store.event(self.session, "denied", {"batch": batch["id"], "reason": "delegation unsupported"})
-                return self.decision("PreToolUse", False, SUBAGENT_DENIAL)
+            withheld = None
+            if runs_elsewhere(action, self.profile.name):
+                withheld = UNGUARDED_AGENT_DENIAL  # No rule can allow work the firewall cannot see.
+            elif agent is not None and not subagents.report_only(action):
+                withheld = subagents.check_call(self.store, self.session, agent, user["seq"], self.profile.name)
+            if withheld:
+                self.store.event(self.session, "denied", {"batch": batch["id"], "reason": withheld})
+                return self.decision("PreToolUse", False, withheld)
         # No SQLite writer transaction spans model inference or operator waiting.
         reviewed = None
         if outcome == "REVIEW":  # Only reviewed actions get an effect contract and model input.
             reviewed = review_batch(batch, "responses", {}, [action])
-            if action.name in self.profile.reviewed_delegation:
-                contract = delegation_contract(action)
+            if action.name in self.profile.delegation:
+                contract = delegation_contract(action, self.profile.name, started)
                 if contract is not None:
                     reviewed["actions"][0]["effect_contract"] = contract
             reviewed["actions"][0]["working_directory"] = data["cwd"]

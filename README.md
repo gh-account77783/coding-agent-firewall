@@ -72,8 +72,8 @@ Everything is recorded in a local SQLite journal per conversation. See
 | Agent | Command | Notes |
 | --- | --- | --- |
 | [Claude Code](https://github.com/gh-account77783/coding-agent-firewall/blob/master/documentation/claude-code.md) 2.1.328+ | `coding-agent-firewall claude` | Fails closed: if the firewall breaks, the tool is blocked. Subagent tool calls are checked too. |
-| [Codex](https://github.com/gh-account77783/coding-agent-firewall/blob/master/documentation/codex.md) | `coding-agent-firewall codex` | **A crashed, timed-out or untrusted Codex hook can let a tool run unreviewed** (a Codex limitation). Subagents are refused. |
-| [OpenCode](https://github.com/gh-account77783/coding-agent-firewall/blob/master/documentation/opencode.md) 2.x | `coding-agent-firewall opencode` | Runs as an OpenCode plugin. Subagents are refused. |
+| [Codex](https://github.com/gh-account77783/coding-agent-firewall/blob/master/documentation/codex.md) | `coding-agent-firewall codex` | **A crashed, timed-out or untrusted Codex hook can let a tool run unreviewed** (a Codex limitation). Subagent tool calls are checked too. |
+| [OpenCode](https://github.com/gh-account77783/coding-agent-firewall/blob/master/documentation/opencode.md) 2.x | `coding-agent-firewall opencode` | Runs as an OpenCode plugin. Subagent tool calls are checked too. |
 
 Each launcher has `resume`, and `hooks status --watch` (Codex, Claude Code) or
 `status --watch` (OpenCode) shows decisions live from a second terminal. The firewall

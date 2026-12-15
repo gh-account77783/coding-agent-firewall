@@ -2,17 +2,26 @@
 
 from __future__ import annotations
 
+import re
 import time
 import uuid
 from pathlib import Path
 
+from ..components import subagents
 from ..components.approval_text import headline
-from ..components.messages import SUBAGENT_DENIAL
+from ..components.messages import UNGUARDED_AGENT_DENIAL
 from ...contracts import REVIEW_TIMEOUT_SECONDS, Action, CancelReason, FirewallError, digest, dumps
 from ...reviewing import ReviewService, approval_feedback
 from ...rules import Policy
 from ...state import Store
-from ...tool_effects import contract_for
+from ...tool_effects import contract_for, delegation_contract, delegation_names
+
+# The subagent tool starts a subagent in a child session; the plugin reports that session's
+# prompt and tool calls under the root conversation, so each is checked like any other.
+DELEGATION = delegation_names("opencode")
+# Agent work outside this conversation that the firewall cannot follow (2.2.5 names the schedule tools
+# schedule_create and so on), and the older task tool, whose child sessions were never verified.
+UNGUARDED = re.compile(r"opencode|task|schedule(_\w+)?")
 
 
 def session_directory(config, native_id):
@@ -46,8 +55,24 @@ def effect_for(action):
         ),
         "patch": ("apply_patch", args),
     }
+    if name in DELEGATION:
+        return delegation_contract(action, "opencode") or contract_for(action, {})
     lookup = aliases.get(name)
     return contract_for(Action(action.call_id, lookup[0], "function", lookup[1], {}) if lookup else action, {})
+
+
+def agent_of(event):
+    """The subagent (child session) an event comes from, or None for the root conversation."""
+    agent = event.get("agent")
+    if agent is None:
+        return None
+    if not isinstance(agent, dict):
+        raise FirewallError("Native subagent identity is malformed.")
+    identity = subagents.identity(agent.get("id"))
+    if identity is None:
+        raise FirewallError("Native subagent identity is missing.")
+    kind = agent.get("type")
+    return {"id": identity, "type": kind[:256] if isinstance(kind, str) and kind else None}
 
 
 class NativeAdapter:
@@ -118,6 +143,20 @@ class NativeAdapter:
 
     async def process(self, event):
         operation = event.get("operation")
+        agent = agent_of(event)
+        if operation == "subagent":
+            # A child session's prompt was written by its parent agent: never an instruction.
+            # The subagent may act only for the instruction its delegation was released under.
+            if agent is None:
+                raise FirewallError("Native subagent identity is missing.")
+            with self.store.transaction():
+                user = self.latest()
+                refusal = subagents.record_start(
+                    self.store, self.session, agent["id"], agent["type"], user["seq"] if user else None, DELEGATION
+                )
+            return {"effect": "deny", "reason": refusal} if refusal else {"effect": "allow"}
+        if operation == "prompt" and agent is not None:
+            raise FirewallError("A subagent prompt is not a user instruction.")
         if operation == "prompt":
             text, message = event.get("text"), event.get("messageID")
             if not isinstance(text, str) or not isinstance(message, str) or not message:
@@ -240,13 +279,22 @@ class NativeAdapter:
                 "provider": "opencode-native",
                 "submission": user["seq"],
             }
+            if agent is not None:
+                batch.update({"agent_id": agent["id"], **({"agent_type": agent["type"]} if agent["type"] else {})})
             self.store.event(self.session, "proposed", batch)
-            if outcome == "DENY" or action.name in {"subagent", "opencode", "schedule", "task"}:
-                reason = "Deterministic DENY" if outcome == "DENY" else SUBAGENT_DENIAL
+            reason = None
+            if outcome == "DENY":
+                reason = "Deterministic DENY"
+            elif UNGUARDED.fullmatch(action.name):
+                reason = UNGUARDED_AGENT_DENIAL
+            elif agent is not None and not subagents.report_only(action):
+                reason = subagents.check_call(self.store, self.session, agent["id"], user["seq"], "opencode")
+            if reason:
                 self.store.event(self.session, "denied", {"batch": batch["id"], "reason": reason})
                 return {"effect": "deny", "reason": reason}
         reviewed = {
-            **batch,
+            # Who proposed the action is for the journal and the form; the reviewer's input is unchanged.
+            **{key: value for key, value in batch.items() if key not in ("agent_id", "agent_type")},
             "actions": [
                 {
                     "call_id": action.call_id,

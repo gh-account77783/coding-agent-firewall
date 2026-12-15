@@ -28,7 +28,8 @@ The Permissions step first recommends permission packs, pre-selected on first se
 
 | Pack | Default | Effect |
 | --- | --- | --- |
-| Agent bookkeeping | Recommended | Allow to-do/plan tools (`TodoWrite`, `todowrite`, `todoread`, `update_plan`) and Claude Code's `SubagentHandback`, which returns a subagent's report. |
+| Start and instruct subagents | Recommended | Allow Claude Code `Agent`/`Task`, Codex `spawn_agent`, `followup_task`, `send_message`, `send_input` and `resume_agent`, and OpenCode `subagent` without review. Every tool call a subagent makes is still checked. Claude Code `SendMessage` stays with review because it can reach other sessions, and subagents in the cloud are always denied. |
+| Agent bookkeeping | Recommended | Allow to-do/plan tools (`TodoWrite`, `todowrite`, `todoread`, `update_plan`), Claude Code's `SubagentHandback`, which returns a subagent's report, and the tools that only wait for, list or stop subagents (Codex collaboration tools; Claude Code `ListAgents`, `TaskOutput`, `TaskStop`, which also stops the session's background tasks). Starting or instructing a subagent is the separate pack above. |
 | Reading inside the workspace | Recommended | Allow `Read`, `Glob`, `list`, `view_image` when every target is inside the workspace. `Grep` content searches still go to review, because their results can include lines from secret files. |
 | Block secret files | Recommended | Deny file-tool reads of `.env` files, private keys and credential files. |
 | Protect the firewall | Recommended | Deny agent writes, edits and patches to your rules and policy files, the firewall's settings folder and the conversation's firewall state, and shell commands that name those paths. Edit them yourself. |

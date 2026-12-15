@@ -138,26 +138,40 @@ def hook_metadata(meta):
     return dict(meta)
 
 
-async def review_event(config, event, ctx):
-    """Only native hook-origin calls may affect the journal.
+def check_origin(harness, metadata, event):
+    """Only native hook-origin calls may affect the journal; returns the event to review.
 
-    Codex 0.166 supplies threadId metadata to hooks, and ordinary model tool
-    calls additionally carry callId/itemId; arguments cannot impersonate this
-    metadata. Claude Code sends no such metadata: there the launcher hides this
-    tool from the model (--disallowedTools) and the PreToolUse hook denies any
-    model call to it, so only the hook can reach it. Both rely on the supported
-    native harness, not arbitrary MCP clients.
+    Codex supplies the executing thread as threadId metadata to hooks: the
+    session for the main agent, the subagent's own thread inside a subagent.
+    That thread is the subagent's identity (its agent_id): Codex skips an
+    mcp_tool hook whose input template names a field the event lacks, so the
+    template cannot carry agent_id (main-agent calls would go unreviewed).
+    Ordinary model tool calls additionally carry callId/itemId; arguments cannot
+    impersonate this metadata. Claude Code sends no such metadata: there the
+    launcher hides this tool from the model (--disallowedTools) and the
+    PreToolUse hook denies any model call to it, so only the hook can reach it.
+    Both rely on the supported native harness, not arbitrary MCP clients.
     """
+    if (
+        not isinstance(event, dict)
+        or event.get("hook_event_name") != "PreToolUse"
+        or any(metadata.get(k) is not None for k in ("callId", "itemId"))
+    ):
+        raise FirewallError("The firewall MCP reviewer is reserved for native hook events.")
+    if harness != "codex":
+        return event
+    thread, session = metadata.get("threadId"), event.get("session_id")
+    if not isinstance(thread, str) or not thread or not isinstance(session, str) or not session:
+        raise FirewallError("The firewall MCP reviewer is reserved for native hook events.")
+    event = {key: value for key, value in event.items() if key not in ("agent_id", "agent_type")}
+    return event if thread == session else {**event, "agent_id": thread}
+
+
+async def review_event(config, event, ctx):
+    """Check the hook origin, then review; see check_origin."""
     harness = profile_for(config).name
     try:
-        metadata = hook_metadata(ctx.request_context.meta)
-        if (
-            not isinstance(event, dict)
-            or event.get("hook_event_name") != "PreToolUse"
-            or (harness == "codex" and metadata.get("threadId") != event.get("session_id"))
-            or any(metadata.get(k) is not None for k in ("callId", "itemId"))
-        ):
-            raise FirewallError("The firewall MCP reviewer is reserved for native hook events.")
+        event = check_origin(harness, hook_metadata(ctx.request_context.meta), event)
         if len(dumps(event).encode()) > MAX_BODY:
             raise FirewallError("Native hook input exceeded the body limit.")
         if ctx.protocol_version not in MODERN_PROTOCOL_VERSIONS:

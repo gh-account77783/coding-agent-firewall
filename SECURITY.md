@@ -94,6 +94,9 @@ decision cannot enforce it. Keep native permission checks and sandboxing enabled
 
 Hooks inspect supported individual native tools, including nested Code Mode
 calls; they do not provide atomic multi-call approval or complete coverage.
+Subagent tool calls reach the same hooks and are journaled in the main conversation
+with the subagent identity the harness reports, which is trusted like the rest of
+the harness. Text written by an agent is not recorded as a user instruction.
 Human approval uses native MCP elicitation forms in the Codex and Claude Code
 terminals, bound to the saved tool and policy version. On MCP 2026-07-28 clients
 the form is answered in a second call, whose sealed state must match the same

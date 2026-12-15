@@ -6,6 +6,55 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Subagents are covered in Codex and OpenCode, as in Claude Code. Starting or
+  instructing a subagent (Codex `spawn_agent`, `followup_task`, `send_message`;
+  OpenCode `subagent`; Claude Code `Agent` and `SendMessage` to its own subagents)
+  follows your rules, then review with a delegation contract. Every subagent tool call is checked like the
+  main agent's, against your latest instruction in the main conversation, and
+  journaled there with the subagent's identity. Approval forms for a subagent's
+  action start with `[subagent <type>]`; in OpenCode they open in the main session.
+  See [Subagents](documentation/harnesses.md#subagents).
+- A subagent belongs to the instruction it was started for. It may act only after a
+  delegation released for your current instruction (recorded from Claude Code's and
+  Codex's `SubagentStart` hook and OpenCode's child-session prompt). After you send a
+  new instruction, subagents started for the earlier one are withheld unless that same
+  subagent is instructed again; starting a different one does not bring them back.
+- A recommended "Start and instruct subagents" permission pack allows the delegation
+  tools without review (not Claude Code `SendMessage`, which can reach other
+  sessions); each subagent action is still checked. Untick it in `configure` to
+  approve every delegation yourself.
+- The recommended "Agent bookkeeping" pack also allows the tools that only wait for,
+  list or stop subagents (Codex collaboration tools; Claude Code `ListAgents`,
+  `TaskOutput`, `TaskStop`). Rerun `configure` to add them to saved packs.
+
+### Fixed
+
+- Claude Code delivers agent output to the main agent as prompts: a finished
+  background subagent (`<task-notification>`), a subagent's report (`<agent-message>`,
+  Claude Code 2.1.346) and messages from other sessions (`<cross-session-message>`).
+  They were recorded as your instruction; they are now agent output, and the main
+  agent continues your instruction. If you paste such a report and add your own words
+  after it, the message is refused with a request to send your words separately.
+- Claude Code subagents started in the cloud (`isolation: "remote"`) are denied, whatever
+  your rules say: the firewall's hooks do not exist on that machine.
+- OpenCode's `schedule_create` and related tools are denied as intended. The earlier deny
+  matched only the name `schedule`.
+- A subagent withheld from acting can still hand its report back (and update its
+  to-do list): tools with no effect of their own are not withheld.
+- Text addressed to a subagent is never recorded as your instruction and never cancels
+  a pending approval.
+- Claude Code `SendMessage` to a target that is not one of this conversation's
+  subagents (for example another Claude session) needs your approval: the firewall
+  cannot follow that session.
+
+### Changed
+
+- Codex subagent calls are identified by the thread Codex reports to the firewall's
+  review server. Codex skips a hook whose input names a field the event lacks, so the
+  review input does not name subagent fields.
+
 ## [0.1.0] - 2026-12-14
 
 First release on PyPI.

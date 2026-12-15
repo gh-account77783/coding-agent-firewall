@@ -10,8 +10,11 @@ from __future__ import annotations
 import copy
 
 from .rules import BUCKETS
+from .tool_effects import AGENT_COORDINATION_TOOLS, ALLOWABLE_DELEGATION_TOOLS
 
-AGENT_STATE_TOOLS = ("TodoWrite", "todowrite", "todoread", "update_plan", "SubagentHandback")
+AGENT_BOOKKEEPING_TOOLS = ("TodoWrite", "todowrite", "todoread", "update_plan", "SubagentHandback")
+# Waiting for, listing and stopping the session's own subagents and background tasks.
+AGENT_STATE_TOOLS = AGENT_BOOKKEEPING_TOOLS + AGENT_COORDINATION_TOOLS
 # Grep/grep search file contents, so their output can include secret-file lines
 # (for example a search for API_KEY). They stay with review, not this pack.
 READ_TOOLS = ("Read", "read", "view_image", "Glob", "glob", "list")
@@ -94,11 +97,23 @@ READONLY_PREFIXES = [["git", "status"], ["git", "diff"], ["git", "log"], ["ls"],
 
 PACKS = {
     "agent-state": {
-        "title": "Agent bookkeeping (to-do lists, plans and subagent reports)",
+        "title": "Agent bookkeeping (to-do lists, plans, subagent reports and waiting for subagents)",
         "recommended": True,
-        "description": "Allow " + ", ".join(AGENT_STATE_TOOLS) + ". These only change the agent's own task list "
-        "or plan, or hand a subagent's report back; nothing touches files, processes or the network.",
+        "description": "Allow " + ", ".join(AGENT_BOOKKEEPING_TOOLS) + " and the tools that wait for, list or "
+        "stop subagents and background tasks (Codex collaboration tools; Claude Code ListAgents, TaskOutput, "
+        "TaskStop). These only change the agent's own task list or plan, hand a subagent's report back or "
+        "coordinate this session's own work; nothing touches files or the network.",
         "allow": [{"tool": tool, "kind": "function"} for tool in AGENT_STATE_TOOLS],
+    },
+    "subagent-start": {
+        "title": "Start and instruct subagents without review (their own actions are still checked)",
+        "recommended": True,
+        "description": "Allow Claude Code Agent/Task, Codex spawn_agent, followup_task, send_message, send_input "
+        "and resume_agent, and OpenCode subagent. Every tool call a subagent makes is still checked against your instruction, and a subagent "
+        "may act only for the instruction it was started for. Claude Code SendMessage is not included: it can "
+        "also reach other sessions, so it stays with review. Claude Code subagents in the cloud (isolation "
+        '"remote") are always denied: the firewall cannot see their actions.',
+        "allow": [{"tool": tool, "kind": "function"} for tool in ALLOWABLE_DELEGATION_TOOLS],
     },
     "workspace-read": {
         "title": "Reading and finding files inside the workspace",

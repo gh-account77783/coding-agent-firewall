@@ -61,7 +61,7 @@ def status_snapshot(config, *, event_limit=100):
                 "error",
             )
             if event["kind"] == "hook_activity"
-            else ("batch", "call_id", "recommendation", "pass_score", "source", "answer")
+            else ("batch", "call_id", "recommendation", "pass_score", "source", "answer", "agent_id", "agent_type")
         )
         row.update({key: data[key] for key in fields if key in data})
         if event["kind"] == "proposed":

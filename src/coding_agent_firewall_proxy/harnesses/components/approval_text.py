@@ -79,8 +79,18 @@ def verdict_line(saved):
     return verdict
 
 
+def agent_label(saved):
+    """Marks an action a subagent proposed, so the human knows who is asking."""
+    if not saved.get("agent_id"):
+        return ""
+    kind = saved.get("agent_type")
+    # A project can name its own agent types; the name must not be able to close the label.
+    kind = printable(clip(str(kind), 40)).replace("[", "(").replace("]", ")") if kind else ""
+    return "[subagent" + (" " + kind if kind else "") + "] "
+
+
 def headline(saved, actions):
     """([action line, verdict line], whether the action line shows everything)."""
     summaries = [action_summary(action, saved.get("workspace")) for action in actions]
-    run = "Run " + "; ".join(text for text, _ in summaries) + "?"
+    run = agent_label(saved) + "Run " + "; ".join(text for text, _ in summaries) + "?"
     return [run, verdict_line(saved)], len(summaries) == 1 and summaries[0][1]

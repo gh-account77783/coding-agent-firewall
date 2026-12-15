@@ -92,7 +92,6 @@ def test_exact_arguments_are_displayed_once_with_workspace():
     "meta",
     [
         {},
-        {"threadId": "wrong"},
         {"threadId": "native-one", "callId": "model-call"},
         {"threadId": "native-one", "itemId": "model-item"},
     ],
@@ -106,6 +105,60 @@ def test_ordinary_model_call_cannot_impersonate_hook_or_mutate_journal(setup, me
         assert not store.history(setup["session"])
     finally:
         store.close()
+
+
+@pytest.mark.parametrize(
+    "meta,supplied,agent",
+    [
+        # Codex 0.177 sends the executing thread: the session for the main agent, the child for a subagent.
+        ({"threadId": "native-one"}, None, None),
+        ({"threadId": "child-7"}, None, "child-7"),
+        # Only the native metadata decides; an agent_id in the event input is never trusted.
+        ({"threadId": "native-one"}, "child-7", None),
+        ({"threadId": "child-7"}, "child-8", "child-7"),
+    ],
+)
+def test_codex_subagent_identity_is_the_executing_thread(setup, meta, supplied, agent):
+    data = event(setup, **({"agent_id": supplied, "agent_type": "x"} if supplied else {}))
+    checked = mcp_approval.check_origin("codex", meta, data)
+    assert checked.get("agent_id") == agent and "agent_type" not in checked
+
+
+@pytest.mark.parametrize(
+    "meta",
+    [{}, {"threadId": ""}, {"threadId": 7}, {"threadId": "child-7", "callId": "model"}, {"itemId": "x"}],
+)
+def test_codex_hook_origin_needs_a_thread_and_no_model_call_ids(setup, meta):
+    with pytest.raises(FirewallError, match="reserved for native hook events"):
+        mcp_approval.check_origin("codex", meta, event(setup))
+
+
+def test_a_thread_the_firewall_never_saw_start_releases_nothing(setup):
+    async def go():
+        adapter = HookAdapter(setup, Reviewer())
+        try:
+            await prompt(adapter, setup)
+        finally:
+            adapter.close()
+        ctx = SimpleNamespace(
+            request_context=SimpleNamespace(meta={"threadId": "unknown-thread"}), protocol_version="2025-11-25"
+        )
+        return await mcp_approval.review_event(setup, event(setup), ctx)
+
+    output = asyncio.run(go())
+    assert output["hookSpecificOutput"]["permissionDecision"] == "deny"
+    store = Store(Path(setup["directory"]) / "sessions.sqlite3")
+    try:
+        assert not any(e["kind"] == "release_attempted" for e in store.history(setup["session"]))
+    finally:
+        store.close()
+
+
+def test_codex_review_template_never_names_fields_main_calls_lack():
+    # Codex skips an mcp_tool hook whose template names a missing field: the tool would run unreviewed.
+    overrides = " ".join(hook_overrides(Path("hook-config.json")))
+    for field in ("agent_id", "agent_type", "prompt_id", "parent_tool_use_id"):
+        assert "${" + field + "}" not in overrides
 
 
 @pytest.mark.parametrize("result", [True, False])

@@ -17,7 +17,8 @@ from ..components.native_hooks import CLAUDE, HOOK_TIMEOUT, REVIEW_TOOL, REVIEW_
 # Claude Code documents onFailure for mcp_tool hooks from this version.
 MINIMUM_VERSION = (2, 1, 328)
 EVENTS = CLAUDE.events
-HOOK_FIELDS = ("session_id", "cwd", "tool_name", "tool_use_id", "tool_input", "agent_id")
+# Claude Code renders a field the event lacks as "" (main-agent calls have no agent_id/agent_type).
+HOOK_FIELDS = ("session_id", "cwd", "tool_name", "tool_use_id", "tool_input", "agent_id", "agent_type")
 
 
 def _callback(config_path, event, *, block):
@@ -73,6 +74,9 @@ def launch_settings(config_path):
                 {"matcher": "*", "hooks": [_callback(config_path, "PermissionRequest", block=False)]}
             ],
             "PostToolUse": [{"matcher": "*", "hooks": [_callback(config_path, "PostToolUse", block=False)]}],
+            # A subagent whose start was not recorded may not act, so a failure here fails closed later.
+            "SubagentStart": [{"hooks": [_callback(config_path, "SubagentStart", block=False)]}],
+            "SubagentStop": [{"hooks": [_callback(config_path, "SubagentStop", block=False)]}],
         },
     }
 
