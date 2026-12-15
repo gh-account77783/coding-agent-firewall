@@ -10,7 +10,6 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
-import time
 import uuid
 
 from ... import model_memory
@@ -227,7 +226,7 @@ def main(argv):
 
     add_arguments(parser)
     parser.add_argument("--firewall", choices=("on", "off"), default="on")
-    parser.add_argument("--watch", action="store_true")
+    parser.add_argument("--watch", action="store_true", help="with status: keep showing new decisions until Ctrl+C")
     parser.add_argument(
         "--check", action="store_true", help="read-only install, rules and reviewer checks; starts nothing"
     )
@@ -285,23 +284,25 @@ def main(argv):
             register_tool(command, args.state_dir)
             return 0
         if native[:1] == ["status"]:
-            directory = (
-                Path(args.state_dir).expanduser().resolve()
-                / "workspaces"
-                / digest(str(Path(args.workspace).resolve()))[:24]
-            )
-            path = directory / "backend.log"
-            print(f"Backend log: {path}", flush=True)
-            position = 0
-            while True:
-                if path.exists():
-                    with path.open(encoding="utf-8", errors="replace") as stream:
-                        stream.seek(position)
-                        print(stream.read(), end="", flush=True)
-                        position = stream.tell()
-                if not args.watch:
-                    return 0
-                time.sleep(0.3)
+            workspaces = Path(args.state_dir).expanduser().resolve() / "workspaces"
+            if native[1:] == ["log"]:
+                log = workspaces / digest(str(Path(args.workspace).resolve()))[:24] / "backend.log"
+                print(log.read_text(encoding="utf-8", errors="replace") if log.exists() else f"No log at {log}")
+                return 0
+
+            def targets():
+                found = []
+                for journal in workspaces.glob("*/sessions/*/sessions.sqlite3"):
+                    try:
+                        config = loads((journal.parents[2] / "native-config.json").read_bytes())
+                        found.append((journal.stat().st_mtime, journal, config["workspace"]))
+                    except (OSError, FirewallError, KeyError, TypeError):
+                        continue
+                return [(path, "oc_" + path.parent.name, folder) for _, path, folder in sorted(found, reverse=True)]
+
+            from ..components.live_view import follow
+
+            return follow(targets, watch=args.watch)
         if native[:1] == ["resume"]:
             if len(native) < 2 or native[1].startswith("-"):
                 raise FirewallError("Use opencode resume SESSION_ID (the native OpenCode session ID).")
