@@ -14,6 +14,7 @@ import asyncio
 from contextlib import ExitStack, asynccontextmanager
 from dataclasses import dataclass
 import math
+import os
 from pathlib import Path
 import sys
 import time
@@ -47,6 +48,8 @@ from ...tool_effects import delegation_contract, delegation_names, review_batch,
 HOOK_TIMEOUT = 86_400
 CALLBACK_LIMIT = HOOK_TIMEOUT - 60
 APPROVAL_LIMIT = HOOK_TIMEOUT - 600
+# Names this launch's operator config for callbacks whose command must not change between sessions.
+HOOK_CONFIG_ENV = "CODING_AGENT_FIREWALL_HOOK_CONFIG"
 REVIEW_TOOL = "review"
 SERVER_NAME = "coding_agent_firewall"
 REVIEW_TOOL_ID = f"mcp__{SERVER_NAME}__{REVIEW_TOOL}"
@@ -799,7 +802,10 @@ async def callback(config, expected_event, data, *, confirm=None, two_step=False
 def run_callback(args):
     """Command-hook entry point: one event JSON on stdin, one decision on stdout."""
     try:
-        config = load_config(args.config)
+        path = args.config or os.environ.get(HOOK_CONFIG_ENV)
+        if not path:
+            raise FirewallError("The launch did not name its hook configuration.")
+        config = load_config(path)
         raw = sys.stdin.buffer.read(MAX_BODY + 1)
         if len(raw) > MAX_BODY:
             raise FirewallError("Native hook input exceeded the body limit.")

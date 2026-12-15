@@ -5,7 +5,7 @@ import re
 import sys
 import shlex
 
-from .hooks import hook_overrides
+from .hooks import hook_environment, hook_overrides
 from ... import model_memory
 from ...contracts import REVIEW_TIMEOUT_SECONDS, FirewallError
 from ...rules import Policy
@@ -194,7 +194,8 @@ def launch_hooks(command, args, native_args, env):
             file=sys.stderr,
         )
         print(
-            "Review and trust these callbacks in Codex /hooks before requesting work. No hook-trust bypass is used.",
+            "Before requesting work, check in Codex /hooks that every firewall hook is trusted. Codex remembers this "
+            "until a firewall update changes the hooks. No hook-trust bypass is used.",
             file=sys.stderr,
         )
         print(
@@ -217,7 +218,8 @@ def launch_hooks(command, args, native_args, env):
             # network transport and sandbox stay owned by the installed CLI.
             with model_memory.holding(config):
                 return run_native(
-                    command + ["--no-daemon", "-c", 'web_search="disabled"'] + overrides + native_args, env=env
+                    command + ["--no-daemon", "-c", 'web_search="disabled"'] + overrides + native_args,
+                    env=hook_environment(path, env),
                 )
         finally:
             observed = finish_session(directory, name, manifest)

@@ -122,7 +122,7 @@ def main(argv, *, prog, client, events, default_root, harness):
     status.add_argument("--firewall-session", help="optional exact session filter")
     status.add_argument("--watch", action="store_true")
     cb = commands.add_parser("callback", help="internal synchronous native hook handler")
-    cb.add_argument("--config", required=True)
+    cb.add_argument("--config", help="operator config; default: the one this launch named in its environment")
     cb.add_argument("--event", required=True, choices=events)
     view = commands.add_parser("pending", help="read-only view of the exact tool awaiting native confirmation")
     view.add_argument("--config", help="one exact operator config; default: every session in the state root")

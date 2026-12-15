@@ -50,8 +50,10 @@ the native update offer when exercising this fixed release profile.
 Only arguments after `--` go to Codex. Login, coding model and sandbox remain
 native. Hosted web search is disabled for this invocation because it bypasses
 local tool hooks. No owner configuration file is edited. Review and trust the
-generated callbacks in **`/hooks`** before requesting work. The launcher does not
-bypass hook trust; untrusted hooks are skipped, so startup does not prove coverage.
+generated callbacks in **`/hooks`** before requesting work. Codex remembers the trust
+for later sessions, until an update of the firewall or its Python environment changes
+the hooks; check `/hooks` again then. The launcher does not bypass hook trust;
+untrusted hooks are skipped, so startup does not prove coverage.
 
 ## Approve inside the Codex terminal
 
