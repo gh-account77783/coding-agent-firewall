@@ -1,4 +1,4 @@
-"""Read-only configuration and usage information without reviewer requests."""
+"""``coding-agent-firewall info``: where everything is stored and what is chosen. Contacts nothing, reads no keys."""
 
 import argparse
 import os
@@ -6,127 +6,75 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from . import __version__
-from .contracts import FirewallError
-from .reviewers.factory import KEY_ENVIRONMENTS, base_settings, extra_settings
-from .settings import FIELDS, config_directory, launch_defaults, load_settings
+from .contracts import FirewallError, input_token_limit, pass_gate
+from .reviewers.factory import DEFAULT_KEY_ENVIRONMENT, base_settings, create_reviewer, extra_settings
+from .settings import FIELDS, config_directory, launch_defaults, load_settings, tool_calls_for
 
 
-def file_location(label, value):
-    if value:
-        path = Path(value).expanduser().resolve()
-        print(f"{label}: {path}" + (" (missing)" if not path.is_file() else ""))
-    else:
-        print(f"{label}: not selected")
+def row(label, value):
+    print(f"  {label:<14}{value}")
+
+
+def location(value):
+    if not value:
+        return "none chosen"
+    path = Path(value).expanduser().resolve()
+    return str(path) + ("" if path.exists() else "  (missing)")
+
+
+def key_source(config):
+    if config["supervisor_provider"] == "ollama":
+        return "not needed for a model on this computer"
+    if config.get("supervisor_credential_ref"):
+        return "your operating system's password store"
+    if config.get("supervisor_env_file"):
+        return f"the file {location(config['supervisor_env_file'])}, which holds it as plain text"
+    return "the environment variable " + (config.get("supervisor_key_env") or DEFAULT_KEY_ENVIRONMENT)
 
 
 def main(argv):
     parser = argparse.ArgumentParser(
-        prog="coding-agent-firewall info",
-        description="Show configuration paths, reviewer selection and usage without loading a model or reading API keys.",
+        prog="coding-agent-firewall info", description="Show where settings, rules and sessions are stored."
     )
     parser.parse_args(argv)
-    print(f"Coding Agent Firewall {__version__}")
-    print("Experimental coding-agent tool-call review with standing rules, session journals and operator approvals.")
-    print("License: Apache-2.0")
-    print("Project: https://github.com/gh-account77783/coding-agent-firewall")
-    print("\nConfiguration directory: " + str(config_directory()))
-    file_location("Settings file", config_directory() / "settings.json")
+    print(f"\n  Coding Agent Firewall {__version__}\n")
+    row("Settings", location(config_directory() / "settings.json"))
     result = 0
     try:
-        saved = load_settings()
+        if not load_settings():
+            print("  Setup has not been run yet. Start it with: coding-agent-firewall setup")
         args = launch_defaults(SimpleNamespace())
         config = {**extra_settings(args), **base_settings(args)}
-        if not saved:
-            print("Setup has not been saved. Current environment and built-in defaults apply.")
-        print("Selected harnesses: " + (", ".join(saved.get("harnesses", [])) or "none saved"))
-        print("Reviewer provider: " + config["supervisor_provider"])
-        print("Reviewer model: " + config["supervisor_model"])
-        # Use the existing URL validators before displaying a destination. They
-        # reject embedded credentials, query strings and fragments.
-        from .reviewers.factory import create_reviewer
-
-        create_reviewer(None, config)
-        from .reviewers.hosted import endpoint
-
-        url = (
-            config["supervisor_url"]
-            if config["supervisor_provider"] == "ollama"
-            else endpoint(
-                config["supervisor_provider"], config["supervisor_url"], config.get("supervisor_region") or "us-east-1"
-            )
+        create_reviewer(None, config)  # Refuses an address with embedded credentials before it is shown.
+        row("Rules", location(getattr(args, "rules", None)))
+        row("Policy", location(getattr(args, "policy", None)))
+        print()
+        row("Model", config["supervisor_model"])
+        row("Address", config["supervisor_url"])
+        row("API key", key_source(config))
+        asks = (
+            "about every action the model checks"
+            if config.get("supervisor_approval_mode") == "ask"
+            else f"when the score is {pass_gate(config.get('supervisor_pass_gate')):g} or lower"
         )
-        print("Reviewer endpoint: " + url)
-        if config["supervisor_provider"] == "bedrock":
-            print("Reviewer region: " + (config.get("supervisor_region") or "us-east-1"))
-        mode = config.get("supervisor_approval_mode") or "auto"
-        from .contracts import pass_gate
-
-        gate = pass_gate(config.get("supervisor_pass_gate"))
-        print(
-            "Reviewed actions: "
-            + (
-                "human confirmation"
-                if mode == "ask"
-                else f"automatic PASS only with usable raw PASS/BLOCK probabilities strictly above {gate:g} "
-                "(the automatic approval gate); otherwise human confirmation"
-            )
-        )
-        from .contracts import input_token_limit
-        from .settings import context_limit_meaning
-
-        print(
-            "Reviewer context limit: "
-            + context_limit_meaning(input_token_limit(config.get("supervisor_context_limit")))
-        )
-        file_location("Operator policy", getattr(args, "policy", None))
-        file_location("Standing permissions", getattr(args, "rules", None))
-        print("Standing rules: DENY > ASK > ALLOW; unmatched calls go to review.")
-        print("ALLOW grants standing permission. DENY cannot be overridden through chat.")
-        print("\nReviewer credentials")
-        if config["supervisor_provider"] == "ollama":
-            print("Local Ollama review uses no hosted reviewer API key.")
-        elif config.get("supervisor_credential_ref"):
-            print("Storage: OS credential store. settings.json holds a reference; the API key is stored by the OS.")
-        elif config.get("supervisor_env_file"):
-            file_location("Explicit operator credential file", config["supervisor_env_file"])
-            print("That operator-managed file may contain plaintext credentials. Its contents are not displayed.")
-        else:
-            print(
-                "Storage: environment variable "
-                + (config.get("supervisor_key_env") or KEY_ENVIRONMENTS[config["supervisor_provider"]])
-            )
-            print("Setup saves the variable name; its value is supplied by your environment.")
-        print("\nActive environment overrides")
-        for field, variable in FIELDS.items():
+        row("Asks you", asks)
+        size = input_token_limit(config.get("supervisor_context_limit"))
+        row("Session size", f"{size // 1024}K tokens, about {tool_calls_for(size)} actions")
+        for variable in FIELDS.values():
             if variable in os.environ:
-                print(f"  {variable} overrides saved {field}")
-        print("Resolution: explicit launcher flags > saved conversation > process environment > saved defaults.")
-        print("This summary describes fresh launches. Resumed conversations retain recorded settings.")
+                print(f"  {variable} in your environment overrides the saved value")
     except (FirewallError, OSError, ValueError):
-        print("Configuration is invalid or unreadable. Check the settings file shown above and run doctor.")
+        print("  The settings cannot be used. Run: coding-agent-firewall doctor")
         result = 1
 
-    from .harnesses.claude_code.launcher import default_state_dir as claude_state
-    from .harnesses.codex.launcher import default_state_dir as codex_state
-    from .harnesses.opencode.launcher import default_state_dir as opencode_state
+    from .harnesses.claude_code.launcher import default_state_dir as claude_sessions
+    from .harnesses.codex.launcher import default_state_dir as codex_sessions
+    from .harnesses.opencode.launcher import default_state_dir as opencode_sessions
 
-    print("\nSession locations")
-    print("Claude Code default state root: " + str(claude_state()))
-    print("Codex default state root: " + str(codex_state()))
-    print("OpenCode default state root: " + str(opencode_state()))
-    print("--state-dir selects another location.")
-    print("\nCommands")
-    print("  coding-agent-firewall setup       Full first-time configuration")
-    print("  coding-agent-firewall configure   Revisit every setup choice")
-    print("  coding-agent-firewall doctor      Check configuration and reviewer availability")
-    print("  coding-agent-firewall claude      Launch protected Claude Code; resume opens saved sessions")
-    print("  coding-agent-firewall codex       Launch protected Codex; resume opens saved sessions")
-    print("  coding-agent-firewall opencode    Launch protected OpenCode")
-    print("  coding-agent-firewall --help      All commands")
-    print("Activity: coding-agent-firewall claude hooks status --watch")
-    print("Activity: coding-agent-firewall codex hooks status --watch")
-    print("Activity: coding-agent-firewall opencode status --watch")
-    print("Guide: https://github.com/gh-account77783/coding-agent-firewall/blob/master/documentation/setup.md")
-    print("Edit the selected policy/permissions files for live rule changes. Relaunch after reviewer/approval changes.")
-    print("Codex callbacks can fail open on hook failures; native permissions and sandboxing still apply.")
+    print("\n  Sessions, as plain text: what you asked, what the agent did and every decision")
+    row("Claude Code", claude_sessions())
+    row("Codex", codex_sessions())
+    row("OpenCode", opencode_sessions())
+    print("\n  All commands: coding-agent-firewall --help")
+    print("  Guide: https://github.com/gh-account77783/coding-agent-firewall\n")
     return result

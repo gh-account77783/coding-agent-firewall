@@ -1,4 +1,4 @@
-"""Installed-style setup and configuration changes across real firewall paths."""
+"""Setup and configure: what is asked, in which order, how to go back, and what is saved."""
 
 import asyncio
 import copy
@@ -10,147 +10,460 @@ import pytest
 
 from coding_agent_firewall_proxy import credentials, onboarding, settings
 from coding_agent_firewall_proxy.contracts import FirewallError, Review
-from coding_agent_firewall_proxy.reviewers import factory
+from coding_agent_firewall_proxy.permission_packs import PACKS, recommended_packs, selected_packs
+from coding_agent_firewall_proxy.reviewers import factory, ollama_library
 from coding_agent_firewall_proxy.rules import DEFAULT_RULES
+from setup_helpers import BACK, DEFAULT, LOCAL, REST, RULES, installed, isolate, local_setup, run_setup, script
 from test_ollama_model_integration import native_flow
+
+ONLINE = [
+    ("Who should check", "openai-compatible"),
+    ("address of the online service", "https://api.example/v1"),
+    ("Which model", "some-model"),
+]
+TYPED_KEY = [("get your API key", "store"), ("paste your API key", "private-key")]
 
 
 @pytest.fixture(autouse=True)
-def isolated_settings(tmp_path, monkeypatch):
-    monkeypatch.setenv("CODING_AGENT_FIREWALL_CONFIG_DIR", str(tmp_path / "config"))
-    for variable in settings.FIELDS.values():
-        monkeypatch.delenv(variable, raising=False)
-    monkeypatch.setattr(onboarding, "local_models", lambda url: ["llama3.2:1b"])
-    # Setup must not depend on whether this machine has Claude Code installed.
-    from coding_agent_firewall_proxy.contracts import FirewallError as _NotFound
-    from coding_agent_firewall_proxy.harnesses.claude_code import launcher as _claude
-
-    def _no_claude(path=None):
-        raise _NotFound("not installed in tests")
-
-    monkeypatch.setattr(_claude, "command_for", _no_claude)
-    # Existing flows keep their current pack selection; pack tests override this.
-    monkeypatch.setattr(onboarding, "choose_packs", lambda titles, default: [])
+def isolated(tmp_path, monkeypatch):
+    isolate(monkeypatch, tmp_path)
 
 
-def answers(monkeypatch, values):
-    pending = iter(values)
-    monkeypatch.setattr("builtins.input", lambda prompt: next(pending))
-
-    def select(label, options, default=None, names=None):
-        value = next(pending)
-        if label == "Finish configuration" and value in ("Y", "N"):
-            return "Save configuration" if value == "Y" else "Cancel setup"
-        if not value:
-            return default if default in options else options[0]
-        return options[int(value) - 1] if value.isdigit() else value
-
-    def harnesses(current):
-        value = next(pending)
-        return value.split(",") if value else current
-
-    def confirm(label, default=False):
-        value = next(pending)
-        return value.upper() == "Y" if value else default
-
-    monkeypatch.setattr(onboarding, "choose", select)
-    monkeypatch.setattr(onboarding, "choose_harnesses", harnesses)
-    monkeypatch.setattr(onboarding, "yes", confirm)
-    return pending
+def saved_rules():
+    return json.loads(Path(settings.load_settings()["rules"]).read_text())
 
 
-def local_setup(monkeypatch, *, extra_rules=None):
-    inputs = ["claude", "", "1", "", "llama3.2:1b", "1"]
-    inputs += extra_rules or ["1"]
-    inputs += ["1", "", "Y"]
-    pending = answers(monkeypatch, inputs)
-    assert onboarding.wizard() == 0
-    assert list(pending) == []
-    return settings.load_settings()
+def test_a_first_setup_asks_five_things_and_saves_them(monkeypatch, tmp_path):
+    saved, seen = run_setup(monkeypatch, [*LOCAL, ("What may always run", DEFAULT), RULES[1], *REST])
+    assert saved["supervisor_provider"] == "ollama" and saved["supervisor_model"] == "llama3.2:1b"
+    assert saved["supervisor_approval_mode"] == "ask" and saved["supervisor_context_limit"] == "49152"
+    assert saved["claude_path"] == str(tmp_path / "claude.exe") and saved["codex_path"] == ""
+    assert "harnesses" not in saved
+    assert "Review unmatched tool calls" in Path(saved["policy"]).read_text()
+    assert selected_packs(saved_rules()) == recommended_packs()
+    assert "Claude Code" in seen.last("Who should check")["text"]
 
 
-def test_first_setup_starter_and_full_reconfiguration_preserve_custom_policy(monkeypatch):
+def test_nothing_is_chosen_for_the_user_except_the_protection_packs(monkeypatch):
+    answers = [*LOCAL, *RULES, REST[0], ("When should", "auto"), ("How sure", "0.92"), *REST[2:]]
+    _, seen = run_setup(monkeypatch, answers)
+    for title in ("Who should check", "Which model", "pay attention", "When should", "How sure", "How long"):
+        assert seen.last(title)["current"] is None, title
+    assert seen.last("What may always run")["current"] == recommended_packs()
+    shown = " ".join(option.title + option.note for item in seen.screens for option in item.get("options", []))
+    assert "ecommended" not in shown
+
+
+def test_every_page_after_the_first_can_go_back_and_keeps_its_answer(monkeypatch):
+    answers = [
+        ("Who should check", "ollama"),
+        ("Which model", BACK),
+        ("Who should check", DEFAULT),
+        ("Which model", "llama3.2:1b"),
+        ("What may always run", BACK),
+        ("Which model", DEFAULT),
+        ("What may always run", ["secret-files"]),
+        ("rules of your own", BACK),
+        ("What may always run", DEFAULT),
+        ("rules of your own", "done"),
+        ("pay attention", "keep"),
+        ("When should", "auto"),
+        ("How sure", BACK),
+        ("When should", DEFAULT),
+        ("How sure", "0.85"),
+        ("How long", BACK),
+        ("How sure", DEFAULT),
+        ("How long", 32_768),
+        ("Your choices", BACK),
+        ("How long", DEFAULT),
+        ("Your choices", "save"),
+    ]
+    saved, seen = run_setup(monkeypatch, answers)
+    assert seen.screens[0]["back"] is False  # there is nothing before the first page
+    assert saved["supervisor_pass_gate"] == "0.85" and saved["supervisor_context_limit"] == "32768"
+    assert selected_packs(saved_rules()) == ["secret-files"]
+
+
+def test_configure_starts_at_the_saved_choices_and_changes_only_one(monkeypatch):
     first = local_setup(monkeypatch)
-    policy = Path(first["policy"])
-    assert "Review unmatched tool calls" in policy.read_text()
-    policy.write_text("Only edit my notes.", encoding="utf-8")
-    rules = Path(first["rules"])
-    before_rules = rules.read_bytes()
-    pending = answers(monkeypatch, ["", "", "1", "", "", "1", "1", "", "", "Y"])
-    assert onboarding.wizard() == 0
-    assert list(pending) == []
-    second = settings.load_settings()
-    assert second == first
-    assert policy.read_text() == "Only edit my notes."
-    assert rules.read_bytes() == before_rules
+    Path(first["policy"]).write_text("Only edit my notes.", encoding="utf-8")
+    answers = [("Your choices", "size"), ("How long", 65_536), ("Your choices", "save")]
+    second, seen = run_setup(monkeypatch, answers, review=True)
+    assert second == {**first, "supervisor_context_limit": "65536"}
+    assert Path(second["policy"]).read_text() == "Only edit my notes."
+    assert "llama3.2:1b, on this computer" in seen.screens[0]["text"]
 
 
-def test_rule_editor_and_sample_use_actual_matcher(monkeypatch, capsys):
-    # Menu: 3 = Add rule, bucket 3 = deny, scope 3 = Command equals, 8 = Try sample action.
-    setup = local_setup(
-        monkeypatch, extra_rules=["3", "3", "shell", "1", "3", "git push", "8", "shell", '{"command":"git push"}', "1"]
+def test_back_from_a_section_returns_to_the_saved_choices(monkeypatch):
+    first = local_setup(monkeypatch)
+    answers = [("Your choices", "where"), ("Who should check", BACK), ("Your choices", "save")]
+    assert run_setup(monkeypatch, answers, review=True)[0] == first
+
+
+def test_quitting_saves_nothing(monkeypatch, capsys):
+    script(monkeypatch, [*LOCAL, *RULES, *REST[:-1], ("Your choices", "quit")])
+    assert onboarding.guided(onboarding.wizard) == 130
+    assert "Nothing was saved" in capsys.readouterr().out
+    assert not settings.config_directory().exists()
+
+
+# Models on this computer --------------------------------------------------------------------------
+
+
+def test_only_models_that_can_review_are_listed_and_the_rest_is_explained(monkeypatch):
+    rows = [
+        *installed("zeta:1b", "Alpha:2b"),
+        *installed("big:cloud", remote_host="https://ollama.com"),
+        {"name": "embed:latest", "size": 1, "capabilities": ["embedding"]},
+    ]
+    monkeypatch.setattr(ollama_library, "installed_models", lambda url: rows)
+    _, seen = run_setup(monkeypatch, [LOCAL[0], ("Which model", "Alpha:2b"), *RULES, *REST])
+    shown = seen.last("Which model")
+    assert [option.value for option in shown["options"]] == ["Alpha:2b", "zeta:1b", ":download", ":type", ":address"]
+    assert "2 more are not shown" in shown["text"]
+    titles = [option.title for option in shown["options"]]
+    assert "Download a new model" in titles and "Type the name of an installed model" in titles
+
+
+def test_an_installed_model_is_never_offered_for_download(monkeypatch):
+    # Ollama lists the untagged name with :latest; 0.1.0 asked to download it again.
+    name = factory.FINE_TUNED_MODEL
+    monkeypatch.setattr(ollama_library, "installed_models", lambda url: installed(name + ":latest"))
+    monkeypatch.setattr(ollama_library, "download", lambda *a: pytest.fail("Already installed"))
+    settings.save_settings({"version": 1, "supervisor_provider": "ollama", "supervisor_model": name})
+    answers = [
+        ("Your choices", "where"),
+        ("Who should check", DEFAULT),
+        ("Which model", ":download"),
+        ("want to download", BACK),
+        ("Which model", DEFAULT),
+        ("Your choices", "save"),
+    ]
+    saved, seen = run_setup(monkeypatch, answers, review=True)
+    offered = [option.value for option in seen.last("want to download")["options"]]
+    assert name not in offered and "gemma4:e4b" in offered
+    assert saved["supervisor_model"] == name + ":latest"
+
+
+def test_a_new_model_is_downloaded_after_showing_its_size(monkeypatch):
+    pulled = []
+    monkeypatch.setattr(ollama_library, "download_size", lambda name: 6_600_000_000)
+    monkeypatch.setattr(ollama_library, "download", lambda url, name, report: pulled.append((url, name)))
+    answers = [
+        LOCAL[0],
+        ("Which model", ":download"),
+        ("want to download", ":other"),
+        ("Which model?", "smollm2:135m"),
+        ("Download smollm2:135m?", True),
+        ("What may always run", BACK),
+        ("Which model should", ":type"),
+        ("Which installed model", BACK),
+        ("Which model should", "llama3.2:1b"),
+        *RULES,
+        *REST,
+    ]
+    _, seen = run_setup(monkeypatch, answers)
+    assert pulled == [("http://127.0.0.1:11434", "smollm2:135m")]
+    assert "6.6 GB" in seen.last("Download smollm2")["text"]
+
+
+def test_a_failed_download_explains_itself_and_can_be_left(monkeypatch):
+    def fail(url, name, report):
+        raise FirewallError("The download did not finish.")
+
+    monkeypatch.setattr(ollama_library, "download_size", lambda name: None)
+    monkeypatch.setattr(ollama_library, "download", fail)
+    answers = [
+        LOCAL[0],
+        ("Which model", ":download"),
+        ("want to download", "gemma4:e4b"),
+        ("Download gemma4:e4b?", True),
+        ("Download gemma4:e4b?", BACK),
+        ("want to download", BACK),
+        LOCAL[1],
+        *RULES,
+        *REST,
+    ]
+    _, seen = run_setup(monkeypatch, answers)
+    assert seen.last("Download gemma4:e4b")["problem"] == "The download did not finish."
+
+
+def test_ollama_that_does_not_answer_is_not_a_dead_end(monkeypatch):
+    working = "http://192.168.1.5:11434"
+    monkeypatch.setattr(
+        ollama_library, "installed_models", lambda url: installed("llama3.2:1b") if url == working else None
     )
-    assert "Result: DENY" in capsys.readouterr().out
-    rules = json.loads(Path(setup["rules"]).read_text())
-    assert rules["deny"] == [{"tool": "shell", "kind": "function", "constraints": {"command": {"equals": "git push"}}}]
+    answers = [
+        LOCAL[0],
+        ("Ollama is not answering", "again"),
+        ("Ollama is not answering", "address"),
+        ("Where does Ollama run", working + "/"),
+        LOCAL[1],
+        *RULES,
+        *REST,
+    ]
+    assert run_setup(monkeypatch, answers)[0]["supervisor_url"] == working
 
 
-def test_local_hosted_and_back_require_model_and_preserve_policy(monkeypatch):
-    original = local_setup(monkeypatch)
-    # All screens are revisited, including policy, rules and approval behavior.
-    pending = answers(monkeypatch, ["", "", "2", "Y", "", "mistral-small-latest", "", "1", "", "1", "1", "", "", "Y"])
-    assert onboarding.wizard() == 0
-    assert list(pending) == []
-    hosted = settings.load_settings()
-    assert hosted["supervisor_provider"] == "mistral"
-    assert hosted["supervisor_key_env"] == "MISTRAL_API_KEY"
-    assert hosted["policy"] == original["policy"]
-    assert hosted["rules"] == original["rules"]
-    pending = answers(monkeypatch, ["", "", "1", "", "llama3.2:1b", "1", "1", "", "", "Y"])
-    assert onboarding.wizard() == 0
-    assert list(pending) == []
-    local = settings.load_settings()
-    assert local["supervisor_key_env"] == local["supervisor_credential_ref"] == ""
-    assert local["policy"] == original["policy"]
+def test_a_missing_agent_can_be_located(monkeypatch, tmp_path):
+    def nothing(name):
+        raise FirewallError("not installed")
+
+    monkeypatch.setattr(onboarding, "locate", nothing)
+    tool = tmp_path / "codex.exe"
+    tool.write_text("")
+    answers = [("No coding agent was found", "codex"), ("Where is Codex", str(tool)), *LOCAL, *RULES, *REST]
+    assert run_setup(monkeypatch, answers)[0]["codex_path"] == str(tool.resolve())
 
 
-def test_credential_cancellation_does_not_write_secret_or_settings(monkeypatch):
+# Online services -----------------------------------------------------------------------------------
+
+
+def test_an_online_service_needs_only_address_model_and_key(monkeypatch):
     local_setup(monkeypatch)
-    before = (settings.config_directory() / "settings.json").read_bytes()
+    answers = [
+        ("Your choices", "where"),
+        *ONLINE,
+        ("get your API key", "variable"),
+        ("Which environment variable", "MY_KEY"),
+        ("Test the service", "skip"),
+        ("Your choices", "save"),
+    ]
+    saved, _ = run_setup(monkeypatch, answers, review=True)
+    assert saved["supervisor_provider"] == "openai-compatible" and saved["supervisor_url"] == "https://api.example/v1"
+    assert saved["supervisor_key_env"] == "MY_KEY" and saved["supervisor_model"] == "some-model"
+    # Back to a local model: nothing of the online service stays behind.
+    answers = [("Your choices", "where"), *LOCAL, ("Your choices", "save")]
+    saved, _ = run_setup(monkeypatch, answers, review=True)
+    assert saved["supervisor_key_env"] == saved["supervisor_credential_ref"] == saved["supervisor_format"] == ""
+
+
+def test_anthropic_is_refused_with_the_reason(monkeypatch):
+    script(monkeypatch, [ONLINE[0], ("address of the online", "https://api.anthropic.com/v1")])
+    with pytest.raises(AssertionError, match="Claude models cannot be the reviewer yet"):
+        onboarding.wizard()
+
+
+def test_a_typed_key_goes_to_the_password_store_only_when_saved(monkeypatch):
     monkeypatch.setattr(credentials, "backend", lambda: object())
-    monkeypatch.setattr(onboarding.getpass, "getpass", lambda prompt: "private-key")
-    writes = []
-    monkeypatch.setattr(credentials, "write", lambda *args: writes.append(args))
-    answers(monkeypatch, ["", "", "2", "Y", "", "mistral-small-latest", "", "2", "1", "1", "", "", "N"])
-    assert onboarding.wizard() == 0
-    assert writes == []
-    assert (settings.config_directory() / "settings.json").read_bytes() == before
+    written = []
+    monkeypatch.setattr(credentials, "write", lambda config, secret: written.append((config, secret)))
+    online = [*ONLINE, *TYPED_KEY, ("Test the service", "skip"), *RULES]
+    script(monkeypatch, [*online, *REST[:-1], ("Your choices", "quit")])
+    assert onboarding.guided(onboarding.wizard) == 130 and written == []
+    saved, seen = run_setup(monkeypatch, [*online, *REST])
+    assert seen.last("paste your API key")["secret"] is True
+    assert written[0][1] == "private-key" and saved["supervisor_credential_ref"]
     assert all(b"private-key" not in path.read_bytes() for path in settings.config_directory().iterdir())
 
 
-def test_failed_save_rolls_back_new_secret_and_generated_files(monkeypatch):
+def test_a_key_is_not_kept_for_another_address(monkeypatch):
+    key = [("get your API key", "variable"), ("Which environment variable", "MY_KEY"), ("Test the service", "skip")]
+    run_setup(monkeypatch, [*ONLINE, *key, *RULES, *REST])
+    answers = [
+        ("Your choices", "where"),
+        ("Who should check", DEFAULT),
+        ("address of the online", "https://other.example/v1"),
+        ("Which model", "some-model"),
+        ("get your API key", BACK),
+        ("Which model", BACK),
+        ("address of the online", BACK),
+        ("Who should check", BACK),
+        ("Your choices", "save"),
+    ]
+    _, seen = run_setup(monkeypatch, answers, review=True)
+    assert "keep" not in [option.value for option in seen.last("get your API key")["options"]]
+
+
+@pytest.mark.parametrize("score", [0.98, None])
+def test_the_online_test_finds_a_working_format_and_tells_whether_scores_come_back(monkeypatch, score):
+    tried = []
+
+    class Service:
+        def __init__(self, config, env):
+            self.config, self.env = config, env
+
+        async def review(self, messages):
+            tried.append(self.config["supervisor_format"])
+            assert self.env[self.config["supervisor_key_env"]] == "private-key"
+            if self.config["supervisor_format"] == "json_schema":
+                return Review(None, "Hosted review failed (HTTP 400).")
+            return Review("PASS", "ok", score)
+
+    real = onboarding.create_reviewer
+    monkeypatch.setattr(
+        onboarding,
+        "create_reviewer",
+        lambda client, config, env=None: Service(config, env) if env else real(client, config),
+    )
+    monkeypatch.setattr(credentials, "backend", lambda: object())
+    monkeypatch.setattr(credentials, "write", lambda *args: None)
+    test = [("Test the service", "test"), ("The service works", True)]
+    saved, seen = run_setup(monkeypatch, [*ONLINE, *TYPED_KEY, *test, *RULES, *REST])
+    assert tried == ["json_schema", "json_object"] and saved["supervisor_format"] == "json_object"
+    assert ("does not return scores" in seen.last("The service works")["text"]) == (score is None)
+    assert ("returns no scores" in seen.last("When should")["text"]) == (score is None)
+
+
+def test_settings_of_the_removed_mistral_and_bedrock_options_are_converted():
+    path = settings.config_directory() / "settings.json"
+    base = {"version": 1, "harnesses": ["claude"], "supervisor_model": "m", "supervisor_url": ""}
+    settings.atomic_write(path, json.dumps({**base, "supervisor_provider": "mistral", "supervisor_region": ""}))
+    loaded = settings.load_settings()
+    assert loaded["supervisor_provider"] == "openai-compatible" and "supervisor_region" not in loaded
+    assert loaded["supervisor_url"] == "https://api.mistral.ai/v1"
+    assert loaded["supervisor_key_env"] == "MISTRAL_API_KEY" and loaded["supervisor_format"] == "json_schema"
+    bedrock = {**base, "supervisor_provider": "bedrock", "supervisor_region": "eu-west-1"}
+    settings.atomic_write(path, json.dumps(bedrock))
+    assert settings.load_settings()["supervisor_url"] == "https://bedrock-mantle.eu-west-1.api.aws/v1"
+
+
+# Rules and policy ----------------------------------------------------------------------------------
+
+
+def test_packs_show_exactly_what_they_match(monkeypatch):
+    _, seen = run_setup(monkeypatch, [*LOCAL, *RULES, *REST])
+    options = {option.value: option for option in seen.last("What may always run")["options"]}
+    assert set(options) == set(PACKS)
+    for name in (".env", "*.pem", "id_rsa*", "credentials.json"):
+        assert name in options["secret-files"].detail
+    assert "rm -rf" in options["destructive-rm"].title and "git push --force" in options["destructive-git"].title
+
+
+def test_own_rules_are_added_on_top_of_the_packs_and_can_be_tried_and_removed(monkeypatch):
+    def add(effect, about, question, value):
+        return [("rules of your own", "add"), ("the rule do", effect), ("rule about", about), (question, value)]
+
+    def attempt(command, result):
+        return [("rules of your own", "try"), ("Which shell command", command), (result, True)]
+
+    answers = [
+        *LOCAL,
+        ("What may always run", ["secret-files"]),
+        *add("deny", "starts", "Which words", "npm publish"),
+        *attempt("npm publish --tag next", "It would be blocked."),
+        *add("allow", "exact", "What is the exact command", "npm test"),
+        *attempt("npm test", "It would run without a check."),
+        *attempt("npm test && rm x", "The model would check it."),
+        *attempt("NPM TEST", "The model would check it."),
+        ("rules of your own", "remove"),
+        ("should be removed", 0),
+        ("rules of your own", "done"),
+        *REST,
+    ]
+    _, seen = run_setup(monkeypatch, answers)
+    assert "do not replace them" in seen.last("rules of your own")["text"]
+    rules = saved_rules()
+    assert selected_packs(rules) == ["secret-files"]
+    assert not [rule for rule in rules["allow"] if "pack" not in rule]  # the removed one was listed first
+    own = [rule for rule in rules["deny"] if "pack" not in rule]
+    assert {rule["tool"] for rule in own} >= {"Bash", "PowerShell", "shell"}  # every agent's shell tools
+    assert all(rule["command"] == {"prefix": ["npm", "publish"]} for rule in own)
+
+
+def test_back_while_adding_a_rule_returns_to_the_list(monkeypatch):
+    unfinished = [("rules of your own", "add"), ("the rule do", "deny"), ("rule about", BACK)]
+    run_setup(monkeypatch, [*LOCAL, RULES[0], *unfinished, RULES[1], *REST])
+    assert not any(saved_rules().get(bucket) for bucket in ("allow", "ask", "deny", "confirm"))
+
+
+def test_the_policy_can_be_edited_or_taken_from_a_file_and_both_are_shown(monkeypatch, tmp_path):
+    monkeypatch.setattr(onboarding, "edit_draft", lambda text, suffix: "My own policy.")
+    saved, seen = run_setup(monkeypatch, [*LOCAL, *RULES, ("pay attention", "edit"), *REST])
+    assert "My own policy." in seen.last("pay attention")["text"]
+    assert Path(saved["policy"]).read_text() == "My own policy."
+    mine = tmp_path / "mine.md"
+    mine.write_text("From my file.")
+    answers = [
+        ("Your choices", "policy"),
+        ("pay attention", "file"),
+        ("Where is your policy file", BACK),  # not a dead end
+        ("pay attention", "file"),
+        ("Where is your policy file", str(mine)),
+        ("pay attention", "keep"),
+        ("Your choices", "save"),
+    ]
+    saved, seen = run_setup(monkeypatch, answers, review=True)
+    assert saved["policy"] == str(mine.resolve()) and "From my file." in seen.last("pay attention")["text"]
+
+
+def test_a_failed_save_leaves_the_earlier_setup_untouched(monkeypatch):
     original = local_setup(monkeypatch)
     before = {p.name: p.read_bytes() for p in settings.config_directory().iterdir()}
     monkeypatch.setattr(credentials, "backend", lambda: object())
-    monkeypatch.setattr(onboarding.getpass, "getpass", lambda prompt: "private-key")
     monkeypatch.setattr(onboarding, "edit_draft", lambda text, suffix: "Revised policy")
     writes, deletes = [], []
     monkeypatch.setattr(credentials, "write", lambda *args: writes.append(args))
     monkeypatch.setattr(credentials, "delete", lambda *args: deletes.append(args))
     monkeypatch.setattr(onboarding, "save_settings", lambda data: (_ for _ in ()).throw(OSError()))
-    answers(monkeypatch, ["", "", "2", "Y", "", "mistral-small-latest", "", "2", "2", "1", "", "", "Y"])
+    answers = [
+        ("Your choices", "where"),
+        *ONLINE,
+        *TYPED_KEY,
+        ("Test the service", "skip"),
+        ("Your choices", "policy"),
+        ("pay attention", "edit"),
+        ("pay attention", "keep"),
+        ("Your choices", "save"),
+    ]
+    script(monkeypatch, answers)
     with pytest.raises(OSError):
-        onboarding.wizard()
+        onboarding.wizard(review=True)
     assert len(writes) == len(deletes) == 1
     assert {p.name: p.read_bytes() for p in settings.config_directory().iterdir()} == before
     assert settings.load_settings() == original
+
+
+def test_the_session_size_page_says_what_happens_when_it_is_full(monkeypatch):
+    _, seen = run_setup(monkeypatch, [*LOCAL, *RULES, *REST])
+    shown = seen.last("How long can a session")
+    assert "refuses every action" in shown["text"] and "start a new session" in shown["text"]
+    notes = {option.value: option.note for option in shown["options"]}
+    assert "about 100 actions" in notes[49_152] and "3.9 GB" in notes[49_152]
+
+
+# Starting ------------------------------------------------------------------------------------------
+
+
+def test_the_first_start_runs_setup_and_later_ones_do_not(monkeypatch):
+    monkeypatch.setattr(onboarding, "interactive", lambda: True)
+    seen = script(monkeypatch, [*LOCAL, *RULES, *REST])
+    assert onboarding.ready_to_launch() and seen.pending == []
+    assert onboarding.ready_to_launch()  # no further question
+
+
+def test_cancelling_the_first_setup_does_not_start_the_agent(monkeypatch):
+    monkeypatch.setattr(onboarding, "interactive", lambda: True)
+    script(monkeypatch, [("Who should check", KeyboardInterrupt)])
+    assert not onboarding.ready_to_launch()
+
+
+def test_environment_configuration_and_scripts_need_no_setup(monkeypatch):
+    script(monkeypatch, [])
+    monkeypatch.setattr(onboarding, "interactive", lambda: False)
+    assert onboarding.ready_to_launch()
+    monkeypatch.setattr(onboarding, "interactive", lambda: True)
+    monkeypatch.setenv("SUPERVISOR_MODEL", "gemma4:e4b")
+    assert onboarding.ready_to_launch()
+
+
+def test_the_command_alone_sets_up_once_and_then_offers_the_agents(monkeypatch):
+    seen = script(monkeypatch, [*LOCAL, *RULES, *REST, ("What do you want to do", "claude")])
+    assert onboarding.home() == "claude"
+    values = [option.value for option in seen.screens[-1]["options"]]
+    assert values == ["claude", "configure", "doctor", "--help"]
+    script(monkeypatch, [("What do you want to do", KeyboardInterrupt)])
+    assert onboarding.home() == ":quit"
+
+
+# What launches receive -----------------------------------------------------------------------------
 
 
 def test_resolution_preserves_session_and_resets_provider_credentials(monkeypatch, tmp_path):
     settings.save_settings(
         {
             "version": 1,
-            "supervisor_provider": "mistral",
+            "supervisor_provider": "openai-compatible",
             "supervisor_model": "saved-model",
             "supervisor_url": "https://api.mistral.ai/v1",
             "supervisor_key_env": "SAVED_KEY",
@@ -165,7 +478,7 @@ def test_resolution_preserves_session_and_resets_provider_credentials(monkeypatc
     )
     assert args.policy == "C:/session.md"
     assert args.supervisor_model == "environment-model"
-    args = SimpleNamespace(supervisor_provider="bedrock", supervisor_model="explicit-model")
+    args = SimpleNamespace(supervisor_provider="ollama", supervisor_model="explicit-model")
     settings.launch_defaults(args, env={})
     assert args.supervisor_model == "explicit-model"
     assert not args.supervisor_key_env and not args.supervisor_url
@@ -184,9 +497,9 @@ def test_os_credential_is_bound_to_provider_and_destination(monkeypatch):
         "supervisor_credential_ref": "a" * 32,
     }
     credentials.write(config, "review-key")
-    assert factory.key_reader(config, "openai-compatible", {})() == "review-key"
+    assert factory.key_reader(config, {})() == "review-key"
     with pytest.raises(FirewallError):
-        factory.key_reader({**config, "supervisor_url": "https://other.example/v1"}, "openai-compatible", {})()
+        factory.key_reader({**config, "supervisor_url": "https://other.example/v1"}, {})()
 
 
 @pytest.mark.parametrize("harness", ["codex", "opencode"])
@@ -227,32 +540,6 @@ def test_saved_ask_setting_controls_qualified_review_all_entry_points(tmp_path, 
         assert all(not e["data"]["auto_approval_eligible"] for e in reviews)
 
     asyncio.run(run())
-
-
-def test_doctor_metadata_has_no_generation_and_hides_credentials(monkeypatch, capsys):
-    local_setup(monkeypatch)
-
-    class MetadataOnly:
-        deployment = {"mode": "advisory", "status_reason": "Fixture metadata"}
-
-        async def context_counter(self):
-            return object()
-
-        async def review(self, messages):
-            raise AssertionError("Metadata check must not generate")
-
-    monkeypatch.setattr(onboarding, "create_reviewer", lambda *a, **kw: MetadataOnly())
-    monkeypatch.setattr(onboarding.shutil, "which", lambda name: "fixture")
-    from coding_agent_firewall_proxy.harnesses.claude_code import launcher as claude
-
-    monkeypatch.setattr(claude, "command_for", lambda path=None: ["claude"])
-    monkeypatch.setattr(claude, "installed_version", lambda command, env: (2, 1, 332))
-    assert onboarding.main(["doctor"]) == 0
-    out = capsys.readouterr().out
-    assert "Fixture metadata" in out
-    assert (
-        "Reviewer context limit: The reviewer can read up to 49,152 tokens of the session, about 100 tool calls." in out
-    )
 
 
 def test_noninteractive_setup_refuses_without_creating_files(monkeypatch):
@@ -305,157 +592,3 @@ def test_native_launchers_receive_saved_configuration(tmp_path, monkeypatch):
     assert captured[1]["supervisor_model"] == saved["supervisor_model"]
     assert opencode.launch(["fixture-exe"], [], arguments(tmp_path), {}) == 0
     assert captured[2]["supervisor_model"] == "different-local-model"
-
-
-def test_unavailable_credential_store_offers_environment_before_key_entry(monkeypatch):
-    def unavailable():
-        raise FirewallError("OS store unavailable")
-
-    monkeypatch.setattr(credentials, "backend", unavailable)
-    monkeypatch.setattr(onboarding.getpass, "getpass", lambda prompt: pytest.fail("Must not collect an unsavable key"))
-    pending = answers(
-        monkeypatch, ["claude", "", "2", "Y", "", "mistral-small-latest", "1", "2", "1", "", "1", "1", "1", "", "Y"]
-    )
-    assert onboarding.wizard() == 0
-    assert list(pending) == []
-    assert settings.load_settings()["supervisor_key_env"] == "MISTRAL_API_KEY"
-
-
-def test_arrow_keys_change_provider_and_enter_accepts():
-    from prompt_toolkit.application import create_app_session
-    from prompt_toolkit.input import create_pipe_input
-    from prompt_toolkit.output import DummyOutput
-
-    with create_pipe_input() as pipe, create_app_session(input=pipe, output=DummyOutput()):
-        pipe.send_text("\x1b[B\r")
-        assert onboarding.choose("Provider", ["ollama", "mistral"], "ollama") == "mistral"
-
-
-def test_harness_checkbox_space_arrows_and_retained_selection():
-    from prompt_toolkit.application import create_app_session
-    from prompt_toolkit.input import create_pipe_input
-    from prompt_toolkit.output import DummyOutput
-
-    with create_pipe_input() as pipe, create_app_session(input=pipe, output=DummyOutput()):
-        pipe.send_text("\x1b[B \r")
-        assert onboarding.choose_harnesses(["claude"]) == ["claude", "codex"]
-
-
-def test_arrow_confirmation_and_control_c_cancellation():
-    from prompt_toolkit.application import create_app_session
-    from prompt_toolkit.input import create_pipe_input
-    from prompt_toolkit.output import DummyOutput
-
-    with create_pipe_input() as pipe, create_app_session(input=pipe, output=DummyOutput()):
-        pipe.send_text("\x1b[A\r")
-        assert onboarding.yes("Save", default=False)
-        pipe.send_text("\x03")
-        with pytest.raises(KeyboardInterrupt):
-            onboarding.choose("Provider", ["ollama", "mistral"])
-
-
-def test_claude_executable_is_discovered_and_saved(monkeypatch, tmp_path):
-    from coding_agent_firewall_proxy.harnesses.claude_code import launcher
-
-    shim = tmp_path / "claude.cmd"
-    monkeypatch.setattr(onboarding, "choose_harnesses", lambda current: ["claude"])
-    monkeypatch.setattr(onboarding, "choose", lambda *args, **kw: "Discover automatically")
-    monkeypatch.setattr(onboarding, "required", lambda *args, **kw: pytest.fail("Unexpected path prompt"))
-    monkeypatch.setattr(launcher, "command_for", lambda path=None: ["node", "cli.js"])
-    monkeypatch.setattr(onboarding.shutil, "which", lambda name: str(shim) if name == "claude" else None)
-    draft = {}
-    onboarding.harness_step(draft)
-    # The saved path is the command itself, which the launcher can resolve again.
-    assert draft["claude_path"] == str(shim.resolve())
-
-
-def test_codex_executable_discovery_needs_no_typed_path(monkeypatch):
-    from coding_agent_firewall_proxy.harnesses.codex import launcher
-
-    monkeypatch.setattr(onboarding, "choose_harnesses", lambda current: ["codex"])
-    monkeypatch.setattr(onboarding, "choose", lambda *args, **kw: "Discover automatically")
-    monkeypatch.setattr(onboarding, "required", lambda *args, **kw: pytest.fail("Unexpected path prompt"))
-    monkeypatch.setattr(launcher, "command_for", lambda: ["node", str(Path("discovered/codex.js").resolve())])
-    draft = {}
-    onboarding.harness_step(draft)
-    assert draft["codex_path"] == str(Path("discovered/codex.js").resolve())
-
-
-def test_final_menu_revisits_policy_and_rules_without_losing_unsaved_drafts(monkeypatch):
-    pending = answers(
-        monkeypatch,
-        [
-            "claude",
-            "",
-            "1",
-            "",
-            "llama3.2:1b",
-            "2",
-            "1",
-            "ask",
-            "",
-            "Change policy",
-            "1",
-            "Change permissions",
-            "1",
-            "Save configuration",
-        ],
-    )
-    monkeypatch.setattr(onboarding, "edit_draft", lambda text, suffix: "My unsaved policy.")
-    assert onboarding.wizard() == 0
-    assert list(pending) == []
-    saved = settings.load_settings()
-    assert Path(saved["policy"]).read_text() == "My unsaved policy."
-    assert json.loads(Path(saved["rules"]).read_text()) == DEFAULT_RULES
-
-
-def test_failed_step_retries_without_discarding_prior_choices(monkeypatch, capsys):
-    monkeypatch.setattr(onboarding, "harness_step", lambda draft: draft.update(harnesses=["opencode"]))
-    calls = []
-
-    def reviewer(draft):
-        assert draft["harnesses"] == ["opencode"]
-        assert "partial" not in draft
-        calls.append(1)
-        if len(calls) == 1:
-            draft["partial"] = "must not leak"
-            raise FirewallError("Fixture endpoint invalid.")
-        draft.update(supervisor_provider="ollama", supervisor_model="llama3.2:1b")
-
-    monkeypatch.setattr(onboarding, "reviewer_step", reviewer)
-    pending = answers(monkeypatch, ["Retry this step", "1", "1", "ask", "", "Save configuration"])
-    assert onboarding.wizard() == 0 and len(calls) == 2
-    assert list(pending) == []
-    assert "Fixture endpoint invalid" in capsys.readouterr().out
-    assert settings.load_settings()["harnesses"] == ["opencode"]
-
-
-def test_text_entry_tells_user_when_enter_accepts_default(monkeypatch, capsys):
-    monkeypatch.setattr("builtins.input", lambda label: "")
-    assert onboarding.ask("URL", "http://localhost") == "http://localhost"
-    assert "Press Enter to keep" in capsys.readouterr().out
-
-
-def test_setup_offers_the_published_fine_tuned_reviewer_first(monkeypatch, capsys):
-    from coding_agent_firewall_proxy.reviewers import factory
-
-    monkeypatch.setattr(factory, "FINE_TUNED_MODEL", "firewall-reviewer:test")
-    monkeypatch.setattr(onboarding.shutil, "which", lambda name: None)
-    offered, titles = {}, {}
-
-    def select(label, options, default=None, names=None):
-        offered[label] = options
-        titles[label] = names or {}
-        return options[0]
-
-    monkeypatch.setattr(onboarding, "choose", select)
-    monkeypatch.setattr(onboarding, "required", lambda label, default="": default)
-    monkeypatch.setattr(onboarding, "yes", lambda label, default=False: False)
-    draft = {"supervisor_provider": "ollama"}
-    onboarding.reviewer_step(draft)
-    assert offered["Reviewer model"][:2] == ["firewall-reviewer:test", "llama3.2:1b"]
-    assert draft["supervisor_model"] == "firewall-reviewer:test"
-    assert titles["Reviewer model"]["firewall-reviewer:test"].startswith("firewall-reviewer:test (Recommended")
-    out = capsys.readouterr().out
-    assert factory.FINE_TUNED_RESOURCES in out
-    assert "ollama pull firewall-reviewer:test" in out and "gemma4:e2b" in out

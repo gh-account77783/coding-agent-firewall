@@ -26,7 +26,7 @@ def service(config):
     from .reviewers.hosted import endpoint
 
     provider = config.get("supervisor_provider")
-    url = endpoint(provider, config.get("supervisor_url"), config.get("supervisor_region") or "us-east-1")
+    url = endpoint(config.get("supervisor_url"))
     return "coding-agent-firewall/reviewer/" + digest({"provider": provider, "url": url})
 
 

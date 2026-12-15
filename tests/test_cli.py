@@ -39,3 +39,41 @@ def test_native_launchers_are_dispatched_before_any_dotenv_loading(command, targ
             main([command, "--x"])
     launch.assert_called_once_with(["--x"])
     dotenv.assert_not_called()
+
+
+def test_the_command_alone_in_a_terminal_starts_what_the_user_picks(monkeypatch):
+    from coding_agent_firewall_proxy import onboarding
+
+    monkeypatch.setattr(onboarding, "interactive", lambda: True)
+    monkeypatch.setattr(onboarding, "home", lambda: "claude")
+    monkeypatch.setattr(onboarding, "ready_to_launch", lambda: True)
+    with patch("coding_agent_firewall_proxy.harnesses.claude_code.launcher.main", return_value=0) as launch:
+        with pytest.raises(SystemExit) as result:
+            main([])
+    assert result.value.code == 0
+    launch.assert_called_once_with([])
+
+
+def test_an_agent_does_not_start_when_the_first_setup_is_cancelled(monkeypatch):
+    from coding_agent_firewall_proxy import onboarding
+
+    monkeypatch.setattr(onboarding, "ready_to_launch", lambda: False)
+    with patch("coding_agent_firewall_proxy.harnesses.codex.launcher.main") as launch:
+        with pytest.raises(SystemExit) as result:
+            main(["codex", "--", "--model", "x"])
+    assert result.value.code == 1
+    launch.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [["hooks", "status"], ["resume", "id"], ["--check"], ["--help"], ["--firewall", "off"], ["--supervisor-model=m"]],
+)
+def test_commands_that_do_not_need_the_saved_settings_never_run_setup(monkeypatch, arguments):
+    from coding_agent_firewall_proxy import onboarding
+
+    monkeypatch.setattr(onboarding, "ready_to_launch", lambda: pytest.fail("Setup is not needed"))
+    with patch("coding_agent_firewall_proxy.harnesses.claude_code.launcher.main", return_value=0) as launch:
+        with pytest.raises(SystemExit):
+            main(["claude", *arguments])
+    launch.assert_called_once_with(arguments)
