@@ -168,7 +168,7 @@ def test_preflight_overflow_does_not_generate_or_drop_history():
         async with httpx.AsyncClient(transport=httpx.MockTransport(fixture)) as client:
             supervisor = OllamaSupervisor(client, "http://local", "llama3.2:1b", input_token_limit=16_384)
             counter = await supervisor.context_counter()
-            with pytest.raises(ContextFull, match="NOT a measured token count"):
+            with pytest.raises(ContextFull, match="session is full: .* needs up to"):
                 messages_for(
                     "session", Policy.load(None, None), [{"kind": "user", "text": "x" * 20000}], {}, counter=counter
                 )

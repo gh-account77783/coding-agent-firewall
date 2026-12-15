@@ -813,12 +813,23 @@ def gate_page(state):
 SIZES = (16_384, 32_768, 49_152, 65_536, 131_072)
 
 
+def runs_gemma4(state):
+    rows = library.installed_models(local_url(state)) or []
+    model = state.draft.get("supervisor_model", "")
+    row = next((row for row in rows if library.same_model(row["name"], model)), {})
+    return (row.get("details") or {}).get("family", "gemma4") == "gemma4"
+
+
 def size_page(state):
     saved = state.draft.get("supervisor_context_limit")
     current = input_token_limit(saved) if saved else None
 
+    # Tokens are counted exactly only for Gemma 4 models. For other local models every byte counts as a
+    # token, which is safe but fills a session about 3.5 times as fast.
+    exact = state.online() or runs_gemma4(state)
+
     def note(size):
-        calls = f"about {tool_calls_for(size)} actions"
+        calls = f"about {tool_calls_for(size if exact else size / 3.5)} actions"
         return calls if state.online() else f"{calls}, {gpu_gigabytes(size):.1f} GB of graphics memory"
 
     memory = (
@@ -873,7 +884,7 @@ def overview(state):
         ("Your rules", str(len(own_rules(state.rules))) if own_rules(state.rules) else "none"),
         ("Policy", (state.policy.strip().splitlines() or ["empty"])[0].lstrip("# ") + " ..."),
         ("Asks you", asks),
-        ("Session", f"{size // 1024}K tokens, about {tool_calls_for(size)} actions"),
+        ("Session", f"{size // 1024}K tokens"),
     ]
 
 

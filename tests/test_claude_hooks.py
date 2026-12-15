@@ -186,8 +186,7 @@ def test_one_step_form_maps_accept_decline_and_escape():
     lines = seen["message"].splitlines()
     assert lines == [
         "Run Bash: rm -rf build?",
-        "Reviewer: BLOCK, score 0.01 (runs on its own above 0.92). Deletes the build folder, which the user did not "
-        "ask for.",
+        "Model: no, score 0.01. Deletes the build folder, which the user did not ask for.",
         "Accept = run once. Decline or Esc = deny.",
     ]
 
@@ -198,7 +197,7 @@ def test_form_points_to_the_full_action_when_it_cannot_show_it(tmp_path):
     lines = message.splitlines()
     assert len(lines) == 3
     assert lines[0] == f"Run Write: {Path('docs/a.md')} (5 characters of content)?"
-    assert lines[1] == "Reviewer: unavailable"
+    assert lines[1] == "The model could not check this."
     assert lines[2].endswith("Full action: coding-agent-firewall claude hooks pending")
     # Real backslashes stay readable; control characters are escaped, never sent raw to the terminal.
     windows = {"name": "Bash", "arguments": {"command": "type C:\\dir\\f.txt\x1b[31m"}}
@@ -219,8 +218,8 @@ def test_codex_form_starts_with_the_same_headline_then_full_details():
     claude = mcp_approval.claude_message(saved, saved["actions"]).splitlines()
     codex = mcp_approval.codex_message(saved, saved["actions"]).splitlines()
     assert codex[:2] == claude[:2]
-    assert codex[2].startswith("Approve once = run once. Deny or Esc = deny.")
-    assert '"command":"rm -rf build"' in "\n".join(codex[3:])  # Codex shows the whole message.
+    assert codex[2].startswith("Approve once = run it this one time. Deny or Esc = block it.")
+    assert "Everything this action contains" not in "\n".join(codex)  # The first line already shows all of it.
 
 
 def test_pending_without_config_lists_waiting_approvals(tmp_path, capsys):

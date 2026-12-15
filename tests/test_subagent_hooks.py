@@ -589,7 +589,7 @@ def test_an_unfamiliar_delegation_shape_needs_the_human(harness):
         # Unknown effects skip the model and go straight to the human, who denied it.
         assert session.reviewer.batches == [] and len(session.adapter.confirm.saved) == 1
         reviews = [e["data"] for e in session.history() if e["kind"] == "review"]
-        assert "outside supported contracts" in reviews[-1]["reason"]
+        assert "does not know what this tool can do" in reviews[-1]["reason"]
     finally:
         session.close()
 

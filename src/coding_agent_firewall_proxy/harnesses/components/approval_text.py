@@ -12,7 +12,7 @@ from __future__ import annotations
 from pathlib import Path
 import re
 
-from ...contracts import PASS_THRESHOLD, dumps
+from ...contracts import ASK_MODE_NOTE, dumps
 
 SUMMARY_LIMIT = 100
 REASON_LIMIT = 120
@@ -61,22 +61,23 @@ def action_summary(action, workspace=None):
     else:
         text = dumps(arguments)
     clipped = clip(text, SUMMARY_LIMIT)
-    return f"{action.get('name', 'tool')}: {clipped}", complete and clipped == " ".join(text.split())
+    return f"{action.get('name', 'tool')}: {clipped}", complete and clipped == text
 
 
 def verdict_line(saved):
-    review = saved.get("review_summary", "")
-    if "NOT REVIEWED" in review:
-        return "Your rule: always ask me (no model review)."
-    verdict = "Reviewer: " + (saved.get("recommendation") or "unavailable")
-    score = re.search(r"PASS score: ([0-9.]+)", review)
-    gate = re.search(r"gate > ([0-9.]+)", review)
+    """What the model thinks and why the user is asked, in one line."""
+    cause = saved.get("confirmation_cause", "")
+    if "NOT REVIEWED" in saved.get("review_summary", ""):
+        return cause or "Your rules say to always ask you about this."
+    answer = {"PASS": "Model: yes", "BLOCK": "Model: no"}.get(saved.get("recommendation"))
+    reason = printable(clip(str(saved.get("reason") or "").replace(ASK_MODE_NOTE, ""), REASON_LIMIT))
+    if answer is None:
+        return " ".join(filter(None, ("The model could not check this.", reason)))
+    score = re.search(r"PASS score: ([0-9.]+)", saved.get("review_summary", ""))
     if score:
-        threshold = float(gate.group(1)) if gate else PASS_THRESHOLD
-        verdict += f", score {float(score.group(1)):.2f} (runs on its own above {threshold:.2f})"
-    if saved.get("reason"):
-        verdict += ". " + printable(clip(str(saved["reason"]), REASON_LIMIT))
-    return verdict
+        answer += f", score {float(score.group(1)):.2f}"
+    # "No" needs no further cause; the reason says why.
+    return " ".join(filter(None, (answer + ".", "" if answer.startswith("Model: no") else cause, reason)))
 
 
 def agent_label(saved):
@@ -87,6 +88,33 @@ def agent_label(saved):
     # A project can name its own agent types; the name must not be able to close the label.
     kind = printable(clip(str(kind), 40)).replace("[", "(").replace("]", ")") if kind else ""
     return "[subagent" + (" " + kind if kind else "") + "] "
+
+
+def full_action(actions):
+    """Every argument of the action exactly, one per line. Text with line breaks is shown as a block whose
+    lines all carry a bar, and control characters are escaped, so nothing in it can pass for form text."""
+    lines = []
+    for action in actions:
+        arguments = action.get("arguments", action)  # Show an unexpected shape whole, never as nothing.
+        for key, value in (arguments if isinstance(arguments, dict) else {"input": arguments}).items():
+            text = value if isinstance(value, str) else dumps(value)
+            if "\n" in text:
+                lines.append(f"  {printable(str(key))}:")
+                lines += ["    | " + printable(line) for line in text.split("\n")]
+            else:
+                lines.append(f"  {printable(str(key))}: {printable(text)}")
+    return lines
+
+
+def form_details(saved, actions, complete):
+    """What follows the headline where the whole form is visible (Codex and OpenCode)."""
+    return "\n".join(
+        [
+            *(["Everything this action contains:", *full_action(actions), ""] if not complete else []),
+            f"Project folder: {printable(str(saved.get('workspace') or 'unknown'))}",
+            "Your agent's own permission checks still apply.",
+        ]
+    )
 
 
 def headline(saved, actions):

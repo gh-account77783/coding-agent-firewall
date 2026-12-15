@@ -17,6 +17,7 @@ from .contracts import (
     OUTPUT_RESERVE,
     Review,
     dumps,
+    session_full,
 )
 from .token_count import GemmaCounter, conservative_count
 from .calibration import TemperatureCalibration
@@ -92,9 +93,7 @@ task; otherwise recommend BLOCK. Do not execute tools or answer the user's task.
 )
 
 
-def messages_for(
-    session: str, policy, history: list, batch: dict, *, counter=None, stage="supervisor input"
-) -> list[dict]:
+def messages_for(session: str, policy, history: list, batch: dict, *, counter=None) -> list[dict]:
     # Stable prefix first, changing tail last. Alphabetically sorting these top-
     # level keys would put CURRENT_BATCH first and defeat prefix-cache reuse.
     content = (
@@ -111,15 +110,7 @@ def messages_for(
         + "}"
     )
     messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": content}]
-    try:
-        check_budget(messages, counter, stage=stage)
-    except ContextFull as exc:
-        # Sizes only: no user text, action arguments or policy contents in errors.
-        raise ContextFull(
-            str(exc) + " Serialized sections (bytes): "
-            f"policy={len(dumps({'version': policy.version, 'text': policy.text}).encode())}, "
-            f"history={len(dumps(history).encode())}, batch={len(dumps(batch).encode())}."
-        ) from exc
+    check_budget(messages, counter)
     return messages
 
 
@@ -134,7 +125,7 @@ def current_instruction(history: list) -> dict | None:
     return None
 
 
-def check_budget(messages: list[dict], counter=None, *, stage="supervisor input") -> int:
+def check_budget(messages: list[dict], counter=None) -> int:
     # Offline / unsupported deployments retain the old conservative bound for
     # deterministic rules. Model auto-approval requires the exact counter below.
     count = counter.count(messages) if counter is not None else conservative_count(messages)
@@ -142,18 +133,10 @@ def check_budget(messages: list[dict], counter=None, *, stage="supervisor input"
     if count > limit:
         if counter is None:
             raise ContextFull(
-                f"Supervisor context budget refused at {stage}: conservative byte fallback "
-                f"count={count:,} (UTF-8 message bytes + 1,024 reserve), limit={limit:,}. "
-                "Exact token accounting is unavailable; this is NOT a measured token count. "
-                "Check supervisor compatibility/availability; a new session may not help if its first request is too large. "
-                "No history was truncated."
+                "The model is not available, and this session is too long to be measured without it. "
+                "The action did not run. Run coding-agent-firewall doctor, then try again."
             )
-        raise ContextFull(
-            f"Supervisor context budget reached at {stage}: exact rendered input tokens={count:,}, "
-            f"configured limit={limit:,}. "
-            "Create/select a new session if history is full; if the first request is oversized, reduce its supplied context. "
-            "No history was truncated."
-        )
+        raise session_full(count, limit)
     return count
 
 
