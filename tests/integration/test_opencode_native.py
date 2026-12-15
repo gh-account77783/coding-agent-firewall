@@ -145,7 +145,8 @@ def test_unknown_effects_and_delegation(adapter):
     prompt(adapter)
     assert run(adapter, action(tool="mcp.some_server.read"))["effect"] == "ask"
     adapter.reviewer.supervisor.review.assert_not_awaited()
-    for tool in ("subagent", "schedule", "opencode", "task"):
+    # Unguarded agent work stays denied; the subagent tool is covered (see test_opencode_subagents).
+    for tool in ("schedule", "schedule_create", "schedule_resume", "opencode", "task"):
         assert run(adapter, action(tool=tool))["effect"] == "deny"
 
 

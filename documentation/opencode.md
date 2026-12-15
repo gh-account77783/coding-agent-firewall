@@ -70,8 +70,10 @@ Native permission checks still run separately; native Always permissions do not
 answer the firewall form.
 
 The form waits until you answer; no tool runs while it is open, and other tool
-calls queue behind it. Subagents are not supported yet: delegation tools and
-delegated sessions are refused with an explanation.
+calls queue behind it. Subagents are covered: your rules or the reviewer decide
+whether the `subagent` tool may start one, each tool call in its child session is checked against your
+instruction, and its approval forms open in this main session, marked
+`[subagent general]`. See [Subagents](harnesses.md#subagents).
 
 Use arrow keys to highlight a choice and Enter to submit; Esc dismisses. Feedback
 distinguishes explicit denial, dismissal, expiry, policy changes and form failure.
@@ -164,8 +166,9 @@ provider-specific execution and a deployment-wide acceptance matrix remain relea
 validation work. This is not a claim that all OpenCode surfaces are protected.
 
 The native before-tool hook covers individual proposed tools, even ones without
-their own permission check. The initial profile rejects delegation/scheduling
-tools and delegated sessions. It does not provide atomic approval of an entire
+their own permission check, including those of subagents in child sessions, which
+are reported under the root conversation. The `opencode` and `schedule` tools of
+older versions stay denied. It does not provide atomic approval of an entire
 model response: a declined sibling does not undo earlier tool effects. Code Mode
 cells with unknown effects require human review; native nested calls are also
 subject to the registered hook. Background process input and actions outside

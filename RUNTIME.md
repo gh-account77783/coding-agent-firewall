@@ -44,6 +44,17 @@ The score is experimental and uncalibrated by default. It is not a measured
 probability that the action is safe. Model-written confidence is never used in its
 place.
 
+**Subagents** take the same path. Starting or instructing one is an ordinary call:
+a rule can allow it, otherwise it is reviewed with a delegation contract. Each call a subagent makes goes through the
+same order, against your latest instruction in the main conversation, and is
+journaled there with the subagent's identity. Before that, the firewall checks that
+the subagent was started after a delegation released for your current instruction.
+A subagent with no recorded start, or one started for an earlier instruction and
+not instructed again, is withheld. Text addressed to a subagent, and the reports and
+notices Claude Code delivers as prompts, are never recorded as your instruction. Work
+the firewall cannot see, such as a Claude Code subagent in the cloud, is denied.
+See [Subagents](documentation/harnesses.md#subagents).
+
 ## Rules and policy
 
 Setup creates and selects your rules (`permissions.json`) and policy (`policy.md`);
@@ -173,8 +184,9 @@ messages are trusted as written; they are not independently authenticated.
 The session view is recomputed from the journal for every review. It is not a
 summary: each historical action appears once with its exact arguments, and
 reviews, your answers and reported results stay as separate records. Approval
-questions, scores and deployment metadata are left out of that view but kept in
-the journal.
+questions, scores, deployment metadata and subagent start/stop records are left out
+of that view but kept in the journal. A subagent's actions appear in the view like
+the main agent's.
 
 ## Input limit (experimental)
 

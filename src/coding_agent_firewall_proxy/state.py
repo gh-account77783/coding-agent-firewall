@@ -209,6 +209,12 @@ class Store:
             "codex_account_binding",
             "result_fingerprint_normalized",
             "hook_activity",
+            # Subagent identity and binding; the delegation and every subagent action are already in SESSION.
+            "subagent_started",
+            "subagent_refused",
+            "subagent_stopped",
+            # A subagent's completion notice continues the human's instruction in a new native turn.
+            "turn_continued",
         }
         fields = {
             "policy": ("version",),

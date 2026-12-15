@@ -78,6 +78,85 @@ test("unrecorded/delegated tools are withheld", async () => {
   } finally { await cleanup(); }
 });
 
+// OpenCode 2.2.5: the subagent tool starts a child session whose parentID is the root.
+function family(f, sessions, answers = {}) {
+  f.ctx.session.get = async ({ sessionID }) => sessions[sessionID] ?? {};
+  const send = f.send;
+  f.send = async data => {
+    f.calls.push(data);
+    if (data.operation === "subagent") return answers.subagent ?? { effect: "allow" };
+    f.calls.pop();
+    return send(data);
+  };
+  return f;
+}
+
+test("a subagent's prompt is reported under the root and its calls are reviewed there", async () => {
+  const f = family(fixture({ effect: "allow" }), { child: { parentID: "root", agent: "general" } });
+  const cleanup = await setup(f.ctx, { workspace: "fixture" }, f.send);
+  try {
+    await f.hooks.prompt({ sessionID: "root", messageID: "u1", prompt: { text: "Find the config loader" } });
+    await f.hooks["execute.before"]({ sessionID: "root", messageID: "m1", id: "spawn", agent: "build",
+      tool: "subagent", input: { agent: "general", description: "Look", prompt: "Search src" } });
+    await f.hooks.prompt({ sessionID: "child", messageID: "c1",
+      prompt: { text: "You are a subagent spawned by another session.\nSearch src" } });
+    const started = f.calls.find(x => x.operation === "subagent");
+    assert.deepEqual([started.sessionID, started.agent], ["root", { id: "child", type: "general" }]);
+    assert.equal(f.calls.filter(x => x.operation === "prompt").length, 1);  // never a user instruction
+    await f.hooks["execute.before"]({ sessionID: "child", messageID: "c2", id: "grep1", agent: "general",
+      tool: "grep", input: { pattern: "config" } });
+    const review = f.calls.filter(x => x.operation === "review").at(-1);
+    assert.deepEqual([review.sessionID, review.agent, review.id], ["root", { id: "child", type: "general" }, "grep1"]);
+    await f.hooks["execute.after"]({ sessionID: "child", id: "grep1", tool: "grep", input: { pattern: "config" },
+      status: "completed", result: "src/config.py" });
+    const reported = f.calls.at(-1);
+    assert.deepEqual([reported.operation, reported.sessionID, reported.agent.id], ["result", "root", "child"]);
+  } finally { await cleanup(); }
+});
+
+test("a subagent the firewall refuses cannot start its session", async () => {
+  const f = family(fixture({ effect: "allow" }), { child: { parentID: "root", agent: "general" } },
+    { subagent: { effect: "deny", reason: "This subagent was not started through a firewall-reviewed delegation" } });
+  const cleanup = await setup(f.ctx, { workspace: "fixture" }, f.send);
+  try {
+    await f.hooks.prompt({ sessionID: "root", messageID: "u1", prompt: { text: "Find the config loader" } });
+    await assert.rejects(f.hooks.prompt({ sessionID: "child", messageID: "c1", prompt: { text: "Search" } }),
+      /firewall-reviewed delegation/);
+  } finally { await cleanup(); }
+});
+
+test("a subagent's approval form opens in the root session for the human", async () => {
+  const f = family(fixture({ reply: "once" }), { child: { parentID: "root", agent: "general" } });
+  const asked = [];
+  const list = f.ctx.tool.list;
+  f.ctx.tool.list = async () => (await list()).map(tool => ({ ...tool, execute: async (input, context) => {
+    asked.push(context); return tool.execute(input, context);
+  } }));
+  // The delegation itself passes review; the subagent's read needs the human.
+  const send = async data => (data.operation === "review" && data.tool === "subagent" ? { effect: "allow" } : f.send(data));
+  const cleanup = await setup(f.ctx, { workspace: "fixture" }, send);
+  try {
+    await f.hooks.prompt({ sessionID: "root", messageID: "u1", prompt: { text: "Read fixture.txt" } });
+    await f.hooks["execute.before"]({ sessionID: "root", messageID: "m1", id: "spawn", agent: "build",
+      tool: "subagent", input: { agent: "general", description: "Read", prompt: "Read fixture.txt" } });
+    await f.hooks.prompt({ sessionID: "child", messageID: "c1", prompt: { text: "Read fixture.txt" } });
+    await f.hooks["execute.before"]({ sessionID: "child", messageID: "c2", id: "read1", agent: "general",
+      tool: "read", input: { path: "fixture.txt" } });
+    assert.deepEqual([asked[0].sessionID, asked[0].agent, asked[0].messageID], ["root", "build", "m1"]);
+    const answer = f.calls.find(x => x.operation === "answer");
+    assert.equal(answer.sessionID, "root");
+  } finally { await cleanup(); }
+});
+
+test("a subagent session nested deeper than the bound is refused", async () => {
+  const sessions = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`s${i + 1}`, { parentID: `s${i}` }]));
+  const f = family(fixture({ effect: "allow" }), sessions);
+  const cleanup = await setup(f.ctx, { workspace: "fixture" }, f.send);
+  try {
+    await assert.rejects(f.hooks.prompt({ sessionID: "s12", messageID: "x", prompt: { text: "deep" } }), /nesting/);
+  } finally { await cleanup(); }
+});
+
 test("a timed-out waiter cannot let later tools overtake a live review", async t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const f = fixture({ effect: "allow" });

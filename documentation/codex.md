@@ -174,8 +174,12 @@ Approval covers **one native tool**, not an atomic response batch. Earlier effec
 can finish before a later call is denied. Overlapping tool proposals queue for
 serialized review/approval with a bounded wait; they do not share approvals.
 New user submissions within the same native turn are recorded in order and
-invalidate an older in-flight review. Delegation remains outside the initial
-supported scope; observed delegation tools are explicitly withheld.
+invalidate an older in-flight review. Subagents are covered: your rules or the
+reviewer decide on `spawn_agent` and the tools that instruct a subagent, and each
+subagent tool call reaches the
+same hooks and is checked against your instruction (the subagent is identified by
+the thread Codex reports). See [Subagents](harnesses.md#subagents). A crashed or
+timed-out hook can still let a subagent's tool run, as for the main agent.
 `write_stdin` does not receive a fresh pre-hook for later process input. Hosted
 tools and specialized paths can bypass coverage. Other trusted hooks may rewrite
 inputs or deny a tool after our review. This is a scoped guardrail, not a complete

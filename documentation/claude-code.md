@@ -38,8 +38,11 @@ other harnesses: your deny rules, then your "always ask me" rules, then your
 model-review and allow rules, then the reviewer model. See
 [setup](setup.md) for rules and permission packs.
 
-- **Subagents are covered.** Starting a subagent (the Agent tool) is reviewed like
-  any other action, and every tool call the subagent makes is checked separately.
+- **Subagents are covered.** Your rules or the reviewer decide whether a subagent may
+  start (the Agent tool) or be messaged (SendMessage), and every tool call it makes is
+  checked separately against your instruction. Subagents in the cloud are denied. A
+  subagent's report or completion notice is never treated as your instruction. See
+  [Subagents](harnesses.md#subagents).
 - **Fails closed.** If the firewall crashes, times out or returns something
   unusable, Claude Code blocks the tool (`onFailure: "block"`).
 - **Cannot be switched off by the project.** The launch sets
@@ -89,4 +92,5 @@ them (`/tui fullscreen`, a Claude Code research preview); the keyboard always wo
 - Claude Code does not send hooks for files you attach with `@` or for shell
   commands that skills inject; those are outside the firewall.
 - A background subagent that is still working after you send a new message has
-  its remaining tool calls refused, because they belong to the earlier instruction.
+  its remaining tool calls withheld, because they belong to the earlier instruction,
+  unless the main agent messages it again for the new task.

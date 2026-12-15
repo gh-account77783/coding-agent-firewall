@@ -28,7 +28,7 @@ from ..components.launching import (
     state_root,
     write_private_json,
 )
-from ..components.messages import CLAUDE_SUBAGENT_NOTICE
+from ..components.messages import SUBAGENT_NOTICE
 from ..components.native_hooks import CLAUDE, SERVER_NAME
 from ... import model_memory
 from ...contracts import REVIEW_TIMEOUT_SECONDS, FirewallError, loads
@@ -235,7 +235,7 @@ def run(command, args, native_args, env, name, directory, workspace, manifest):
     for line in (
         "Firewall ON: Claude Code hooks for this launch only. If the firewall fails, Claude Code blocks the tool.",
         "Approvals appear as a form in this terminal: Accept runs the action once; Decline or Esc denies it.",
-        CLAUDE_SUBAGENT_NOTICE,
+        SUBAGENT_NOTICE,
         "Claude Code's own deny/ask rules and protected paths still apply after the firewall allows a tool.",
         f"Backend activity: coding-agent-firewall {CLAUDE.status_hint} (add the same --state-dir if customized).",
     ):

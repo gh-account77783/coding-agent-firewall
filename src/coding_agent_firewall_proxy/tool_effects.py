@@ -5,16 +5,45 @@ Declarations are supporting evidence, never permission or proof of an effect.
 Unrecognized identities (including arbitrary MCP namespaces) require a human.
 """
 
+from dataclasses import dataclass
 import re
 
 from .contracts import Action, digest, dumps
 
 
+def _codex_names(base: str) -> tuple:
+    """Codex 0.177 reports collaboration tools as e.g. collaborationspawn_agent; older builds used other forms."""
+    return (base, "collaboration" + base, "collaboration." + base)
+
+
+# Waiting for or listing subagents and background tasks: no effect of its own.
+AGENT_WAITING_TOOLS = (
+    *(name for base in ("wait_agent", "wait", "list_agents", "list_agent_models") for name in _codex_names(base)),
+    "ListAgents",
+    "TaskOutput",
+)
+# Stopping subagents or, for Claude Code's TaskStop, any background task of the session.
+AGENT_STOPPING_TOOLS = (
+    *(name for base in ("interrupt_agent", "stop_agent", "close_agent") for name in _codex_names(base)),
+    "TaskStop",
+)
+AGENT_COORDINATION_TOOLS = AGENT_WAITING_TOOLS + AGENT_STOPPING_TOOLS
+
 CONTRACTS = {
     "agent_state": (
-        "Update the agent's own task list or plan, ask the user a question, or return a subagent's report to "
-        "its parent agent. No file, process or network effect.",
-        ("TodoWrite", "todowrite", "todoread", "update_plan", "AskUserQuestion", "question", "SubagentHandback"),
+        "Update the agent's own task list or plan, ask the user a question, return a subagent's report to "
+        "its parent agent, or wait for, list or stop subagents and background tasks of this session. "
+        "No file or network effect.",
+        (
+            "TodoWrite",
+            "todowrite",
+            "todoread",
+            "update_plan",
+            "AskUserQuestion",
+            "question",
+            "SubagentHandback",
+            *AGENT_COORDINATION_TOOLS,
+        ),
     ),
     "network_read": (
         "Fetch a URL or run a web search. Can send data in the URL or query and "
@@ -266,20 +295,116 @@ DELEGATION = {
     "separately by the firewall; judge whether delegating this task fits the user's instruction.",
     "source": "native_contract_assuming_trusted_harness",
 }
+STEERING = {
+    "capability": "delegate",
+    "description": "Send further instructions to a running subagent. The subagent's own tool calls are each "
+    "checked separately by the firewall; judge whether these instructions fit the user's instruction.",
+    "source": "native_contract_assuming_trusted_harness",
+}
+# Codex passes the parent's message to a subagent encrypted (an opaque gAAAA... token) in hook input.
+_CODEX_NOTE = (
+    " Codex may pass the message encrypted; then judge the task name and target against the user's instruction."
+)
 
 
-def delegation_contract(action: Action) -> dict | None:
-    """Claude Code Agent/Task calls, used only where every subagent tool call is
-    itself gated (the Claude Code hook adapter). Not part of CONTRACTS: Codex and
-    OpenCode cannot gate subagent tool calls, so there delegation stays denied."""
-    if (
-        action.kind == "function"
+@dataclass(frozen=True)
+class Delegation:
+    """A tool that starts or instructs a subagent, with its minimal invocation shape."""
+
+    contract: dict
+    required: dict  # argument -> accepted types
+    instructions: dict  # any one of these arguments carries the instructions
+    addresses: str | None = None  # the argument naming an existing subagent to instruct
+    # The tool also reaches agents outside this conversation: it must address a subagent started here.
+    known_only: bool = False
+
+
+# Used only by adapters that gate every subagent tool call through the same hooks; delegating is then one
+# reviewed action of the parent.
+_TEXT = (str,)
+_CODEX_START = {**DELEGATION, "description": DELEGATION["description"] + _CODEX_NOTE}
+_CODEX_STEER = {**STEERING, "description": STEERING["description"] + _CODEX_NOTE}
+DELEGATION_TOOLS = {
+    "claude": {
+        "Agent": Delegation(DELEGATION, {}, {"prompt": _TEXT}),
+        "Task": Delegation(DELEGATION, {}, {"prompt": _TEXT}),
+        # SendMessage also reaches other Claude sessions, which the firewall cannot follow.
+        "SendMessage": Delegation(STEERING, {"to": _TEXT}, {"message": _TEXT}, addresses="to", known_only=True),
+    },
+    "codex": {
+        name: shape
+        for base, shape in (
+            # multi-agent v2 (task_name + message) and v1 (message or items).
+            ("spawn_agent", Delegation(_CODEX_START, {}, {"message": _TEXT, "items": (list,)})),
+            ("send_message", Delegation(_CODEX_STEER, {"target": _TEXT}, {"message": _TEXT}, addresses="target")),
+            ("followup_task", Delegation(_CODEX_STEER, {"target": _TEXT}, {"message": _TEXT}, addresses="target")),
+            (
+                "send_input",
+                Delegation(_CODEX_STEER, {"target": _TEXT}, {"message": _TEXT, "items": (list,)}, addresses="target"),
+            ),
+            ("resume_agent", Delegation(_CODEX_STEER, {"id": _TEXT}, {}, addresses="id")),
+        )
+        for name in _codex_names(base)
+    },
+    "opencode": {
+        # OpenCode 2.2.5: subagent {agent, description, prompt, background?, sessionID? to continue a child}.
+        "subagent": Delegation(DELEGATION, {}, {"prompt": _TEXT}, addresses="sessionID"),
+    },
+}
+
+
+def delegation_names(harness: str) -> frozenset:
+    return frozenset(DELEGATION_TOOLS.get(harness, {}))
+
+
+# Delegation tools a by-name rule may allow: every action of the subagent is still checked.
+ALLOWABLE_DELEGATION_TOOLS = tuple(
+    sorted({name for tools in DELEGATION_TOOLS.values() for name, shape in tools.items() if not shape.known_only})
+)
+
+
+def runs_elsewhere(action: Action, harness: str) -> bool:
+    """A Claude Code subagent started in the cloud (isolation "remote"), where this machine's hooks do not
+    exist, so no rule may allow it. Only the known local values are accepted."""
+    return (
+        harness == "claude"
         and action.name in ("Agent", "Task")
         and isinstance(action.arguments, dict)
-        and isinstance(action.arguments.get("prompt"), str)
+        and action.arguments.get("isolation") not in (None, "worktree")
+    )
+
+
+def instructs(action: dict, harness: str, agent_id: str, known) -> bool:
+    """Did this released action instruct this existing subagent, rather than start or instruct another?"""
+    shape, arguments = DELEGATION_TOOLS.get(harness, {}).get(action.get("name")), action.get("arguments")
+    if shape is None or shape.addresses is None or not isinstance(arguments, dict):
+        return False
+    target = arguments.get(shape.addresses)
+    if not isinstance(target, str):
+        return False
+    # Codex may address a subagent by its task name, which its hooks never link to an identity. Such a
+    # target can be any subagent, unless it is the identity of another one.
+    return target == agent_id or (harness == "codex" and target not in known)
+
+
+def delegation_contract(action: Action, harness: str, subagents=frozenset()) -> dict | None:
+    """The contract of a recognized delegation call; an unfamiliar shape stays unknown (human review).
+
+    ``subagents`` are the identities this conversation started, for tools that must address one of them.
+    """
+    shape, arguments = DELEGATION_TOOLS.get(harness, {}).get(action.name), action.arguments
+    if shape is None or action.kind != "function" or not isinstance(arguments, dict):
+        return None
+    if any(not isinstance(arguments.get(key), types) for key, types in shape.required.items()):
+        return None
+    if shape.instructions and not any(
+        isinstance(arguments.get(key), types) for key, types in shape.instructions.items()
     ):
-        return dict(DELEGATION)
-    return None
+        return None
+    target = arguments.get(shape.addresses) if shape.addresses else None
+    if shape.known_only and target not in subagents:
+        return None
+    return dict(STEERING if target is not None and shape.contract is DELEGATION else shape.contract)
 
 
 def review_batch(batch: dict, provider: str, data: dict, actions: list[Action]) -> dict:

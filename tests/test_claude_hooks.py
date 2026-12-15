@@ -116,8 +116,10 @@ def test_subagent_start_is_reviewed_and_its_tool_calls_are_checked(setup):
         tool_use_id="toolu_agent",
         tool_input={"description": "Look around", "prompt": "List the files", "subagent_type": "Explore"},
     )
+    started = event(setup, "SubagentStart", agent_id="a1b2", agent_type="Explore")
     inner = event(setup, tool_use_id="toolu_inner", agent_id="a1b2", agent_type="Explore")
-    outputs = run(adapter, setup, spawn, inner)
+    outputs = run(adapter, setup, spawn, started, inner)
+    outputs = [outputs[0], outputs[2]]
     assert [permission(o) for o in outputs] == ["allow", "allow"]
     assert reviewer.calls == 2
     assert "delegate" in reviewer.batches[0] and "Start a subagent" in reviewer.batches[0]
@@ -250,9 +252,19 @@ def test_launch_settings_fail_closed_and_cannot_be_disabled_by_project_files(tmp
     assert review["input"]["event"]["turn_id"] == "${prompt_id}"
     assert review["input"]["event"]["tool_input"] == "${tool_input}"
     assert settings["hooks"]["UserPromptSubmit"][0]["hooks"][0]["onFailure"] == "block"
-    for name in ("SessionStart", "UserPromptSubmit", "PermissionRequest", "PostToolUse"):
+    for name in (
+        "SessionStart",
+        "UserPromptSubmit",
+        "PermissionRequest",
+        "PostToolUse",
+        "SubagentStart",
+        "SubagentStop",
+    ):
         callback = settings["hooks"][name][0]["hooks"][0]
         assert callback["args"][-1] == name and "args" in callback  # Exec form: no shell parsing.
+    # Subagent identity reaches the review; Claude Code renders a missing field as "".
+    assert review["input"]["event"]["agent_id"] == "${agent_id}"
+    assert review["input"]["event"]["agent_type"] == "${agent_type}"
     arguments = hooks.launch_arguments("s.json", "m.json")
     assert arguments[arguments.index("--disallowedTools") + 1] == "mcp__coding_agent_firewall__review"
 
