@@ -1,10 +1,10 @@
-# Contributing to Coding Agent Firewall Proxy
+# Contributing to Coding Agent Firewall
 
 Thank you for helping improve this research project. Contributions are open to everyone, subject to the licensing, provenance, and review requirements below.
 
 ## Project status
 
-Coding Agent Firewall Proxy is an independent experimental research prototype. It is not represented as a production security boundary, and its release does not depend on any proposed paper. Experimental results, limitations, and failed approaches must be reported accurately.
+Coding Agent Firewall is an independent experimental research prototype. It is not represented as a production security boundary, and its release does not depend on any proposed paper. Experimental results, limitations, and failed approaches must be reported accurately.
 
 ## Ways to contribute
 

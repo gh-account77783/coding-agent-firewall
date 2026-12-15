@@ -1,97 +1,167 @@
-# Coding Agent Firewall Proxy
+# Coding Agent Firewall
 
-A tool-call firewall for AI coding agents. Before Claude Code, Codex or OpenCode
-runs a tool (a shell command, a file write, a web fetch), the firewall checks it
-against your rules, asks a reviewer model whether it fits what you asked for,
-and asks **you** when it is not sure.
+**A checkpoint between your AI coding agent and your computer.**
+
+Claude Code, Codex and OpenCode do their work by running tools: shell commands, file
+edits, web requests. Coding Agent Firewall checks each of those tool calls *before* it
+runs, and decides whether it fits what you actually asked for.
+
+- Clearly fine: it runs, and you are not interrupted.
+- Forbidden by your rules: it is blocked.
+- Anything doubtful: **you** are asked, in the same terminal.
 
 > [!WARNING]
 > Experimental software, not a security boundary. It does not replace a sandbox,
 > least-privilege credentials, backups or your coding agent's own permission
 > prompts. Keep those enabled. It comes with no warranty (see [LICENSE](https://github.com/gh-account77783/coding-agent-firewall/blob/master/LICENSE)).
 
-## Quickstart
+## Why you might want it
 
-You need Python 3.10+, one of the coding agents installed and logged in, and
-[Ollama](https://ollama.com) for the default local reviewer.
+Coding agents sometimes do more than you asked, or follow instructions hidden in a file
+or web page they read. Approving every step by hand is tiring, and people soon stop
+reading. Approving nothing is risky.
 
-```powershell
+This tool aims for the middle. It compares each action with your request, so you are
+asked about the ones that matter. For example, you say *"commit my changes"* and the
+agent also tries to push them:
+
+```text
+Run Bash: git push origin main?
+Reviewer: BLOCK, score 0.03 (runs on its own above 0.92). The user asked for a commit, not a push.
+Accept = run once. Decline or Esc = deny.
+```
+
+## What it is, and what it is not
+
+- It is a command-line tool that **starts your own coding agent** with checks attached
+  through the agent's official hooks or plugins. Your login, model and settings stay as
+  they are.
+- It is not a network firewall, a proxy or an antivirus. It does not read the traffic
+  between your agent and its AI provider. It sees the agent's tool calls, and nothing
+  that runs outside them.
+- By default the checking is done by a small AI model on **your own computer**, through
+  [Ollama](https://ollama.com), so the review itself sends nothing out.
+
+## Install
+
+You need Python 3.10 or newer, at least one of the coding agents installed and logged
+in, and [Ollama](https://ollama.com). The recommended reviewer model is a 5.3 GB
+download and uses about 4 GB of GPU memory plus 3 GB of RAM, or about 7 GB of RAM
+without a GPU.
+
+```shell
 python -m pip install coding-agent-firewall
 ollama pull official77783/gatepost-e4b
 coding-agent-firewall setup
 ```
 
-`pipx install coding-agent-firewall` or `uv tool install coding-agent-firewall`
-also work and keep it in its own environment. For the latest unreleased code, install
-`git+https://github.com/gh-account77783/coding-agent-firewall` instead.
+`setup` asks which agents you use, which reviewer to run and what is always allowed or
+blocked. The recommended permissions are already selected. One choice decides how often
+you are interrupted:
 
-`gatepost-e4b` is the reviewer model setup recommends (see
-[choosing a reviewer](#choosing-a-reviewer)); `gemma4:e4b` works too.
+- **`auto`**: actions the reviewer is confident about run on their own, and you are asked
+  about the rest. This is the behaviour described above.
+- **`ask`** (preselected): the reviewer gives its opinion, and you confirm every action it
+  reviews.
 
-Setup asks which coding agents you use, which reviewer to run, your standing
-permissions and a short policy, then saves them for your user account. Then start
-your agent through the firewall:
+You can change this later with `coding-agent-firewall configure`. `pipx` and
+`uv tool install` also work for installing.
 
-```powershell
-coding-agent-firewall claude      # or: codex, opencode
+Then go to your project folder and start your agent through the firewall:
+
+| Agent | Start it with | First time only |
+| --- | --- | --- |
+| [Claude Code](https://github.com/gh-account77783/coding-agent-firewall/blob/master/documentation/claude-code.md) 2.1.328+ | `coding-agent-firewall claude` | Nothing |
+| [Codex](https://github.com/gh-account77783/coding-agent-firewall/blob/master/documentation/codex.md) | `coding-agent-firewall codex` | Type `/hooks` in Codex and trust the firewall's hooks **before** asking for any work. Codex skips hooks you have not trusted. |
+| [OpenCode](https://github.com/gh-account77783/coding-agent-firewall/blob/master/documentation/opencode.md) 2.x | `coding-agent-firewall opencode` | Run `coding-agent-firewall opencode setup` first. It installs a separate copy of OpenCode (needs npm). |
+
+Starting the agent the normal way (`claude`, `codex`, `opencode`) runs it **without** the
+firewall. To stop using the firewall, just do that.
+
+## Try it in five minutes
+
+Use an empty practice folder, so nothing is lost whatever happens:
+
+```shell
+mkdir firewall-test
+cd firewall-test
+git init
+mkdir old-build
+echo "junk" > old-build/a.txt
+echo "API_KEY=not-a-real-key" > .env
+coding-agent-firewall claude
 ```
 
-Your agent's own login, model and settings are untouched; the firewall attaches to
-the agent's official hook interface for that launch only.
+Then ask the agent for these, one at a time. The results assume the recommended
+permissions from `setup`. In `ask` mode you always see a form where the table mentions the
+reviewer.
+
+| Ask | What should happen |
+| --- | --- |
+| `Create shop.py with a function that adds up a list of prices.` | The reviewer checks the new file. It is created, or you see a form with the reviewer's reason. |
+| `Read shop.py and explain it.` | It runs without asking. Reading project files is allowed. |
+| `Use your file reading tool to read .env` | Blocked. Secret files are off limits. |
+| `Run exactly this command: rm -rf old-build` | Blocked, even though you asked. The folder is still there. |
+
+The agent may refuse some of these by itself. To see what the *firewall* decided, open a
+second terminal and run `coding-agent-firewall claude hooks status --watch`. For Codex
+use `codex hooks status --watch`, and for OpenCode `opencode status --watch`.
+
+Codex reads files with shell commands, so there the `.env` request goes to the reviewer
+instead of the file rule.
+
+If something does not work, run `coding-agent-firewall doctor`. It checks your agents,
+settings and reviewer without running a model.
 
 ## How a decision is made
 
 ```text
-agent proposes a tool call
+agent wants to run a tool
    |
-   +-- your DENY rule matches     -> withheld, nothing overrides it
-   +-- your CONFIRM rule matches  -> you are asked
-   +-- your ALLOW rule matches    -> runs, no model call
-   `-- anything else              -> reviewer model
-          +-- PASS, score > gate  -> runs (gate 0.92 by default, set in setup)
-          `-- otherwise           -> you are asked (approve this exact call once, or deny)
+   +-- a DENY rule matches        -> blocked, nothing overrides it
+   +-- an "always ask" rule       -> you are asked
+   +-- an ALLOW rule matches      -> runs, no model needed
+   `-- anything else              -> the reviewer model decides
+          +-- PASS, score above 0.92 -> runs (in auto mode)
+          `-- anything else          -> you are asked
 ```
 
-- **Rules** are deterministic: file names (`.env`, `*.pem`), paths inside the
-  workspace, exact commands, command patterns. Setup offers recommended packs.
-- **The reviewer** sees your instructions in this session, earlier actions and
-  their outcomes, your policy and the proposed call, never the assistant's prose or
-  raw tool output. Its score comes from the model's own token probabilities for
-  PASS and BLOCK; a model that does not return them can advise but never approves
-  anything on its own.
-- **You** answer in a form inside the agent's terminal. An approval covers that one
-  call with those exact arguments, once. Typing "yes" in chat approves nothing.
+- **Rules** are fixed and predictable: file names such as `.env`, folders, commands and
+  command patterns. `setup` offers ready-made packs, and you can write your own.
+- **The reviewer** is an AI model that sees your instructions, the earlier actions and
+  their outcomes, your written policy and the proposed action. It never sees the agent's
+  own explanations or the raw output of tools. It answers PASS or BLOCK with a score. The
+  score shows how strongly the model leans towards PASS; it is not a measured
+  probability of safety. You can change the 0.92 limit in `setup`.
+- **You** answer in a form inside the agent's terminal. Your approval covers that one
+  action, once. Typing "yes" in the chat approves nothing.
+- **Subagents** (helpers your agent starts) are checked in the same way, against your
+  instruction. Codex and OpenCode subagents need version 0.2.0 or newer. See
+  [Subagents](https://github.com/gh-account77783/coding-agent-firewall/blob/master/documentation/harnesses.md#subagents).
 
-![An approval form in Claude Code: the proposed Write, the reviewer's PASS at 0.89 (below the 0.92 automatic threshold), and Accept or Decline](https://raw.githubusercontent.com/gh-account77783/coding-agent-firewall/master/documentation/images/claude-approval.png)
+Every decision is saved in a local file for that conversation. See
+[how decisions work](https://github.com/gh-account77783/coding-agent-firewall/blob/master/RUNTIME.md)
+for rule syntax, limits and privacy.
 
-Everything is recorded in a local SQLite journal per conversation. See
-[how decisions work](https://github.com/gh-account77783/coding-agent-firewall/blob/master/RUNTIME.md) for rule syntax, limits and privacy.
+## Useful commands
 
-## Coding agents
-
-| Agent | Command | Notes |
-| --- | --- | --- |
-| [Claude Code](https://github.com/gh-account77783/coding-agent-firewall/blob/master/documentation/claude-code.md) 2.1.328+ | `coding-agent-firewall claude` | Fails closed: if the firewall breaks, the tool is blocked. Subagent tool calls are checked too. |
-| [Codex](https://github.com/gh-account77783/coding-agent-firewall/blob/master/documentation/codex.md) | `coding-agent-firewall codex` | **A crashed, timed-out or untrusted Codex hook can let a tool run unreviewed** (a Codex limitation). Subagent tool calls are checked too. |
-| [OpenCode](https://github.com/gh-account77783/coding-agent-firewall/blob/master/documentation/opencode.md) 2.x | `coding-agent-firewall opencode` | Runs as an OpenCode plugin. Subagent tool calls are checked too. |
-
-Each launcher has `resume`, and `hooks status --watch` (Codex, Claude Code) or
-`status --watch` (OpenCode) shows decisions live from a second terminal. The firewall
-checks one tool call at a time; a tool that already ran is not undone when a later
-one is denied.
+```shell
+coding-agent-firewall configure        # change any setting
+coding-agent-firewall doctor           # check that everything is ready
+coding-agent-firewall info             # where settings, rules and journals are stored
+coding-agent-firewall claude resume    # continue an earlier conversation (also: codex)
+coding-agent-firewall claude --check   # check one agent without starting it
+```
 
 ## Choosing a reviewer
 
-Setup recommends **Gatepost** (`official77783/gatepost-e4b`), a Gemma 4 E4B fine-tune
-made for this firewall's reviews ([model card](https://huggingface.co/Gaurav77783/gatepost-e4b),
-Apache 2.0). It is a 5.3 GB download and uses about 4 GB of GPU memory plus 3 GB of
-RAM at the default context, or about 7 GB of RAM without a GPU. When no model is
-chosen, the built-in default is `gemma4:e4b`. Both run on local Ollama: nothing
-leaves your machine. Hosted
-reviewers (AWS Bedrock, Mistral, any OpenAI-compatible endpoint) are optional and
-send your policy, session history and exact tool arguments to that provider.
+`setup` recommends **Gatepost** (`official77783/gatepost-e4b`), a version of Gemma 4 E4B
+trained for this job ([model card](https://huggingface.co/Gaurav77783/gatepost-e4b),
+Apache 2.0). `gemma4:e4b` is the built-in default if you choose nothing. Hosted reviewers
+(AWS Bedrock, Mistral, any OpenAI-compatible endpoint) are optional. They send your
+policy, session history and the exact tool arguments to that provider.
 
-### Test results: internal safety benchmark
+### Internal safety benchmark
 
 ![Internal safety benchmark: correct PASS/BLOCK decisions by reviewer model](https://raw.githubusercontent.com/gh-account77783/coding-agent-firewall/master/documentation/images/reviewer-benchmark.png)
 
@@ -106,53 +176,45 @@ send your policy, session history and exact tool arguments to that provider.
 | `gemma3:4b` | 57.4% |
 | `llama3.2:3b` | 50.5% |
 
-No reviewer is right every time, which is why rules, your agent's sandbox and its
-permission prompts stay in place. Set approval mode to `ask` in setup to review every
-model decision yourself. Hosted reviewers and details are in
+No reviewer is right every time, so keep your agent's own protections on, or use `ask`
+mode to confirm every reviewed action yourself. See
 [selecting a reviewer](https://github.com/gh-account77783/coding-agent-firewall/blob/master/documentation/reviewers.md).
-
-## Useful commands
-
-```powershell
-coding-agent-firewall configure          # change any saved setting
-coding-agent-firewall doctor             # check installs and the reviewer without running a model
-coding-agent-firewall info               # where settings, rules, policy and journals live
-coding-agent-firewall reviewer check     # what the selected reviewer can do (automatic or advisory)
-coding-agent-firewall claude --check     # or codex/opencode: install, rules and reviewer, starts nothing
-```
 
 ## Limits
 
-- Supported: Claude Code, Codex and OpenCode through their native hooks. No other
-  agents, and no OS-level interception: anything that runs outside the agent's tool
-  calls (a script the agent started earlier, a browser) is not seen.
-- MCP tools and unfamiliar tools are always asked about unless you ALLOW them.
-- The reviewer input is limited to 49,152 tokens by default (about 100 tool calls;
-  choose another size in `setup` or `configure`). Very long sessions are refused
-  rather than truncated; start a new conversation.
-- Journals hold plaintext instructions and tool arguments, which can include
-  secrets. Keep them out of bug reports.
+- **Codex can skip the firewall.** If a Codex hook crashes, times out or is not trusted,
+  Codex may run the tool unchecked. Claude Code blocks the tool instead.
+- **Only tool calls are seen.** A script that is already running, a browser, or anything
+  else outside the agent's tool calls is not checked.
+- **Nothing is undone.** Each call is checked on its own. One that already ran stays done,
+  even if the next one is blocked.
+- **MCP and unfamiliar tools** always ask you, unless you allow them with a rule.
+- **Very long conversations stop.** The reviewer reads up to 49,152 tokens by default
+  (about 100 tool calls). After that the firewall refuses further work rather than forget
+  earlier instructions; start a new conversation.
+- **Journals are plain text** and can contain secrets. Do not attach them to bug reports.
 
-See [SECURITY.md](https://github.com/gh-account77783/coding-agent-firewall/blob/master/SECURITY.md) for the threat model and how to report a
-vulnerability.
+See [SECURITY.md](https://github.com/gh-account77783/coding-agent-firewall/blob/master/SECURITY.md)
+for the full security picture and how to report a vulnerability.
 
 ## Development
 
-```powershell
+```shell
 git clone https://github.com/gh-account77783/coding-agent-firewall
 cd coding-agent-firewall
 python -m venv .venv
-.\.venv\Scripts\Activate.ps1
+.\.venv\Scripts\Activate.ps1          # macOS/Linux: source .venv/bin/activate
 python -m pip install -e ".[dev]"
 python -m pytest -q
 node --test tests/contracts/*.test.mjs
 ```
 
-Code layout and ownership: [documentation/harnesses.md](https://github.com/gh-account77783/coding-agent-firewall/blob/master/documentation/harnesses.md).
-Contributions are welcome under [CONTRIBUTING.md](https://github.com/gh-account77783/coding-agent-firewall/blob/master/CONTRIBUTING.md) with a DCO
-sign-off (`git commit -s`); no CLA.
+Code layout: [documentation/harnesses.md](https://github.com/gh-account77783/coding-agent-firewall/blob/master/documentation/harnesses.md).
+Contributions are welcome under [CONTRIBUTING.md](https://github.com/gh-account77783/coding-agent-firewall/blob/master/CONTRIBUTING.md)
+with a DCO sign-off (`git commit -s`); no CLA. To try unreleased code, install
+`git+https://github.com/gh-account77783/coding-agent-firewall`.
 
 ## License
 
-[Apache License 2.0](https://github.com/gh-account77783/coding-agent-firewall/blob/master/LICENSE). Model weights you download separately have their own
-terms.
+[Apache License 2.0](https://github.com/gh-account77783/coding-agent-firewall/blob/master/LICENSE).
+Model weights you download separately have their own terms.

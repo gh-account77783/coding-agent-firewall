@@ -2,7 +2,7 @@
 
 ## Project status
 
-Coding Agent Firewall Proxy is experimental research software. There are no
+Coding Agent Firewall is experimental research software. There are no
 production-supported versions, security guarantees, or response-time guarantees.
 The project must not be used as the only control protecting a workstation,
 credential, source repository, or production environment. You should use this at

@@ -56,6 +56,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- The README explains what the firewall is and is not, lists the first-run steps for each
+  agent (trusting hooks in Codex, `opencode setup`) and has a five-minute test. The product
+  name no longer says "Proxy": the HTTP proxy was removed before 0.1.0.
 - Codex subagent calls are identified by the thread Codex reports to the firewall's
   review server. Codex skips a hook whose input names a field the event lacks, so the
   review input does not name subagent fields.
