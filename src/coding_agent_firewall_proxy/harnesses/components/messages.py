@@ -5,6 +5,17 @@ import sys
 from ...contracts import pass_gate
 
 
+def model_problem(config):
+    """Why a local model cannot check anything yet; the session still starts, and then asks about every action."""
+    from ...reviewers import ollama_library
+
+    rows = ollama_library.installed_models(config.get("supervisor_url") or "http://127.0.0.1:11434")
+    if rows is None:
+        return "Ollama is not answering, so you will be asked about every action until it is running."
+    if not any(ollama_library.same_model(row["name"], config.get("supervisor_model")) for row in rows):
+        return f"{config.get('supervisor_model')} is not installed in Ollama, so you will be asked about every action."
+
+
 def started(config, watch, *extra):
     """What every launcher says before the agent opens: who checks, when it asks, and how to watch."""
     online = config.get("supervisor_provider") not in ("", "ollama", None)
@@ -13,12 +24,14 @@ def started(config, watch, *extra):
         if config.get("supervisor_approval_mode") == "ask"
         else f"when the model says no or its score is {pass_gate(config.get('supervisor_pass_gate')):g} or lower"
     )
+    problem = None if online else model_problem(config)
     where = f"at {config.get('supervisor_url')}" if online else "on this computer"
     for line in (
         "",
         f"The firewall is on. {config.get('supervisor_model')} {where} checks the actions.",
         *(["Your instructions and the agent's exact actions are sent there."] if online else []),
         f"It asks you {asks}. The question opens here, in this terminal.",
+        *([problem] if problem else []),
         *extra,
         f"To watch every decision live, run this in a second terminal: coding-agent-firewall {watch}",
         "",

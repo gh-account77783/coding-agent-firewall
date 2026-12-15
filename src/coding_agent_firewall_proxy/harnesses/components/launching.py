@@ -115,7 +115,6 @@ def check_configuration(args, env):
     from ...reviewers.factory import create_reviewer, extra_settings
     from ...rules import Policy
     from ...settings import launch_defaults
-    from ...supervisor import status_text
 
     launch_defaults(args, env=env)
     Policy.load(
@@ -123,7 +122,7 @@ def check_configuration(args, env):
         Path(args.policy).expanduser().resolve() if args.policy else None,
     )
 
-    async def reviewer_status():
+    async def check_reviewer():
         async with httpx.AsyncClient() as client:
             reviewer = create_reviewer(
                 client,
@@ -134,13 +133,14 @@ def check_configuration(args, env):
                     "review_timeout": 30,
                 },
             )
-            await reviewer.context_counter()
-            return reviewer.deployment
+            if await reviewer.context_counter() is None:
+                raise FirewallError("The model cannot be used. " + reviewer.deployment.get("status_reason", ""))
 
+    asyncio.run(check_reviewer())
     return [
-        "Rules and policy: " + ("valid" if args.rules or args.policy else "none selected (every tool goes to review)"),
-        status_text(asyncio.run(reviewer_status())),
-        "No model was run and the coding agent was not started; a live session is the only end-to-end check.",
+        "Rules and policy: " + ("valid" if args.rules or args.policy else "none chosen; the model checks everything"),
+        f"Model: {args.supervisor_model or 'gemma4:e4b'} can be used",
+        "Nothing was started and the model did not run.",
     ]
 
 

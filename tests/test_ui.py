@@ -88,3 +88,19 @@ def test_check_marks_fall_back_to_letters(monkeypatch):
 
     monkeypatch.setattr(ui.sys, "stdout", Old())
     assert ui.mark(True) == "ok" and ui.mark(False) == "!!"
+
+
+def test_a_list_that_does_not_fit_says_how_much_is_hidden():
+    class Info:
+        def first_visible_line(self):
+            return 2
+
+        def last_visible_line(self):
+            return 5
+
+    listing = ui._List([Option(n, str(n)) for n in range(9)], 3, lambda option, pointed: [("", option.title + "\n")])
+    listing.windows()
+    listing.fragments()
+    assert listing.hidden() == ""  # nothing was drawn yet
+    listing.window.render_info = Info()
+    assert listing.hidden() == "\u2191 2 more above   \u2193 3 more below"

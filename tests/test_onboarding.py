@@ -340,8 +340,20 @@ def test_own_rules_are_added_on_top_of_the_packs_and_can_be_tried_and_removed(mo
     answers = [
         *LOCAL,
         ("What may always run", ["secret-files"]),
-        *add("deny", "starts", "Which words", "npm publish"),
-        *attempt("npm publish --tag next", "It would be blocked."),
+        *add("deny", "words", "Which words", "npm publish"),
+        *[
+            step
+            for command in (
+                "npm publish --tag next",
+                "cd pkg && npm publish",
+                'npm publish "./pkg"',
+                "npm publish | tee log",
+                "ls; npm   publish",
+            )
+            for step in attempt(command, "It would be blocked.")
+        ],
+        *attempt("npm publisher", "The model would check it."),
+        *attempt("my-npm publish", "The model would check it."),
         *add("allow", "exact", "What is the exact command", "npm test"),
         *attempt("npm test", "It would run without a check."),
         *attempt("npm test && rm x", "The model would check it."),
@@ -358,7 +370,38 @@ def test_own_rules_are_added_on_top_of_the_packs_and_can_be_tried_and_removed(mo
     assert not [rule for rule in rules["allow"] if "pack" not in rule]  # the removed one was listed first
     own = [rule for rule in rules["deny"] if "pack" not in rule]
     assert {rule["tool"] for rule in own} >= {"Bash", "PowerShell", "shell"}  # every agent's shell tools
-    assert all(rule["command"] == {"prefix": ["npm", "publish"]} for rule in own)
+    assert "Never run it: shell commands containing: npm publish" in seen.last("rules of your own")["text"]
+
+
+def test_a_rule_that_always_runs_matches_one_plain_command_only(monkeypatch):
+    rule = [("rules of your own", "add"), ("the rule do", "allow"), ("rule about", "words"), ("Which words", "git log")]
+    tries = [
+        ("rules of your own", "try"),
+        ("Which shell command", "git log && rm x"),
+        ("The model would check it.", True),
+        ("rules of your own", "try"),
+        ("Which shell command", "git log -5"),
+        ("It would run without a check.", True),
+    ]
+    run_setup(monkeypatch, [*LOCAL, RULES[0], *rule, *tries, RULES[1], *REST])
+    assert all(rule["command"] == {"prefix": ["git", "log"]} for rule in saved_rules()["allow"])
+
+
+@pytest.mark.parametrize(
+    "about,question,value,reason",
+    [
+        ("pattern", "What is the pattern", "npm (", "Invalid command pattern"),
+        ("json", "Which arguments", "not json", "not a JSON object"),
+        ("words", "Which words", "a;b", "plain tokens"),
+    ],
+)
+def test_a_rule_that_cannot_be_used_is_explained_in_place(monkeypatch, about, question, value, reason):
+    tool = [("tool called", "Bash")] if about == "json" else []
+    effect = "allow" if about == "words" else "deny"
+    rule = [("rules of your own", "add"), ("the rule do", effect), ("rule about", about), *tool, (question, value)]
+    script(monkeypatch, [*LOCAL, RULES[0], *rule])
+    with pytest.raises(AssertionError, match=reason):
+        onboarding.wizard()
 
 
 def test_back_while_adding_a_rule_returns_to_the_list(monkeypatch):

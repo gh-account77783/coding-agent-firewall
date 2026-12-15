@@ -2,12 +2,12 @@
 
 from dataclasses import dataclass
 
-from ..contracts import Review, session_full
+from ..contracts import FirewallError, Review, session_full
 from ..token_count import conservative_count
 from .scoring import MISSING_SCORE, parse_review
 
 
-class CompatibilityError(ValueError):
+class CompatibilityError(FirewallError):
     """An operator-facing compatibility explanation with no response bodies."""
 
 

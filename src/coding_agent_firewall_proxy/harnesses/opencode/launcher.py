@@ -216,19 +216,21 @@ def launch(command, native, args, env):
 def main(argv):
     parser = argparse.ArgumentParser(prog="coding-agent-firewall opencode")
     parser.add_argument("--opencode-path", help="official installed V2 native executable")
-    parser.add_argument("--state-dir", default=str(default_state_dir()))
-    parser.add_argument("--workspace", default=str(Path.cwd()))
-    parser.add_argument("--rules")
-    parser.add_argument("--policy")
-    parser.add_argument("--supervisor-url")
-    parser.add_argument("--supervisor-model")
+    parser.add_argument("--state-dir", default=str(default_state_dir()), help="folder for the session records")
+    parser.add_argument("--workspace", default=str(Path.cwd()), help="project folder")
+    parser.add_argument("--rules", help="rules file for this session")
+    parser.add_argument("--policy", help="policy file for this session")
+    parser.add_argument("--supervisor-url", help="address of the checking model")
+    parser.add_argument("--supervisor-model", help="model that checks the actions, for this session")
     from ...reviewers.factory import add_arguments
 
     add_arguments(parser)
-    parser.add_argument("--firewall", choices=("on", "off"), default="on")
+    parser.add_argument(
+        "--firewall", choices=("on", "off"), default="on", help="off starts the agent without the firewall"
+    )
     parser.add_argument("--watch", action="store_true", help="with status: keep showing new decisions until Ctrl+C")
     parser.add_argument(
-        "--check", action="store_true", help="read-only install, rules and reviewer checks; starts nothing"
+        "--check", action="store_true", help="check the agent, your rules and the model; starts nothing"
     )
     before, separator, native = list(argv), False, []
     if "--" in before:

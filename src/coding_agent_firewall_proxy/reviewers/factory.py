@@ -1,5 +1,6 @@
 """Operator-selected reviewer configuration and credential references, never key storage."""
 
+import argparse
 import io
 import os
 from pathlib import Path
@@ -53,33 +54,31 @@ def add_arguments(parser):
     parser.add_argument(
         "--supervisor-provider",
         choices=PROVIDERS,
-        help="explicit hosted selection permits sending review context to that provider",
+        help="ollama: a model on this computer; openai-compatible: an online service, which receives the session",
     )
     parser.add_argument(
         "--supervisor-env-file",
-        help="explicit trusted operator dotenv file for the reviewer key; not passed to the coding model",
+        help="file that holds the API key as NAME=key",
     )
-    parser.add_argument("--supervisor-key-env", help="reviewer key environment-variable name, never the key itself")
+    parser.add_argument("--supervisor-key-env", help="name of the environment variable that holds the API key")
     parser.add_argument(
         "--supervisor-format",
         choices=("json_schema", "json_object", "text"),
-        help="hosted output mode; no automatic format retries",
+        help="answer format of the online service",
     )
-    parser.add_argument(
-        "--supervisor-credential-ref", help="OS credential reference created by setup; never an API key"
-    )
+    parser.add_argument("--supervisor-credential-ref", help=argparse.SUPPRESS)
     parser.add_argument(
         "--supervisor-approval-mode",
         choices=("ask", "auto"),
-        help="ask after every model review, or release PASS above the pass gate when response data is available; standing rules still apply",
+        help="auto: confident actions run; ask: you confirm every checked action",
     )
     parser.add_argument(
         "--supervisor-pass-gate",
-        help="automatic approval gate: PASS must score strictly above it (0.5 up to 1, default 0.92)",
+        help="with auto: an action runs only above this score (0.5 up to 1; 0.92 if not set)",
     )
     parser.add_argument(
         "--supervisor-context-limit",
-        help="reviewer input limit in tokens, such as 48k (default 49152); a fuller session is refused, never cut",
+        help="session size in tokens, from 8k to 128k (48k if not set)",
     )
 
 

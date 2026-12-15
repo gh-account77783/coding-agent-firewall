@@ -67,6 +67,7 @@ class Screen:
     steps: int = 0
     problem: str = ""
     back: bool = True
+    saving: bool = True  # whether leaving loses answers
 
 
 @dataclass(frozen=True)
@@ -92,10 +93,10 @@ def _wrapped(text, indent=MARGIN):
 
 def _header(screen):
     size, roomy = width(), shutil.get_terminal_size().lines >= 30
-    name, progress = "Coding Agent Firewall", f"Step {screen.step} of {screen.steps}" if screen.steps else ""
+    name, progress = "Coding Agent Firewall", f"Step {screen.step} of {screen.steps}" if screen.step else ""
     space = " " * max(2, size - len(MARGIN) - len(name) - len(progress))
     line = size - len(MARGIN)
-    done = line * screen.step // screen.steps if screen.steps else line
+    done = line * screen.step // screen.steps if screen.step else line
     lines = [
         ("class:name", MARGIN + name),
         ("class:muted", space + progress + "\n" + MARGIN),
@@ -127,11 +128,14 @@ def _text_window(fragments):
     return Window(FormattedTextControl(fragments), height=height, always_hide_cursor=True)
 
 
-def _footer(screen, *keys):
-    keys = [*keys, *(["Esc back"] if screen.back else []), "Ctrl+C quit" + (" without saving" if screen.step else "")]
+def _footer(screen, *keys, gap=True):
+    keys = [*keys, *(["Esc back"] if screen.back else []), "Ctrl+C quit" + (" without saving" if screen.saving else "")]
     hint = MARGIN + "   ".join(keys)
     return _text_window(
-        [("", "\n"), ("class:muted", hint if len(hint) <= width() else hint.replace(" without saving", ""))]
+        [
+            *([("", "\n")] if gap else []),
+            ("class:muted", hint if len(hint) <= width() else hint.replace(" without saving", "")),
+        ]
     )
 
 
@@ -149,7 +153,7 @@ def _message_window(message):
     )
 
 
-def _run(container, bindings, screen, focus=None):
+def _run(container, bindings, screen, focus=None, listing=None):
     @bindings.add("c-c")
     def quit_setup(event):
         event.app.exit(exception=KeyboardInterrupt)
@@ -169,6 +173,16 @@ def _run(container, bindings, screen, focus=None):
     )
     # Esc is also the first byte of the arrow keys; wait only briefly to tell them apart.
     app.ttimeoutlen = app.timeoutlen = 0.1
+    if listing:
+        # The hint describes what was just drawn, so draw once more whenever it changes.
+        shown = [None]
+
+        def update(_):
+            if listing.hidden() != shown[0]:
+                shown[0] = listing.hidden()
+                app.invalidate()
+
+        app.after_render += update
     return app.run()
 
 
@@ -177,7 +191,7 @@ class _List:
 
     def __init__(self, options, index, row):
         self.options, self.index, self.row = options, index, row
-        self.line = 0
+        self.line, self.rows, self.window = 0, [], None
 
     def move(self, by):
         if self.index is None:
@@ -187,11 +201,13 @@ class _List:
 
     def fragments(self):
         lines, group, count = [], None, 0
+        self.rows = []
         for index, option in enumerate(self.options):
             if option.group and option.group != group:
                 lines.append(("class:muted", ("\n" if group is not None else "") + MARGIN + option.group + "\n"))
                 count += 2 if group is not None else 1
             group = option.group or group
+            self.rows.append(count)
             if index == self.index:
                 self.line = count
             rows = self.row(option, index == self.index)
@@ -199,9 +215,21 @@ class _List:
             count += sum(text.count("\n") for _, text in rows)
         return lines
 
-    def window(self):
+    def hidden(self):
+        """A hint that the list goes on outside the window; a screen must never hide a choice silently."""
+        info = self.window.render_info
+        if info is None:
+            return ""
+        above = sum(row < info.first_visible_line() for row in self.rows)
+        below = sum(row > info.last_visible_line() for row in self.rows)
+        return "   ".join(
+            [*([f"↑ {above} more above"] if above else []), *([f"↓ {below} more below"] if below else [])]
+        )
+
+    def windows(self):
+        """The list, and one line under it for that hint."""
         rows = sum(text.count("\n") for _, text in self.fragments())
-        return Window(
+        self.window = Window(
             FormattedTextControl(
                 self.fragments,
                 focusable=True,
@@ -211,6 +239,11 @@ class _List:
             height=Dimension(min=min(rows, 6), preferred=rows, max=rows),
             always_hide_cursor=True,
         )
+        hint = FormattedTextControl(lambda: [("class:accent", MARGIN + "  " + self.hidden())])
+        return [
+            self.window,
+            Window(hint, height=2 if any(option.detail for option in self.options) else 1, always_hide_cursor=True),
+        ]
 
     def detail_window(self):
         tallest = max((len(_wrapped(option.detail)) for option in self.options if option.detail), default=0)
@@ -219,9 +252,9 @@ class _List:
 
         def fragments():
             detail = self.options[self.index].detail if self.index is not None else ""
-            return [("", "\n"), *[("class:muted", line + "\n") for line in _wrapped(detail)]]
+            return [("class:muted", line + "\n") for line in _wrapped(detail)]
 
-        height = Dimension(min=0, preferred=tallest + 1, max=tallest + 1)
+        height = Dimension(min=0, preferred=tallest, max=tallest)
         return [Window(FormattedTextControl(fragments), height=height, always_hide_cursor=True)]
 
 
@@ -263,13 +296,13 @@ def menu(screen, options, current=None):
     body = HSplit(
         [
             _text_window(_header(screen)),
-            listing.window(),
+            *listing.windows(),
             *listing.detail_window(),
             _message_window(message),
-            _footer(screen, "↑↓ move", "Enter choose"),
+            _footer(screen, "↑↓ move", "Enter choose", gap=any(option.detail for option in options)),
         ]
     )
-    return _run(body, bindings, screen)
+    return _run(body, bindings, screen, listing=listing)
 
 
 def ticks(screen, options, ticked):
@@ -301,12 +334,12 @@ def ticks(screen, options, ticked):
     body = HSplit(
         [
             _text_window(_header(screen)),
-            listing.window(),
+            *listing.windows(),
             *listing.detail_window(),
             _footer(screen, "↑↓ move", "Space tick or untick", "Enter continue"),
         ]
     )
-    return _run(body, bindings, screen)
+    return _run(body, bindings, screen, listing=listing)
 
 
 def text(screen, value="", *, check=None, path=False, secret=False):
