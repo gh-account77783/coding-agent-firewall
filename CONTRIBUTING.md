@@ -73,6 +73,31 @@ Do not submit AgentHarm-derived training data, the removed blended supervisor da
 - Keep changes focused; unrelated modifications may be requested as separate contributions.
 - Report suspected vulnerabilities according to `SECURITY.md`; do not place exploitable details or real credentials in a public issue.
 
+## Setting up the project
+
+You need Python 3.10 or newer and, for the OpenCode plugin tests, Node.js.
+
+```shell
+git clone https://github.com/gh-account77783/coding-agent-firewall
+cd coding-agent-firewall
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1          # macOS/Linux: source .venv/bin/activate
+python -m pip install -e ".[dev]"
+```
+
+Run these before you open a pull request. They need no model, no API key and no coding agent:
+
+```shell
+python -m pytest -q
+node --test tests/contracts/*.test.mjs
+python -m ruff check src tests
+python -m ruff format --check src tests
+```
+
+[documentation/harnesses.md](documentation/harnesses.md) explains the code layout, and
+[RUNTIME.md](RUNTIME.md) how a decision is made. To try unreleased code as a user would:
+`uv tool install git+https://github.com/gh-account77783/coding-agent-firewall`.
+
 ## Submitting a change
 
 1. Open or reference an issue for a substantial change.
