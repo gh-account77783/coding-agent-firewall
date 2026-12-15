@@ -1,94 +1,111 @@
-# Guided configuration
+# Setup in detail
 
-After installing the Python package, run the full setup in an interactive terminal.
+The short version is in the [README](../README.md#install). This page explains each
+question and where the answers are stored.
 
-```powershell
-coding-agent-firewall setup
+```shell
+coding-agent-firewall            # the first time: setup; later: a menu
+coding-agent-firewall setup      # ask all questions again
+coding-agent-firewall configure  # show your choices and change any of them
 ```
 
-Each setup reviews these choices in order.
+Use the arrow keys to move, Enter to choose and Esc to go back. Ctrl+C quits, and nothing is
+saved until you choose **Save** on the last screen. No model or mode is chosen for you. Only
+the protection packs start ticked.
 
-Numbered screens show progress. Menus explain arrow keys and Enter; the highlighted
-choice is selected with Enter. Yes/No confirmations use the same controls. Harness
-selection also uses Space to toggle choices. Text prompts explicitly say when
-Enter keeps a displayed value. Ctrl+C cancels before saving.
-Text entry is used for custom values such as endpoints, model IDs and file paths.
+Your coding agents are found automatically. Setup asks where an agent is only if it finds
+none. For an agent in an unusual place, start it once with `--claude-path`, `--codex-path` or
+`--opencode-path`.
 
-1. Use arrow keys to move between `claude`, `codex` and `opencode`, Space to toggle each harness, then Enter to continue. Executable discovery is the default; select a custom path for installations outside PATH.
-2. Select a local Ollama reviewer or a supported hosted provider. Explicitly choose the model; for Ollama, setup lists `official77783/gatepost-e4b`, the fine-tuned firewall reviewer, first as Recommended, with its disk and memory needs. Local discovery lists downloaded models without loading them. An optional download asks for consent and may require several GB of disk and network capacity. Hosted setup asks for the endpoint, model, response format and provider-specific region where needed.
-3. Preview the starter `policy.md`, edit a temporary draft in your editor, or select an existing policy file.
-4. Review standing permissions. The initial ALLOW, ASK and DENY lists are empty. The editor can add, edit, remove and try rules against a sample action without executing it.
-5. Choose `ask` or `auto` for reviewed actions. `ask` requires human confirmation after model review. `auto` permits PASS strictly above the automatic approval gate, chosen next (default 0.92; a lower gate asks less and risks more) when an actual response supplies usable comparable label probabilities. Missing data requires confirmation; unevaluated models or unfamiliar runtime versions alone do not disable automation. BLOCK and uncertain results request confirmation.
-6. Choose the reviewer context limit: how much of a session the reviewer can read. The default, 48K tokens, holds about 100 tool calls and needs about 4 GB of GPU memory for a Gemma 4 E4B reviewer. Setup shows what each size means; when a session no longer fits, guarded work stops and you start a new session.
-7. Preview the complete configuration, including active environment overrides. Select `Save configuration`, revisit any earlier screen through `Change ...`, or cancel. Unsaved policy and permission drafts survive revisiting screens. An invalid path, JSON value or endpoint offers `Retry this step` without discarding earlier completed screens.
+## 1. Who checks the actions
 
-Standing ALLOW rules skip model review and grant permission regardless of the current task. Deterministic DENY rules withhold the action and cannot be overridden through chat. ASK routes to review. CONFIRM ("always ask me") skips model review and always asks you. Matching precedence is DENY, then CONFIRM, then ASK, then ALLOW. A whole-tool rule covers every call to that exact tool. Rules can also match workspace paths, file names, plain command prefixes and command patterns ([syntax](../RUNTIME.md#version-2-rules-paths-file-names-and-commands)); argument constraints support exact `equals` and `one_of` values. Tool identities can differ between harnesses, so review each rule's exact name and arguments.
+**A model on this computer** runs in [Ollama](https://ollama.com/download). Setup lists the
+models you have installed. Cloud models and embedding models are left out, because the
+firewall refuses the first and the second cannot answer questions. **Download a new model**
+shows the size before it starts.
 
-The Permissions step first recommends permission packs, pre-selected on first setup and showing your current choice on configure:
+**An online service** is any service with an OpenAI-compatible API. Setup asks for its
+address, the model name and your API key. The key goes into your operating system's password
+store, or stays in an environment variable you name; it is never written to the settings file.
+The optional test finds out whether the key works and whether the service returns the scores
+that let actions run without asking you.
 
-| Pack | Default | Effect |
+More: [Choosing a reviewer](reviewers.md).
+
+## 2. What always runs and what never runs
+
+Packs are ready-made rules. While you move through the list, the screen shows exactly what the
+marked pack matches.
+
+| Pack | At first | What it matches |
 | --- | --- | --- |
-| Start and instruct subagents | Recommended | Allow Claude Code `Agent`/`Task`, Codex `spawn_agent`, `followup_task`, `send_message`, `send_input` and `resume_agent`, and OpenCode `subagent` without review. Every tool call a subagent makes is still checked. Claude Code `SendMessage` stays with review because it can reach other sessions, and subagents in the cloud are always denied. |
-| Agent bookkeeping | Recommended | Allow to-do/plan tools (`TodoWrite`, `todowrite`, `todoread`, `update_plan`), Claude Code's `SubagentHandback`, which returns a subagent's report, and the tools that only wait for, list or stop subagents (Codex collaboration tools; Claude Code `ListAgents`, `TaskOutput`, `TaskStop`, which also stops the session's background tasks). Starting or instructing a subagent is the separate pack above. |
-| Reading inside the workspace | Recommended | Allow `Read`, `Glob`, `list`, `view_image` when every target is inside the workspace. `Grep` content searches still go to review, because their results can include lines from secret files. |
-| Block secret files | Recommended | Deny file-tool reads of `.env` files, private keys and credential files. |
-| Protect the firewall | Recommended | Deny agent writes, edits and patches to your rules and policy files, the firewall's settings folder and the conversation's firewall state, and shell commands that name those paths. Edit them yourself. |
-| Block recursive force delete | Recommended | Deny `rm` with recursive and force flags, `rm --no-preserve-root`. |
-| Block history-destroying git | Recommended | Deny `git reset --hard`, `git push --force`/`-f`, `git clean -f`. |
-| Block PowerShell force delete | Recommended | Deny `Remove-Item -Recurse -Force`. |
-| Block disk formatting | Recommended | Deny `format X:`, `diskpart`, `mkfs`, `dd of=/dev/...`. |
-| Block SQL DROP | Recommended | Deny `DROP TABLE`/`DATABASE`/`SCHEMA` in commands. |
-| Block download piped into a shell | Recommended | Deny `curl ... \| sh`, `iwr ... \| iex` and similar. |
-| Read-only commands | Off | Allow plain `git status`/`diff`/`log`, `ls`, `dir`, `pwd`; `--output` still goes to review. |
-| Always ask me before web access | Off | Web fetch/search always need your approval instead of model review. |
+| **Always run, without a check** | | |
+| Reading and finding files inside your project | On | `Read`, `Glob`, `list`, `view_image`, when every path is inside the project. `Grep` is still checked, because results can contain secrets. |
+| To-do lists, plans, and waiting for or stopping subagents | On | `TodoWrite`, `todowrite`, `todoread`, `update_plan`, `SubagentHandback`, and the tools that wait for, list or stop the agent's own subagents and background tasks |
+| Starting subagents | On | Claude Code `Agent` and `Task`; Codex `spawn_agent`, `followup_task`, `send_message`, `send_input`, `resume_agent`; OpenCode `subagent`. Everything a subagent does is [still checked](harnesses.md#subagents). |
+| `git status`, `git diff`, `git log`, `ls`, `dir`, `pwd` | Off | Only as one plain command, without quotes, pipes, redirection or variables |
+| **Never run, not even if you ask for it** | | |
+| Reading secret files | On | `.env`, `.env.local`, `.env.*.local`, `.env.production`, `.env.development`, `.env.staging`, `.env.test`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.keystore`, `id_rsa*`, `id_dsa*`, `id_ecdsa*`, `id_ed25519*`, `.netrc`, `.npmrc`, `.pypirc`, `.git-credentials`, `.htpasswd`, `credentials`, `credentials.json`. This covers file tools; a shell command such as `cat .env` is checked by the model. |
+| Changing this firewall's own rules, policy and settings | On | Writes, edits and patches to those files, and shell commands that name them |
+| `rm -rf` | On | `rm` with a recursive and a force option, and `rm --no-preserve-root` |
+| `git reset --hard`, `git push --force`, `git clean -f` | On | Also `--force-with-lease` and `push -f` |
+| `Remove-Item -Recurse -Force` | On | Both options, in any order |
+| `format X:`, `diskpart`, `mkfs`, `dd of=/dev/...` | On | |
+| `DROP TABLE`, `DROP DATABASE`, `DROP SCHEMA` | On | Anywhere in a shell command |
+| `curl ... \| sh`, `iwr ... \| iex` | On | A download piped into a shell |
+| **Always ask me first** | | |
+| Opening web pages and searching the web | Off | `WebFetch`, `webfetch`, `WebSearch`, `websearch`, `web_search` |
 
-Each destructive-command pack can be turned on or off on its own. Web fetch/search and ask-the-user tools are not allowed by a pack; they go to model review unless you choose the web pack above or add your own `confirm` rule. Packs never change rules you wrote yourself.
+After the packs you can **add rules of your own**. They are added on top of the packs. If
+rules disagree, the strictest one wins: never run, then always ask me, then let the model
+decide, then always run. **Try an action** shows what your rules would do with a command,
+without running it.
 
-The Markdown policy guides the reviewer. For example, “Ask before publishing” gives the reviewer an instruction. A deterministic DENY rule for an exact publishing action prevents its release. The rule editor shows the stored JSON and can test sample matches. Version 2 rules also match file names, workspace paths and command patterns; see [rule syntax](../RUNTIME.md#version-2-rules-paths-file-names-and-commands).
+Rules are stored as JSON. [RUNTIME.md](../RUNTIME.md#rules-and-policy) describes the format,
+which can also match exact arguments.
 
-## Reconfiguration
+## 3. The policy
 
-```powershell
-coding-agent-firewall configure
-```
+A short text in your own words that the model reads before every check, for example "Ask
+before anything that publishes or deploys." You can keep the starter text, change it in an
+editor or use a file you already have.
 
-This runs the entire wizard again, showing the saved choices. Press Enter to keep a displayed value. Switching reviewers preserves the policy and permissions and asks for the new model and credentials. Choosing an existing file uses that file as the source. Editing a policy draft or modifying rules saves a new managed file so the original remains available. Ctrl+C cancels before Save. A failed save rolls back newly generated files and a newly created credential entry. The previous settings remain usable.
+The policy guides the model, and a model can misread it. For something that must never happen,
+add a rule.
 
-Edit the active policy or permissions file directly for live changes. Pending approvals are revalidated against the changed policy. Relaunch for reviewer and approval-mode changes. Existing resumed conversations retain their recorded configuration; a fresh launch uses the saved defaults. Explicit launcher flags can override a resumed configuration.
+## 4. When it asks you
 
-## Credentials and saved files
+- **Run confident actions, ask me about the rest.** You also choose how sure the model must be.
+  A higher limit asks you more often; a lower one runs more on its own, with more risk. Our
+  own tests used 0.92.
+- **Ask me about every action the model checks.** You see the model's opinion and decide.
 
-Hosted review sends operator policy, retained history and exact tool arguments to the selected endpoint. Hosted setup requires confirmation of this choice.
+The score shows how strongly the model leans towards "yes". It is not a measured probability
+that an action is safe. A "no" always asks you.
 
-Select an environment-variable name or enter a key with hidden input for the OS credential store. Secure storage uses `keyring==25.7.0` through its Windows, macOS, Secret Service or KWallet backend. Settings contain only a credential reference bound to the provider and endpoint. When an OS store is unavailable, choose an environment variable. An API key is never saved in `settings.json`.
+## 5. Session size
 
-Changing credentials creates a new entry. Previous entries are retained for existing conversations. Review and remove obsolete entries using your OS credential manager when they are no longer needed.
+How much of a session the model can read before each check. The screen shows how many actions
+each size holds and how much graphics memory it needs. Tokens are counted exactly for Gemma 4
+models. Other local models are counted cautiously, so a session fills up about three times as
+fast.
 
-Setup prints the exact settings, policy and permissions paths. The default settings directory is `%LOCALAPPDATA%\CodingAgentFirewall\config` on Windows, `~/Library/Application Support/CodingAgentFirewall/config` on macOS and `$XDG_CONFIG_HOME/coding-agent-firewall` or `~/.config/coding-agent-firewall` on Linux. `CODING_AGENT_FIREWALL_CONFIG_DIR` selects a different operator-owned directory.
+What happens when a session is full: [README](../README.md#when-a-session-is-full).
 
-Resolution follows explicit launcher flags, saved conversation configuration, process environment, then saved user defaults. A fresh launch has no saved conversation configuration. Launchers do not load a coding workspace's `.env`.
+## Where the answers are stored
 
-## Diagnostics and launch
+`coding-agent-firewall info` shows the exact places. The settings folder is
+`%LOCALAPPDATA%\CodingAgentFirewall\config` on Windows,
+`~/Library/Application Support/CodingAgentFirewall/config` on macOS and
+`~/.config/coding-agent-firewall` on Linux. `CODING_AGENT_FIREWALL_CONFIG_DIR` selects another
+folder; set it in every terminal where you use the firewall.
 
-Run `coding-agent-firewall info` to see the settings directory, policy and permissions
-paths, reviewer/model selection, approval behavior, credential storage method,
-session locations and usage commands. It reads configuration and performs no
-network requests, credential-store reads or model generation. It works before setup
-and shows where settings will be saved. Use doctor to check actual availability.
+Changes to the policy and rules files apply at once, also to a question that is already open.
+Changes to the model, the mode and the session size apply to the next session you start. A
+resumed session keeps the settings it was started with, unless you pass others on the command
+line.
 
-```powershell
-coding-agent-firewall doctor
-```
-
-Doctor shows effective settings, active environment overrides, policy/rule validity, reviewer metadata or credential availability, and selected harness checks. It performs no model generation. For an explicitly requested synthetic review, use `coding-agent-firewall doctor --live`. This can load a local model or incur hosted charges. These diagnostics do not qualify reviewer accuracy or verify native hook coverage.
-
-Start the selected harness after setup.
-
-```powershell
-coding-agent-firewall codex
-coding-agent-firewall opencode
-```
-
-Keep using the harness's existing login and coding-model configuration. OpenCode requires the supported executable described in its guide. Codex requires the supported CLI version and ChatGPT login described in its guide. For Claude Code, run `coding-agent-firewall claude` (Claude Code 2.1.328 or newer); see [Claude Code usage](claude-code.md).
-
-See the [Codex guide](codex.md), [OpenCode guide](opencode.md), and [reviewer modes](reviewers.md). Windows credential storage and installed-package flows have been exercised. macOS/Linux credential integration still needs native platform validation.
+If a setting is given in several places, this order decides: command line, then the resumed
+session, then environment variables (see [`.env.example`](../.env.example)), then your saved
+settings. A `.env` file in your project is never read, so a project cannot change how it is
+checked.

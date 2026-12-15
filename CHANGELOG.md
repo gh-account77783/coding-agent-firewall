@@ -21,16 +21,19 @@ All notable changes to this project are documented here. The format follows
   Codex's `SubagentStart` hook and OpenCode's child-session prompt). After you send a
   new instruction, subagents started for the earlier one are withheld unless that same
   subagent is instructed again; starting a different one does not bring them back.
-- A recommended "Start and instruct subagents" permission pack allows the delegation
+- A permission pack for starting subagents, ticked in a first setup, allows the delegation
   tools without review (not Claude Code `SendMessage`, which can reach other
   sessions); each subagent action is still checked. Untick it in `configure` to
   approve every delegation yourself.
-- The recommended "Agent bookkeeping" pack also allows the tools that only wait for,
+- The pack for to-do lists and plans also allows the tools that only wait for,
   list or stop subagents (Codex collaboration tools; Claude Code `ListAgents`,
   `TaskOutput`, `TaskStop`). Rerun `configure` to add them to saved packs.
 
 ### Fixed
 
+- Setup no longer offers to download an installed model that Ollama lists with `:latest`, and
+  leaves out cloud and embedding models, which cannot review.
+- The session size shown for models other than Gemma 4 is realistic.
 - Claude Code delivers agent output to the main agent as prompts: a finished
   background subagent (`<task-notification>`), a subagent's report (`<agent-message>`,
   Claude Code 2.1.346) and messages from other sessions (`<cross-session-message>`).
@@ -56,9 +59,22 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
-- The README explains what the firewall is and is not, lists the first-run steps for each
-  agent (trusting hooks in Codex, `opencode setup`) and has a five-minute test. The product
-  name no longer says "Proxy": the HTTP proxy was removed before 0.1.0.
+- Setup is five plain questions. Every screen explains its choices and can go back, agents are
+  found automatically, and no model or mode is preselected. Packs show exactly which files and
+  commands they match. `configure` opens on your saved choices.
+- `coding-agent-firewall` on its own runs setup the first time and later shows a menu to start
+  an agent. Starting an agent before setup runs setup first.
+- One option covers all online services: `openai-compatible`. The separate `mistral` and
+  `bedrock` options and `--supervisor-region` are removed; saved settings are converted. A key
+  typed into setup for them has to be entered again.
+- Approval forms say why you are asked. In the mode that asks about everything they no longer
+  claim that a high score runs on its own. Codex and OpenCode show the whole action once.
+- `hooks status` and `opencode status` show one readable line per decision. The raw events are
+  available with `--json`, and the OpenCode log with `opencode status log`.
+- `doctor` is a checklist with a fix for each problem, and `info` shows where things are stored.
+- When a session is full, the message names the two ways to continue.
+- The README is rewritten for new users. The product name no longer says "Proxy": the HTTP
+  proxy was removed before 0.1.0.
 - Codex subagent calls are identified by the thread Codex reports to the firewall's
   review server. Codex skips a hook whose input names a field the event lacks, so the
   review input does not name subagent fields.
