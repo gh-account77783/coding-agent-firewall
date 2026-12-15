@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, patch
 import httpx
 import pytest
 
-from coding_agent_firewall_proxy.contracts import ContextFull, digest
+from coding_agent_firewall_proxy.contracts import ContextFull, session_full, digest
 from coding_agent_firewall_proxy.rules import Policy
 from coding_agent_firewall_proxy.supervisor import OllamaSupervisor, check_budget, messages_for
 from coding_agent_firewall_proxy.token_count import GemmaCounter, MODEL_DIGEST, render_gemma
@@ -337,14 +337,19 @@ def test_explicitly_validated_versions_use_exact_accounting(version):
     asyncio.run(run())
 
 
-def test_budget_errors_distinguish_bytes_from_tokens_and_show_stage():
+def test_a_full_session_says_what_to_do_and_never_quotes_the_session():
     history = [{"kind": "user", "data": {"text": "PRIVATE_TEST_STRING " * 3000}}]
-    with pytest.raises(ContextFull) as fallback:
-        messages_for("test", Policy.load(None, None), history, {}, stage="before upstream")
-    message = str(fallback.value)
-    assert "conservative byte fallback" in message and "NOT a measured token count" in message
-    assert "before upstream" in message and "history=" in message
-    assert "PRIVATE_TEST_STRING" not in message
+    with pytest.raises(ContextFull) as unavailable:
+        messages_for("test", Policy.load(None, None), history, {})
+    assert "model is not available" in str(unavailable.value) and "doctor" in str(unavailable.value)
     messages = messages_for("test", Policy.load(None, None), history, {}, counter=fixed_counter(6000))
-    with pytest.raises(ContextFull, match="exact rendered input tokens=16,385"):
-        check_budget(messages, fixed_counter(16385), stage="human approval")
+    with pytest.raises(ContextFull) as full:
+        check_budget(messages, fixed_counter(16385))
+    text = str(full.value)
+    assert "needs 16,385 tokens" in text and "did not run" in text and "Start a new session" in text
+    assert "--supervisor-context-limit 128k" in text
+    assert "PRIVATE_TEST_STRING" not in text + str(unavailable.value)
+
+
+def test_the_largest_session_does_not_suggest_a_larger_one():
+    assert "--supervisor-context-limit" not in str(session_full(131_073, 131_072))

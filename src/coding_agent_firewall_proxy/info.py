@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from . import __version__
 from .contracts import FirewallError, input_token_limit, pass_gate
 from .reviewers.factory import DEFAULT_KEY_ENVIRONMENT, base_settings, create_reviewer, extra_settings
-from .settings import FIELDS, config_directory, launch_defaults, load_settings, tool_calls_for
+from .settings import FIELDS, config_directory, launch_defaults, load_settings
 
 
 def row(label, value):
@@ -59,7 +59,7 @@ def main(argv):
         )
         row("Asks you", asks)
         size = input_token_limit(config.get("supervisor_context_limit"))
-        row("Session size", f"{size // 1024}K tokens, about {tool_calls_for(size)} actions")
+        row("Session size", f"{size // 1024}K tokens")
         for variable in FIELDS.values():
             if variable in os.environ:
                 print(f"  {variable} in your environment overrides the saved value")

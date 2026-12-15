@@ -228,7 +228,7 @@ def test_real_stdio_roundtrip_in_both_protocol_eras(setup, tmp_path, mode, respo
             )
             output = json.loads(result.content[0].text)
             assert (output == {}) is release
-            assert len(observed) == 1 and "Exact pending action" in observed[0].message
+            assert len(observed) == 1 and "Approve once" in observed[0].message
 
     asyncio.run(run())
     store = Store(tmp_path / "sessions.sqlite3")

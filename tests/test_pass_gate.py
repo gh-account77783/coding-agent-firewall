@@ -132,7 +132,7 @@ def test_approval_text_shows_the_gate_in_force():
     review = Review("PASS", "Needs a human", 0.83, threshold=0.85)
     summary = approval_feedback(review)
     assert "gate > 0.85" in summary["review_summary"] and "0.85" in summary["confirmation_cause"]
-    line = verdict_line({"review_summary": summary["review_summary"], "recommendation": "PASS"})
+    line = verdict_line({**summary, "recommendation": "PASS"})
     assert "above 0.85" in line
 
 

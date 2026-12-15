@@ -17,7 +17,7 @@ from .contracts import FirewallError, input_token_limit, pass_gate
 from .onboarding import AGENTS
 from .reviewers.factory import add_arguments, create_reviewer
 from .rules import Policy
-from .settings import FIELDS, config_directory, launch_defaults, load_settings, tool_calls_for
+from .settings import FIELDS, config_directory, launch_defaults, load_settings
 from .ui import mark
 
 
@@ -119,7 +119,7 @@ def show_choices(config):
     else:
         print("      Asks you about every action the model checks")
     size = input_token_limit(config.get("supervisor_context_limit"))
-    print(f"      Sessions up to {size // 1024}K tokens, about {tool_calls_for(size)} actions")
+    print(f"      Sessions up to {size // 1024}K tokens")
     print("      Saved in " + str(config_directory() / "settings.json"))
     for variable in FIELDS.values():
         if variable in os.environ:

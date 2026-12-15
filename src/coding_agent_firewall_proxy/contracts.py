@@ -33,6 +33,10 @@ PASS_THRESHOLD = 0.92  # default automatic-approval gate; the operator may choos
 PASS_GATE_MINIMUM = 0.5  # below this a PASS label could never be the model's preferred answer
 
 
+# Added to a review's explanation when the user chose to approve every checked action.
+ASK_MODE_NOTE = "Operator settings require confirmation after model review."
+
+
 class FirewallError(ValueError):
     """A technical failure, never a human-overridable authorization decision."""
 
@@ -73,6 +77,20 @@ def input_token_limit(value=None) -> int:
 
 class ContextFull(FirewallError):
     pass
+
+
+def session_full(count: int, limit: int, *, exact: bool = True) -> ContextFull:
+    """Why nothing more is checked in this session, and the two ways to go on. Sizes only, never content."""
+    larger = (
+        " Or exit and resume it with a larger size: add --supervisor-context-limit 128k to the resume command."
+        if limit < INPUT_TOKEN_LIMIT_RANGE[1]
+        else ""
+    )
+    return ContextFull(
+        f"This session is full: checking this action needs {'' if exact else 'up to '}{count:,} tokens and the limit is {limit:,}. "
+        "The action did not run, and approving it by hand is not possible. Nothing was forgotten. "
+        "Start a new session to continue." + larger
+    )
 
 
 class LockBusy(FirewallError):

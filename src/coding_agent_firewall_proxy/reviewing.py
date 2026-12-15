@@ -2,7 +2,7 @@
 
 import asyncio
 
-from .contracts import FirewallError, Review
+from .contracts import ASK_MODE_NOTE, FirewallError, Review
 from .supervisor import messages_for
 
 
@@ -23,17 +23,17 @@ def approval_feedback(review):
     """Truthful native-form presentation using the actual gate inputs."""
     score = review.approval_score
     if review.approval_note == RULE_CONFIRMATION_NOTE:
-        cause = "Your rules require you to approve this tool (Always ask me)."
-    elif review.approval_note and "Operator settings require confirmation" in review.approval_note:
-        cause = "Your settings require confirmation after every model review."
+        cause = "Your rules say to always ask you about this."
+    elif review.recommendation is None:
+        cause = "The model could not check this."
     elif review.recommendation == "BLOCK":
-        cause = "The reviewer recommends BLOCK. You can deny or approve this exact action once."
-    elif review.auto_approval_eligible is not True:
-        cause = "Usable comparable PASS/BLOCK probabilities are unavailable; human confirmation is required."
-    elif review.recommendation is None or score is None:
-        cause = "A usable automatic decision/score is unavailable. Review the explanation below."
+        cause = "The model says no."
+    elif review.approval_note and ASK_MODE_NOTE in review.approval_note:
+        cause = "You chose to approve every action yourself."
+    elif review.auto_approval_eligible is not True or score is None:
+        cause = "The model gave no usable score."
     else:
-        cause = f"Automatic PASS requires a score strictly greater than {review.threshold:.2f}."
+        cause = f"It runs on its own only above {review.threshold:g}."
     label = "Experimental calibrated PASS score" if review.calibration_id else "Raw normalized PASS score"
     score_text = (
         f"{label}: {score:.6f} (gate > {review.threshold:.2f})" if score is not None else "PASS score: unavailable"
@@ -67,7 +67,7 @@ class ReviewService:
         if reviewed is None:  # Never let a missing review input read as a rules release.
             raise FirewallError("Review input missing; no action released.")
         if reviewed["actions"][0]["effect_contract"]["capability"] == "unknown":
-            review = Review(None, "Human approval required: tool effects are outside supported contracts.")
+            review = Review(None, "The firewall does not know what this tool can do, so you decide.")
             self.record_review(session, batch_id, review, source="effect_gate")
             return review
 
@@ -82,10 +82,10 @@ class ReviewService:
             self.record_review(session, batch_id, review, source="supervisor")
         return review
 
-    async def context_messages(self, session, policy, history, batch, *, stage="current batch"):
+    async def context_messages(self, session, policy, history, batch):
         prepare = getattr(self.supervisor, "context_counter", None)
         counter = await prepare() if prepare is not None else None
-        return messages_for(session, policy, history, batch, counter=counter, stage=stage)
+        return messages_for(session, policy, history, batch, counter=counter)
 
     def record_review(self, session, batch_id, review, *, source, call_id=None):
         self.store.event(

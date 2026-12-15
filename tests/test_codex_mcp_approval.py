@@ -52,8 +52,8 @@ def test_native_form_accepts_only_exact_affirmative_response(action, content, ou
     else:
         assert asyncio.run(mcp_approval.confirm_action(ctx, saved)) == outcome
     assert captured["related_request_id"] == 42
-    assert "BLOCK" in captured["message"] and "exact-batch" in captured["message"]
-    assert "\u001b" not in captured["message"] and "\\u001b" in captured["message"]
+    assert "Model: no" in captured["message"]
+    assert "\u001b" not in captured["message"] and "echo exact\\x1b[31m" in captured["message"]
     schema = captured["schema"]
     assert set(schema) == {"type", "properties", "required"}  # Native 0.166 strict schema.
     assert schema["properties"]["decision"]["enum"] == ["Deny", "Approve once"]
@@ -332,7 +332,7 @@ def test_real_stdio_mcp_roundtrip_uses_shared_journal_and_elicitation(setup, tmp
                 )
                 output = json.loads(result.content[0].text)
                 assert (output == {}) is release
-                assert len(observed) == 1 and "Exact pending action" in observed[0].message
+                assert len(observed) == 1 and "Approve once" in observed[0].message
 
     asyncio.run(run())
     store = Store(tmp_path / "sessions.sqlite3")

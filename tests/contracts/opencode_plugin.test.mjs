@@ -12,7 +12,7 @@ function fixture({ effect = "ask", reply = "once", auto = false, fail = false } 
       list: async () => [{ name: "question", execute: async (input, context) => {
         const question = input.questions[0];
         assert.match(question.question, /"path":"fixture.txt"/);
-        assert.match(question.question, /Supervisor recommendation: BLOCK/);
+        assert.match(question.question, /Approve once = run it this one time/);
         assert.equal(question.options[0].label, "Deny");
         const gate = { action: "question", sessionID: context.sessionID, effect: "ask",
           source: { id: context.id, messageID: context.messageID } };

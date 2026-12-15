@@ -8,7 +8,14 @@ import re
 from dotenv import dotenv_values
 
 from ..config import positive_float_from_env
-from ..contracts import PASS_THRESHOLD, REVIEW_TIMEOUT_SECONDS, FirewallError, input_token_limit, pass_gate
+from ..contracts import (
+    ASK_MODE_NOTE,
+    PASS_THRESHOLD,
+    REVIEW_TIMEOUT_SECONDS,
+    FirewallError,
+    input_token_limit,
+    pass_gate,
+)
 from ..rules import read_small
 from ..supervisor import OllamaSupervisor
 from .hosted import HostedSupervisor, PROVIDERS
@@ -169,17 +176,17 @@ class ConfirmedReviewer:
             **self.reviewer.deployment,
             "operator_approval_mode": "ask",
             "auto_approval_eligible": False,
-            "status_reason": self.reviewer.deployment.get("status_reason", "")
-            + " Operator settings require confirmation after model review.",
+            "status_reason": self.reviewer.deployment.get("status_reason", "") + " " + ASK_MODE_NOTE,
         }
 
     async def review(self, messages):
         from dataclasses import replace
 
         result = await self.reviewer.review(messages)
-        note = "Operator settings require confirmation after model review."
         return replace(
-            result, auto_approval_eligible=False, approval_note=" ".join(filter(None, (result.approval_note, note)))
+            result,
+            auto_approval_eligible=False,
+            approval_note=" ".join(filter(None, (result.approval_note, ASK_MODE_NOTE))),
         )
 
 

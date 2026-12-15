@@ -8,7 +8,7 @@ import uuid
 from pathlib import Path
 
 from ..components import subagents
-from ..components.approval_text import headline
+from ..components.approval_text import form_details, headline
 from ..components.messages import UNGUARDED_AGENT_DENIAL
 from ...contracts import REVIEW_TIMEOUT_SECONDS, Action, CancelReason, FirewallError, digest, dumps
 from ...reviewing import ReviewService, approval_feedback
@@ -341,7 +341,8 @@ class NativeAdapter:
             self.store.set_pending(self.session, pending)
             self.store.event(self.session, "waiting_for_user", {"batch": batch["id"]})
             self.store.check_storage(self.session)
-            lines, _ = headline({**pending, "workspace": self.config["workspace"]}, batch["actions"])
+            shown = {**pending, "workspace": self.config["workspace"]}
+            lines, complete = headline(shown, batch["actions"])
             return {
                 "effect": "ask",
                 "batch": batch["id"],
@@ -349,6 +350,7 @@ class NativeAdapter:
                 "recommendation": review.recommendation,
                 "deadline": pending["deadline"],
                 "review_summary": pending["review_summary"],
-                # Same first lines as the Codex and Claude Code forms.
+                # Same text as the Codex form.
                 "headline": "\n".join(lines),
+                "details": form_details(shown, batch["actions"], complete),
             }
