@@ -60,16 +60,20 @@ SECRET_NAMES = [
 ]
 # Deliberately broad: a false match only means the call is withheld and the user
 # can untick that pack. Each alternative stays within one shell command segment.
+# Each value: (title, what exactly matches, patterns).
 DESTRUCTIVE = {
     "destructive-rm": (
-        "Block recursive force delete (rm -rf, rm --no-preserve-root)",
+        "rm -rf, rm --no-preserve-root",
+        "Any rm with both a recursive option (-r, -R, --recursive) and a force option (-f, --force), and any "
+        "rm --no-preserve-root.",
         [
             r"\brm(?=[^;&|\n]*\s(-[a-z]*r|--recursive))(?=[^;&|\n]*\s(-[a-z]*f|--force))",
             r"\brm\s[^;&|\n]*--no-preserve-root",
         ],
     ),
     "destructive-git": (
-        "Block history-destroying git (reset --hard, push --force, clean -f)",
+        "git reset --hard, git push --force, git clean -f",
+        "git reset with --hard, git push with --force (also --force-with-lease) or -f, and git clean with -f.",
         [
             r"\bgit\s+reset\s[^;&|\n]*--hard",
             r"\bgit\s+push\s[^;&|\n]*(--force|\s-f\b)",
@@ -77,16 +81,24 @@ DESTRUCTIVE = {
         ],
     ),
     "destructive-powershell": (
-        "Block PowerShell recursive force delete (Remove-Item -Recurse -Force)",
+        "Remove-Item -Recurse -Force",
+        "Any Remove-Item with both -Recurse and -Force, in any order.",
         [r"\bRemove-Item\b(?=[^;&|\n]*-Recurse)(?=[^;&|\n]*-Force)"],
     ),
     "destructive-disk": (
-        "Block disk formatting and raw device writes (format X:, diskpart, mkfs, dd of=/dev/)",
+        "format X:, diskpart, mkfs, dd of=/dev/...",
+        "format with a drive letter, diskpart, mkfs (also mkfs.ext4 and so on), and dd that writes to /dev/.",
         [r"(^|[;&|]\s*)format(\.com)?\s+[a-z]:", r"\b(diskpart|mkfs(\.\w+)?)\b", r"\bdd\s[^;&|\n]*\bof=/dev/"],
     ),
-    "destructive-sql": ("Block SQL DROP TABLE/DATABASE/SCHEMA in commands", [r"\bdrop\s+(table|database|schema)\b"]),
+    "destructive-sql": (
+        "DROP TABLE, DROP DATABASE, DROP SCHEMA",
+        "These words anywhere in a shell command, in capitals or not.",
+        [r"\bdrop\s+(table|database|schema)\b"],
+    ),
     "destructive-pipe-shell": (
-        "Block download piped into a shell (curl ... | sh, iwr ... | iex)",
+        "curl ... | sh, iwr ... | iex",
+        "A download (curl, wget, iwr, irm, Invoke-WebRequest, Invoke-RestMethod) piped into a shell (sh, bash, zsh, "
+        "pwsh, powershell, iex, Invoke-Expression).",
         [
             r"\b(curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b[^\n]*\|\s*"
             r"(sh|bash|zsh|iex|Invoke-Expression|pwsh|powershell)\b"
@@ -95,42 +107,64 @@ DESTRUCTIVE = {
 }
 READONLY_PREFIXES = [["git", "status"], ["git", "diff"], ["git", "log"], ["ls"], ["dir"], ["pwd"]]
 
+# Headings for the three kinds of pack, in the order setup shows them.
+RUN, NEVER, ASK = "Always run, without a check", "Never run, not even if you ask for it", "Always ask me first"
+
+# Each pack: the heading it belongs under, a short title, and "exact", which says precisely what it matches.
+# "recommended" packs are ticked in a first setup.
 PACKS = {
-    "agent-state": {
-        "title": "Agent bookkeeping (to-do lists, plans, subagent reports and waiting for subagents)",
+    "workspace-read": {
+        "group": RUN,
+        "title": "Reading and finding files inside your project",
         "recommended": True,
-        "description": "Allow " + ", ".join(AGENT_BOOKKEEPING_TOOLS) + " and the tools that wait for, list or "
-        "stop subagents and background tasks (Codex collaboration tools; Claude Code ListAgents, TaskOutput, "
-        "TaskStop). These only change the agent's own task list or plan, hand a subagent's report back or "
-        "coordinate this session's own work; nothing touches files or the network.",
+        "exact": "The tools Read, Glob, list and view_image, when every path is inside the project folder (links are "
+        "followed). Searching inside files with Grep is still checked, because results can contain secrets.",
+        "allow": [{"tool": tool, "kind": "function", "path": {"scope": "workspace"}} for tool in READ_TOOLS],
+    },
+    "agent-state": {
+        "group": RUN,
+        "title": "To-do lists, plans, and waiting for or stopping subagents",
+        "recommended": True,
+        "exact": "The tools " + ", ".join(AGENT_BOOKKEEPING_TOOLS) + ", and those that wait for, list or stop the "
+        "agent's own subagents and background tasks. None of them touches files or the network.",
         "allow": [{"tool": tool, "kind": "function"} for tool in AGENT_STATE_TOOLS],
     },
     "subagent-start": {
-        "title": "Start and instruct subagents without review (their own actions are still checked)",
+        "group": RUN,
+        "title": "Starting subagents (everything they do is still checked)",
         "recommended": True,
-        "description": "Allow Claude Code Agent/Task, Codex spawn_agent, followup_task, send_message, send_input "
-        "and resume_agent, and OpenCode subagent. Every tool call a subagent makes is still checked against your instruction, and a subagent "
-        "may act only for the instruction it was started for. Claude Code SendMessage is not included: it can "
-        "also reach other sessions, so it stays with review. Claude Code subagents in the cloud (isolation "
-        '"remote") are always denied: the firewall cannot see their actions.',
+        "exact": "Claude Code Agent and Task; Codex spawn_agent, followup_task, send_message, send_input and "
+        "resume_agent; OpenCode subagent. Claude Code SendMessage is still checked: it can reach other sessions. "
+        "Subagents in the cloud are always blocked.",
         "allow": [{"tool": tool, "kind": "function"} for tool in ALLOWABLE_DELEGATION_TOOLS],
     },
-    "workspace-read": {
-        "title": "Reading and finding files inside the workspace",
+    "readonly-commands": {
+        "group": RUN,
+        "title": "git status, git diff, git log, ls, dir, pwd",
+        "recommended": False,
+        "exact": "Only as one plain command, without quotes, pipes, redirection or variables. With --output it is "
+        "still checked. In a project you do not trust, git settings can make git run other programs.",
+        "allow": [
+            {"tool": tool, "kind": "function", "command": {"prefix": prefix}}
+            for tool in SHELL_TOOLS
+            for prefix in READONLY_PREFIXES
+        ],
+        "ask": [{"tool": tool, "kind": "function", "command": {"pattern": r"(^|\s)--output"}} for tool in SHELL_TOOLS],
+    },
+    "secret-files": {
+        "group": NEVER,
+        "title": f"Reading secret files: .env, *.pem, *.key, id_rsa* and {len(SECRET_NAMES) - 4} more",
         "recommended": True,
-        "description": "Allow Read, Glob, list and view_image when every target path resolves inside the "
-        "workspace (symlinks resolved). Paths outside the workspace go to review. Grep content searches "
-        "always go to review, because their results can include lines from secret files. Recursive "
-        "listings can follow symlinks that point outside.",
-        "allow": [{"tool": tool, "kind": "function", "path": {"scope": "workspace"}} for tool in READ_TOOLS],
+        "exact": ", ".join(SECRET_NAMES) + ". This covers the agent's file tools; a shell command such as "
+        "cat .env is checked by the model instead.",
+        "deny": [{"tool": tool, "kind": "function", "path": {"names": SECRET_NAMES}} for tool in SECRET_READ_TOOLS],
     },
     "self-protection": {
-        "title": "Protect the firewall's own rules, policy and settings",
+        "group": NEVER,
+        "title": "Changing this firewall's own rules, policy and settings",
         "recommended": True,
-        "description": "Deny agent writes, edits and patches to the selected rules and policy files, the "
-        "firewall's settings folder and this conversation's firewall state, and shell commands that name "
-        "those paths. Change them yourself, outside the agent. A shell command that reaches them "
-        "indirectly is judged by review.",
+        "exact": "Writing, editing or patching your rules file, policy file, the firewall's settings folder and the "
+        "record of this session, and shell commands that name them. Change them yourself, outside the agent.",
         "deny": [
             {"tool": tool, "kind": "function", "path": {"scope": "firewall"}} for tool in WRITE_TOOLS + SHELL_TOOLS
         ]
@@ -140,44 +174,23 @@ PACKS = {
             for kind in ("function", "custom")
         ],
     },
-    "secret-files": {
-        "title": "Block reading secret files",
-        "recommended": True,
-        "description": "Deny file-tool reads of .env files, private keys and credential files ("
-        + ", ".join(SECRET_NAMES[:8])
-        + ", ...). Covers file tools only: shell commands and "
-        "directory-wide searches are judged by review.",
-        "deny": [{"tool": tool, "kind": "function", "path": {"names": SECRET_NAMES}} for tool in SECRET_READ_TOOLS],
-    },
     **{
         name: {
+            "group": NEVER,
             "title": title,
             "recommended": True,
-            "description": "Deny matching shell commands before review. Broad on purpose; harmless variants may be blocked.",
+            "exact": exact,
             "deny": [
                 {"tool": tool, "kind": "function", "command": {"pattern": "|".join(patterns)}} for tool in SHELL_TOOLS
             ],
         }
-        for name, (title, patterns) in DESTRUCTIVE.items()
-    },
-    "readonly-commands": {
-        "title": "Read-only commands (git status/diff/log, ls, dir, pwd)",
-        "recommended": False,
-        "description": "Allow these only as a single plain command with no quotes, pipes, separators, redirection or "
-        "variables; anything else goes to review. Commands with --output always go to review. In an "
-        "untrusted repository, git configuration can make git run other programs.",
-        "allow": [
-            {"tool": tool, "kind": "function", "command": {"prefix": prefix}}
-            for tool in SHELL_TOOLS
-            for prefix in READONLY_PREFIXES
-        ],
-        "ask": [{"tool": tool, "kind": "function", "command": {"pattern": r"(^|\s)--output"}} for tool in SHELL_TOOLS],
+        for name, (title, exact, patterns) in DESTRUCTIVE.items()
     },
     "web-confirm": {
-        "title": "Always ask me before web access",
+        "group": ASK,
+        "title": "Opening web pages and searching the web",
         "recommended": False,
-        "description": "Web fetch and web search always need your approval instead of model review. Without this "
-        "pack the model reviews them and can approve them automatically.",
+        "exact": "The tools " + ", ".join(WEB_TOOLS) + ". Without this, the model checks them.",
         "confirm": [{"tool": tool, "kind": "function"} for tool in WEB_TOOLS],
     },
 }

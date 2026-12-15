@@ -15,7 +15,7 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: keyring
         update-types: ["version-update:semver-major"]
-      - dependency-name: questionary
+      - dependency-name: prompt_toolkit
         update-types: ["version-update:semver-major"]
       - dependency-name: tokenizers
         update-types: ["version-update:semver-major"]

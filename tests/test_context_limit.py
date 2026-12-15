@@ -4,7 +4,7 @@ import argparse
 
 import pytest
 
-from coding_agent_firewall_proxy import onboarding, settings
+from coding_agent_firewall_proxy import settings
 from coding_agent_firewall_proxy.contracts import FirewallError, input_token_limit
 from coding_agent_firewall_proxy.reviewers import factory
 from coding_agent_firewall_proxy.reviewers.advisory import CompatibilityError
@@ -40,7 +40,12 @@ def test_local_reviewer_reserves_the_selected_window():
 
 
 def test_hosted_reviewer_byte_budget_follows_the_selected_limit():
-    config = {"supervisor_provider": "mistral", "supervisor_model": "fixture", "supervisor_key_env": "KEY"}
+    config = {
+        "supervisor_provider": "openai-compatible",
+        "supervisor_url": "https://api.example/v1",
+        "supervisor_model": "fixture",
+        "supervisor_key_env": "KEY",
+    }
     hosted = factory.create_reviewer(None, {**config, "supervisor_context_limit": "16k"}, env={"KEY": "k"})
     assert hosted.counter.limit == 65_536 and hosted.deployment["input_token_limit"] == 65_536
     assert factory.create_reviewer(None, config, env={"KEY": "k"}).counter.limit == 196_608
@@ -50,7 +55,7 @@ def test_saved_limit_is_validated_and_survives_a_provider_change():
     with pytest.raises(FirewallError):
         settings.save_settings({"version": 1, "supervisor_context_limit": "lots"})
     settings.save_settings({"version": 1, "supervisor_provider": "ollama", "supervisor_context_limit": "32768"})
-    args = argparse.Namespace(supervisor_provider="mistral")
+    args = argparse.Namespace(supervisor_provider="openai-compatible")
     settings.launch_defaults(args, env={})
     assert args.supervisor_context_limit == "32768"
     assert factory.extra_settings(args, env={})["supervisor_context_limit"] == "32768"
@@ -63,26 +68,6 @@ def test_cli_flag_selects_the_limit():
     assert factory.extra_settings(args, env={})["supervisor_context_limit"] == "64k"
 
 
-def test_setup_step_saves_choice_and_explains_it(monkeypatch, capsys):
-    shown = {}
-
-    def select(label, options, default=None, names=None):
-        shown.update(options=options, default=default, names=names)
-        return "32768"
-
-    monkeypatch.setattr(onboarding, "choose", select)
-    draft = {}
-    onboarding.context_step(draft)
-    assert draft["supervisor_context_limit"] == "32768"
-    assert shown["default"] == "49152"
-    assert shown["names"]["49152"] == "48K tokens (Recommended default): about 100 tool calls"
-    out = capsys.readouterr().out
-    assert "up to 49,152 tokens of the session, about 100 tool calls" in out  # meaning of the current value
-    assert "up to 32,768 tokens of the session, about 70 tool calls" in out  # meaning of the new choice
-    assert "history is never cut" in out and "GPU memory" in out
-
-
-def test_meaning_scales_with_the_limit():
-    small, large = settings.context_limit_meaning(16_384), settings.context_limit_meaning(131_072)
-    assert "about 30 tool calls" in small and "about 3.4 GB" in small
-    assert "about 280 tool calls" in large and "about 5.2 GB" in large
+def test_sizes_are_explained_in_actions_and_memory():
+    assert settings.tool_calls_for(16_384) == 30 and round(settings.gpu_gigabytes(16_384), 1) == 3.4
+    assert settings.tool_calls_for(131_072) == 280 and round(settings.gpu_gigabytes(131_072), 1) == 5.2

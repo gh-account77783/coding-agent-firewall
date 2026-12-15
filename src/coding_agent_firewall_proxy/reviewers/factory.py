@@ -33,18 +33,13 @@ EXTRA_FIELDS = (
     "provider",
     "env_file",
     "key_env",
-    "region",
     "format",
     "credential_ref",
     "approval_mode",
     "pass_gate",
     "context_limit",
 )
-KEY_ENVIRONMENTS = {
-    "mistral": "MISTRAL_API_KEY",
-    "bedrock": "AMAZON_BEDROCK_API_KEY",
-    "openai-compatible": "SUPERVISOR_API_KEY",
-}
+DEFAULT_KEY_ENVIRONMENT = "SUPERVISOR_API_KEY"
 
 
 def add_arguments(parser):
@@ -58,7 +53,6 @@ def add_arguments(parser):
         help="explicit trusted operator dotenv file for the reviewer key; not passed to the coding model",
     )
     parser.add_argument("--supervisor-key-env", help="reviewer key environment-variable name, never the key itself")
-    parser.add_argument("--supervisor-region", help="Bedrock region (default us-east-1)")
     parser.add_argument(
         "--supervisor-format",
         choices=("json_schema", "json_object", "text"),
@@ -96,7 +90,7 @@ def extra_settings(args, previous=None, env=None):
         key = "supervisor_" + field
         value = getattr(args, key, None)
         if value is None:
-            if changed and field in ("env_file", "key_env", "format", "credential_ref", "region"):
+            if changed and field in ("env_file", "key_env", "format", "credential_ref"):
                 value = env.get("SUPERVISOR_" + field.upper(), "") if env.get("SUPERVISOR_PROVIDER") == provider else ""
             else:
                 value = previous.get(key, env.get("SUPERVISOR_" + field.upper(), ""))
@@ -134,13 +128,12 @@ def environment_settings(env=None):
     }
 
 
-def key_reader(config, provider, env):
+def key_reader(config, env):
     if config.get("supervisor_credential_ref"):
         from ..credentials import read
 
         return lambda: read(config)
-    default = KEY_ENVIRONMENTS[provider]
-    name = config.get("supervisor_key_env") or default
+    name = config.get("supervisor_key_env") or DEFAULT_KEY_ENVIRONMENT
     if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,127}", name):
         raise CompatibilityError("Reviewer key selection must name an environment variable, not contain a key.")
     path = config.get("supervisor_env_file")
@@ -154,12 +147,6 @@ def key_reader(config, provider, env):
             else {}
         )
         value = values[name] if name in values else env.get(name)
-        if not value and provider == "bedrock" and name == default:
-            value = (
-                values["AWS_BEARER_TOKEN_BEDROCK"]
-                if "AWS_BEARER_TOKEN_BEDROCK" in values
-                else env.get("AWS_BEARER_TOKEN_BEDROCK")
-            )
         if not isinstance(value, str) or not value.strip() or "\n" in value or "\r" in value:
             raise CompatibilityError("Selected reviewer credential is missing or invalid.")
         return value
@@ -240,7 +227,10 @@ def _create_reviewer(client, config=None, *, env=None):
     config = environment_settings(env) if config is None else config
     provider = config.get("supervisor_provider") or "ollama"
     if provider not in PROVIDERS:
-        raise CompatibilityError("Unsupported reviewer provider.")
+        raise CompatibilityError(
+            f"The separate {provider!r} reviewer option no longer exists. Run coding-agent-firewall configure, choose "
+            "an online service and enter its address; then start a new session."
+        )
     timeout = config.get("review_timeout") or positive_float_from_env(
         "SUPERVISOR_TIMEOUT_SECONDS", REVIEW_TIMEOUT_SECONDS
     )
@@ -266,9 +256,8 @@ def _create_reviewer(client, config=None, *, env=None):
         provider=provider,
         model=model,
         url=config.get("supervisor_url"),
-        region=config.get("supervisor_region") or "us-east-1",
         timeout=timeout,
-        key_reader=key_reader(config, provider, env),
+        key_reader=key_reader(config, env),
         output_format=config.get("supervisor_format"),
         input_token_limit=limit,
         request_scores=(config.get("supervisor_approval_mode") or "auto") == "auto",

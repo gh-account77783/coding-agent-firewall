@@ -6,8 +6,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from coding_agent_firewall_proxy import model_memory, onboarding, settings
+from coding_agent_firewall_proxy import model_memory
 from coding_agent_firewall_proxy.harnesses.components.locking import lock_file
+from setup_helpers import isolate, local_setup, run_setup
 
 LOCAL = {"supervisor_provider": "ollama", "supervisor_url": "http://127.0.0.1:11434", "supervisor_model": "gemma4:e4b"}
 
@@ -73,7 +74,7 @@ def test_model_that_is_not_loaded_gets_no_unload_request(ollama, capsys):
     [
         {**LOCAL, "supervisor_url": "http://10.0.0.5:11434"},
         {**LOCAL, "supervisor_url": "https://ollama.example.com"},
-        {"supervisor_provider": "mistral", "supervisor_url": "", "supervisor_model": "mistral-small-latest"},
+        {"supervisor_provider": "openai-compatible", "supervisor_url": "", "supervisor_model": "mistral-small-latest"},
         {"supervisor_provider": "ollama", "supervisor_url": "http://127.0.0.1:11434", "supervisor_model": ""},
         {},
     ],
@@ -224,45 +225,29 @@ def test_opencode_launcher_frees_the_model_when_opencode_exits(tmp_path, monkeyp
 
 
 @pytest.fixture
-def wizard_inputs(tmp_path, monkeypatch):
-    from test_onboarding import answers
+def configure(tmp_path, monkeypatch):
+    isolate(monkeypatch, tmp_path, models=("llama3.2:1b", "qwen3:4b"))
+    local_setup(monkeypatch)
 
-    monkeypatch.setenv("CODING_AGENT_FIREWALL_CONFIG_DIR", str(tmp_path / "config"))
-    for variable in settings.FIELDS.values():
-        monkeypatch.delenv(variable, raising=False)
-    monkeypatch.setattr(onboarding, "local_models", lambda url: ["llama3.2:1b", "qwen3:4b"])
-    monkeypatch.setattr(onboarding, "choose_packs", lambda titles, default: [])
-    from coding_agent_firewall_proxy.contracts import FirewallError
-    from coding_agent_firewall_proxy.harnesses.claude_code import launcher
+    def choose(model):
+        answers = [("Your choices", "where"), ("Who should check", "ollama"), ("Which model", model)]
+        return run_setup(monkeypatch, [*answers, ("Your choices", "save")], review=True)[0]
 
-    def not_installed(path=None):
-        raise FirewallError("not installed in tests")
-
-    monkeypatch.setattr(launcher, "command_for", not_installed)
-
-    def run(values):
-        pending = answers(monkeypatch, values)
-        assert onboarding.wizard() == 0
-        assert list(pending) == []
-        return settings.load_settings()
-
-    run(["claude", "", "1", "", "llama3.2:1b", "1", "1", "1", "", "Y"])
-    return run
+    return choose
 
 
-def test_configure_frees_the_previous_model_after_switching(ollama, wizard_inputs, capsys):
+def test_configure_frees_the_previous_model_after_switching(ollama, configure, capsys):
     ollama.loaded = ["llama3.2:1b"]
-    saved = wizard_inputs(["", "", "1", "", "qwen3:4b", "1", "1", "", "", "Y"])
-    assert saved["supervisor_model"] == "qwen3:4b"
+    assert configure("qwen3:4b")["supervisor_model"] == "qwen3:4b"
     assert ollama.unloads == [{"model": "llama3.2:1b", "keep_alive": 0}]
     assert "llama3.2:1b unloaded" in capsys.readouterr().err
 
 
-def test_configure_keeps_the_model_when_it_is_unchanged(ollama, wizard_inputs):
+def test_configure_keeps_the_model_when_it_is_unchanged(ollama, configure):
     ollama.loaded = ["llama3.2:1b"]
-    wizard_inputs(["", "", "1", "", "", "1", "1", "", "", "Y"])
+    configure("llama3.2:1b")
     assert ollama.requests == []
 
 
-def test_first_setup_has_no_previous_model_to_free(ollama, wizard_inputs):
+def test_first_setup_has_no_previous_model_to_free(ollama, configure):
     assert ollama.requests == []

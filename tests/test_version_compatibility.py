@@ -51,9 +51,8 @@ def test_local_runtime_update_preserves_scored_reviews_without_extra_inference()
     asyncio.run(run())
 
 
-@pytest.mark.parametrize("provider", ["mistral", "bedrock", "openai-compatible"])
 @pytest.mark.parametrize("output_format", ["text", "json_object", "json_schema"])
-def test_hosted_fixed_score_can_automate_without_model_evaluation_allowlist(provider, output_format):
+def test_hosted_fixed_score_can_automate_without_model_evaluation_allowlist(output_format):
     fixture = HostedFixture()
     choice = fixture.body["choices"][0]
     if output_format == "text":
@@ -63,7 +62,7 @@ def test_hosted_fixed_score_can_automate_without_model_evaluation_allowlist(prov
         choice["message"]["content"] = '{"decision":"PASS","reason":"Exact requested action."}'
         entries = [{"token": '{"decision":"'}, *scores()]
     choice["logprobs"] = {"content": entries}
-    result = evaluate(fixture, {**config(provider), "supervisor_format": output_format})
+    result = evaluate(fixture, {**config(), "supervisor_format": output_format})
     assert result.auto_pass and result.pass_score == pytest.approx(0.98)
     assert len(fixture.requests) == 1
 

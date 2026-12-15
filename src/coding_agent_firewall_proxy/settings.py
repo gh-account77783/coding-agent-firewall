@@ -8,7 +8,7 @@ from pathlib import Path
 import sys
 import tempfile
 
-from .contracts import HOSTED_BYTES_PER_TOKEN, FirewallError, input_token_limit, loads, pass_gate
+from .contracts import FirewallError, input_token_limit, loads, pass_gate
 from .rules import read_small
 
 
@@ -18,7 +18,6 @@ REVIEW_FIELDS = (
     "model",
     "env_file",
     "key_env",
-    "region",
     "format",
     "credential_ref",
     "approval_mode",
@@ -45,11 +44,32 @@ def config_directory():
     return Path(os.getenv("XDG_CONFIG_HOME", Path.home() / ".config")) / "coding-agent-firewall"
 
 
+def upgraded(data):
+    """Settings saved by 0.1.0: Mistral and Bedrock are now addresses of the one OpenAI-compatible option."""
+    if not isinstance(data, dict):
+        return data
+    data = dict(data)
+    region = data.pop("supervisor_region", "") or "us-east-1"
+    old = {
+        "mistral": ("https://api.mistral.ai/v1", "MISTRAL_API_KEY", "json_schema"),
+        "bedrock": (f"https://bedrock-mantle.{region}.api.aws/v1", "AMAZON_BEDROCK_API_KEY", "json_object"),
+    }.get(data.get("supervisor_provider"))
+    if old:
+        address, key_env, output_format = old
+        data["supervisor_provider"] = "openai-compatible"
+        data["supervisor_url"] = data.get("supervisor_url") or address
+        data["supervisor_format"] = data.get("supervisor_format") or output_format
+        # A key in the OS store was saved under the old option's name; it has to be entered again.
+        data["supervisor_credential_ref"] = ""
+        data["supervisor_key_env"] = data.get("supervisor_key_env") or key_env
+    return data
+
+
 def load_settings():
     path = config_directory() / "settings.json"
     if not path.exists():
         return {}
-    data = loads(read_small(path, label="saved firewall settings"))
+    data = upgraded(loads(read_small(path, label="saved firewall settings")))
     validate_settings(data)
     return data
 
@@ -154,15 +174,6 @@ def tool_calls_for(limit):
     return int(max(0, round((limit - FIXED_REVIEW_TOKENS) / TOKENS_PER_TOOL_CALL, -1)))
 
 
-def context_limit_meaning(limit):
-    """Plain-language meaning of a reviewer input limit, shown wherever the setting is shown."""
-    calls = tool_calls_for(limit)
-    gpu = 3.15 + limit * 16 / 1024 / 1024  # Gemma 4 E4B: weights plus 16 KiB of attention cache per token
-    return (
-        f"The reviewer can read up to {limit:,} tokens of the session, about {calls} tool calls. "
-        "It reads your messages and each tool call with its arguments, not file contents or command output. "
-        "When the session no longer fits, guarded work stops and you start a new session; history is never cut. "
-        f"Ollama reserves this whole window when it loads the model: about {gpu:.1f} GB of GPU memory for a "
-        "Gemma 4 E4B reviewer. Larger limits use more memory and make reviews slower; if they do not fit, "
-        f"Ollama runs part of the model on the CPU. Hosted reviewers accept up to {limit * HOSTED_BYTES_PER_TOKEN:,} bytes."
-    )
+def gpu_gigabytes(limit):
+    """Graphics memory a Gemma 4 E4B reviewer uses: weights plus 16 KiB of attention cache per token."""
+    return 3.15 + limit * 16 / 1024 / 1024
