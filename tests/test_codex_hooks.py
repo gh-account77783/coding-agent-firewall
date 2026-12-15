@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -284,6 +285,38 @@ def test_overrides_are_invocation_only_and_native_routing_is_untouched(tmp_path)
     assert "dangerously" not in str(values)
 
 
+def test_hook_definitions_do_not_change_between_sessions(tmp_path):
+    # Codex trusts a hook by a hash of its definition: a per-session path would need trust at every launch.
+    first, second = (
+        next(v for v in hook_overrides(tmp_path / name / "hook-config.json") if v.startswith("hooks="))
+        for name in ("codex_one", "codex_two")
+    )
+    assert first == second and str(tmp_path) not in first
+
+
+@pytest.mark.parametrize("named", [True, False])
+def test_a_callback_reads_its_config_from_the_launch_environment(setup, tmp_path, named):
+    from coding_agent_firewall_proxy.harnesses.codex.hooks import hook_environment
+
+    path = tmp_path / "hook-config.json"
+    path.write_text(json.dumps(setup))
+    env = {k: v for k, v in os.environ.items() if k != "CODING_AGENT_FIREWALL_HOOK_CONFIG"}
+    result = subprocess.run(
+        [sys.executable, "-m", "coding_agent_firewall_proxy.harnesses.codex.hooks"]
+        + ["callback", "--event", "UserPromptSubmit"],
+        input=json.dumps(event(setup, "UserPromptSubmit", prompt="Say hello")),
+        capture_output=True,
+        text=True,
+        timeout=30,
+        env=hook_environment(path, env) if named else env,
+    )
+    output = json.loads(result.stdout)
+    if named:
+        assert output == {}
+    else:  # Without it nothing is recorded, so no tool can be released either.
+        assert output["decision"] == "block" and "did not name its hook configuration" in output["reason"]
+
+
 def test_overrides_record_subagent_lifecycle(tmp_path):
     hooks_value = next(v for v in hook_overrides(tmp_path / "hook-config.json") if v.startswith("hooks="))
     for name in ("SubagentStart", "SubagentStop"):
@@ -359,7 +392,9 @@ def test_hook_launcher_cleanup_and_resume_manifest(tmp_path, monkeypatch):
 
     monkeypatch.setattr(launching.subprocess, "Popen", Native)
     assert hook_launcher.launch_hooks(["codex.exe"], args, [], {"ORIGINAL": "preserved"}) == 7
-    assert captured["env"] == {"ORIGINAL": "preserved"}
+    # The owner's environment plus the one variable that names this session's hook config.
+    config_path = next((tmp_path / "state").iterdir()) / "hook-config.json"
+    assert captured["env"] == {"ORIGINAL": "preserved", "CODING_AGENT_FIREWALL_HOOK_CONFIG": str(config_path)}
     assert "--no-daemon" in captured["command"]
     assert "model_provider" not in str(captured["command"])
     assert "dangerously-bypass-hook-trust" not in str(captured["command"])

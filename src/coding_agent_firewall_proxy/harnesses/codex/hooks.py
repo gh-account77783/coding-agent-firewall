@@ -16,6 +16,7 @@ from ..components.hook_cli import (  # noqa: F401 - compatibility exports
     pending as pending,
     status_snapshot as status_snapshot,
 )
+from ..components.native_hooks import HOOK_CONFIG_ENV
 from ..components.native_hooks import (  # noqa: F401 - compatibility exports
     callback as callback,
     load_config as load_config,
@@ -31,6 +32,11 @@ def toml(value):
     if isinstance(value, list):
         return "[" + ",".join(toml(v) for v in value) + "]"
     return json.dumps(value)
+
+
+def hook_environment(config_path, env):
+    """The launch environment; Codex passes it to its command hooks, which read their config path from it."""
+    return {**env, HOOK_CONFIG_ENV: str(Path(config_path).resolve())}
 
 
 def hook_overrides(config_path):
@@ -72,8 +78,8 @@ def hook_overrides(config_path):
             "-m",
             "coding_agent_firewall_proxy.harnesses.codex.hooks",
             "callback",
-            "--config",
-            str(Path(config_path).resolve()),
+            # No --config: Codex trusts a hook by a hash of its definition, so a per-session
+            # path here would make every launch ask for trust again. See hook_environment.
             "--event",
             event,
         ]

@@ -49,6 +49,11 @@ All notable changes to this project are documented here. The format follows
   subagents (for example another Claude session) needs your approval: the firewall
   cannot follow that session.
 
+- Codex hooks stay trusted between sessions. Their commands contained a per-session
+  path, so Codex marked all but the review hook as modified at every new launch, and the
+  firewall refused every tool until you trusted them again. Trust them once more in
+  `/hooks` after this update.
+
 ### Changed
 
 - Codex subagent calls are identified by the thread Codex reports to the firewall's
