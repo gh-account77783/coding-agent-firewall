@@ -35,7 +35,7 @@ A subagent is a helper agent that the main agent starts for part of a task. The
 firewall treats it like this:
 
 - **Starting or instructing a subagent is an ordinary action.** Rules apply first:
-  the recommended "Start and instruct subagents" pack allows it (see below). Without
+  the pack "Starting subagents", ticked at first, allows it (see below). Without
   that pack, the reviewer sees it as a delegation and judges whether that task fits
   what you asked, then you decide if needed.
 - **Every tool call the subagent makes is checked like the main agent's.** Rules
@@ -67,11 +67,11 @@ firewall treats it like this:
 | Codex | `spawn_agent`, `followup_task`, `send_message` (and the older `send_input`, `resume_agent`) | Codex passes the instructions to a subagent encrypted, so the reviewer judges the task name and your instruction. Waiting for, listing or stopping subagents has no effect of its own. |
 | OpenCode 2.x | `subagent` (`sessionID` continues an existing one) | The `opencode`, `schedule` and `schedule_*` tools and the older `task` tool are denied: they start work the firewall cannot follow or that was never verified. |
 
-Two recommended permission packs cover subagents:
-- **Start and instruct subagents** allows the tools in the table (except Claude Code
+Two packs, both ticked in a first setup, cover subagents:
+- **Starting subagents** allows the tools in the table (except Claude Code
   `SendMessage`) without review. The subagent's own actions are still checked.
   Untick it if you want to approve each delegation yourself.
-- **Agent bookkeeping** allows the tools that only wait for, list or stop subagents
+- **To-do lists, plans, and waiting for or stopping subagents** allows the tools that only wait for, list or stop subagents
   and the session's background tasks.
 
 Rerun `coding-agent-firewall configure` to add them to saved packs. Without the

@@ -59,11 +59,9 @@ untrusted hooks are skipped, so startup does not prove coverage.
 
 When the reviewer needs your decision, Codex displays a native **Firewall
 approval** form in the same terminal. Like the Claude Code and OpenCode forms, it
-starts with what will run (`Run Bash: rm -rf build?`) and the reviewer's verdict,
-score and reason (or `Your rule: always ask me`); the exact action JSON and details
-follow. Use arrow keys to choose **Deny** or **Approve once** and press Enter. The form
-shows the actual PASS gate score when available and explains why confirmation is
-required (for example, operator `ask` mode or an advisory reviewer). This score is
+shows what will run
+(`Run Bash: git push?`), what the model thinks and why you are asked. If the first line had to
+shorten the action, every argument follows in full. Use arrow keys to choose **Deny** or **Approve once** and press Enter. The score is
 experimental, not a measured probability of safety. Deny is listed first. Cancel
 or Escape withholds the action; there is no session-wide approval option.
 Model BLOCK is a recommendation you can override for this exact action.

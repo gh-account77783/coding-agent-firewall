@@ -7,13 +7,12 @@ remain owned by OpenCode; model traffic does not pass through the firewall.
 
 ## Install and start
 
-Install this Python project in your environment, then install the pinned official
-CLI into the firewall's private tool directory. Node/npm is needed for this step:
+The firewall needs OpenCode version 2. If you have it, there is nothing to install. Otherwise
+this installs the pinned official CLI into the firewall's own folder; it needs Node/npm:
 
 ```powershell
-python -m pip install -e .
 coding-agent-firewall opencode setup
-coding-agent-firewall opencode --rules permissions.example.json --policy policy.example.md
+coding-agent-firewall opencode
 ```
 
 The setup command installs `@opencode/cli@2.2.5` locally, without changing your
@@ -59,10 +58,8 @@ experimental, not a measured probability of safety.
 
 ## Approve, resume and switch off
 
-A native **Firewall approval** form starts with the same two lines as the Codex
-and Claude Code forms: what will run and the reviewer's verdict, score and reason
-(or `Your rule: always ask me`). Below them it shows the exact action JSON, PASS gate
-score when available, why confirmation is required, the workspace and the approval ID. The full TUI offers only **Deny** and
+A native **Firewall approval** form shows what will run, what the model thinks and why you are
+asked. If the first line had to shorten the action, every argument follows in full. The full TUI offers only **Deny** and
 **Approve once**, with no custom-text answer. **Deny** is first. Select **Approve once** to
 release only that action. Esc, Deny, a custom answer such as Y, expired approval,
 changed policy or a newer user task withholds it. Chat Y/N does not approve tools.
@@ -124,16 +121,15 @@ model.
 
 ## Logs and state
 
-In a second terminal, from the same workspace:
+In a second terminal, from any folder:
 
 ```powershell
 coding-agent-firewall opencode status --watch
 ```
 
-The command prints the durable log path again, so it need not be copied before
-the TUI starts. Add the same `--state-dir` or `--workspace` if customized.
-`backend.log` records decisions, native form lifecycle and local supervisor HTTP
-status. Coding-provider HTTP requests stay inside OpenCode and are not logged here. Exact actions, human decisions and reported outcomes are in
+This shows [one line per decision](../README.md#watch-every-decision-live). Add the same
+`--state-dir` if customized. `coding-agent-firewall opencode status log`, from the project
+folder, prints the technical log: native form lifecycle and local supervisor HTTP status. Coding-provider HTTP requests stay inside OpenCode and are not logged here. Exact actions, human decisions and reported outcomes are in
 per-native-session SQLite journals under the printed `sessions` directory.
 
 Defaults are under `%LOCALAPPDATA%\CodingAgentFirewall\opencode` on Windows,
@@ -168,7 +164,7 @@ validation work. This is not a claim that all OpenCode surfaces are protected.
 The native before-tool hook covers individual proposed tools, even ones without
 their own permission check, including those of subagents in child sessions, which
 are reported under the root conversation. The `opencode` and `schedule` tools of
-older versions stay denied. It does not provide atomic approval of an entire
+older versions stay denied, and so do `schedule_*` and `task`. It does not provide atomic approval of an entire
 model response: a declined sibling does not undo earlier tool effects. Code Mode
 cells with unknown effects require human review; native nested calls are also
 subject to the registered hook. Background process input and actions outside

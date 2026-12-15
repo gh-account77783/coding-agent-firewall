@@ -1,7 +1,7 @@
 # Selecting a reviewer
 
-Reviewer selection is separate from the coding model. Local Ollama remains the default. Claude Code, Codex and
-OpenCode share the same review service,
+The reviewer is the model that checks actions. It is separate from the model that writes your code. Claude Code,
+Codex and OpenCode share the same review service,
 deterministic rules, journal and approval contracts.
 
 | State | Meaning | REVIEW calls |
@@ -20,7 +20,7 @@ A lower gate runs more actions without asking, including more you would refuse.
 Calibration is OFF by default.
 This is not a calibrated probability of safety. Model-written confidence is never
 substituted for token probabilities. Custom output contracts are deferred.
-Gemma remains the default; no model is automatically selected or downloaded.
+No model is selected or downloaded automatically.
 
 ## Which reviewers can approve automatically
 
@@ -101,27 +101,22 @@ the newest release. Broken interception cannot be repaired by a human-only revie
 
 ## Setup and selection
 
-Install the local reviewer yourself; `gemma4:e4b` is the default:
+Setup lists the models you have installed and can download another one. To do it yourself:
 
-```powershell
+```shell
 ollama pull gemma4:e4b
 ```
 
-Setup recommends **gatepost-e4b**, a Gemma 4 E4B fine-tune made for this firewall
-([model card](https://huggingface.co/Gaurav77783/gatepost-e4b), Apache 2.0). It is a
-5.3 GB text-only download and at the default 48K context uses about 4 GB of GPU memory
-plus about 3 GB of system RAM, or about 7 GB of RAM without a GPU:
+[`official77783/gatepost-e4b`](https://huggingface.co/Gaurav77783/gatepost-e4b) is a Gemma 4
+E4B model that we trained for this project. It is a 5.3 GB text-only download and at the 48K
+session size uses about 4 GB of GPU memory plus about 3 GB of system RAM, or about 7 GB of RAM
+without a GPU. It is used exactly like every other model.
 
-```powershell
-ollama pull official77783/gatepost-e4b
-```
+Other Ollama chat models work too; see the measurements above before letting one run actions
+on its own. Check model licenses and hardware requirements before downloading. Embedding
+models cannot act as reviewers.
 
-Other Ollama chat models work too; see the measurements above before relying on
-one for automatic approval. Review model licenses and hardware requirements
-before downloading. Embedding-only models cannot act as reviewers.
-
-With the firewall's Python environment activated, inspect a selection without
-loading model weights or generating an answer:
+Inspect a selection without loading model weights or generating an answer:
 
 ```powershell
 coding-agent-firewall reviewer check --supervisor-model qwen3:8b
@@ -179,54 +174,42 @@ Model recommendations need separate maintainer quality evaluations. The runtime 
 [security boundaries](../SECURITY.md).
 
 
-## Optional hosted API-key review
+## Online services
 
-Explicitly selecting mistral, bedrock or openai-compatible permits sending
-operator policy, retained user instructions/history and exact proposed tool
-arguments to that provider. These can contain private code or secrets. No action
-redaction or history truncation silently changes what is reviewed. Provider data
-handling and billing policies apply. Native launches print a hosted-data warning;
-your coding provider/login and native permission checks remain separate.
+Choosing an online service permits sending your policy, your instructions, the session's
+earlier actions and the exact proposed action to it. These can contain private code or
+secrets. Nothing is redacted or shortened without telling you. The service's data handling and
+billing apply. Your coding agent's own login and permission checks stay separate.
 
-The shared adapter uses documented OpenAI-compatible Chat Completions with
-Bearer-key authentication. This is a common interface, not a universal standard
-for every vendor. Native Anthropic/Gemini APIs, SigV4 and vendors requiring a
-different authentication header are outside this adapter. No LiteLLM, OpenAI SDK
-or AWS SDK is required. See [Bedrock's official interface](https://docs.aws.amazon.com/bedrock/latest/userguide/inference-chat-completions.html)
-and [Mistral's API](https://docs.mistral.ai/api).
+There is one option for all services: `openai-compatible`. It uses the Chat Completions API
+with a Bearer key, so you need an HTTPS address, a model name and a key:
 
-Store keys in your operator environment or an explicitly selected private dotenv
-file. Defaults are MISTRAL_API_KEY, AMAZON_BEDROCK_API_KEY (also accepts
-AWS_BEARER_TOKEN_BEDROCK), and SUPERVISOR_API_KEY for a generic endpoint.
-The --supervisor-key-env MY_REVIEW_KEY option selects a variable NAME, allowing
-a dedicated reviewer key. Never pass the key value on the command line.
+| Service | Address |
+| --- | --- |
+| OpenAI | `https://api.openai.com/v1` |
+| [Mistral](https://docs.mistral.ai/api) | `https://api.mistral.ai/v1` |
+| [AWS Bedrock](https://docs.aws.amazon.com/bedrock/latest/userguide/inference-chat-completions.html) with an API key | `https://bedrock-mantle.us-east-1.api.aws/v1`, with your region |
 
-For example, with your environment activated and the matching key in .env:
+Services that need another kind of sign-in, such as AWS SigV4, are not supported.
 
-```powershell
-coding-agent-firewall reviewer check --supervisor-provider mistral --supervisor-model ministral-3b-2512 --supervisor-env-file .env
-coding-agent-firewall opencode --supervisor-provider mistral --supervisor-model ministral-3b-2512 --supervisor-env-file .env
+**Claude models cannot be the reviewer yet.** The firewall needs a probability score to decide
+when an action can run without asking you, and Anthropic's API does not provide one.
+
+Setup stores the key in your operating system's password store, or remembers the name of an
+environment variable that holds it. The default name is `SUPERVISOR_API_KEY`. Never pass the
+key itself on the command line. For one session:
+
+```shell
+coding-agent-firewall claude --supervisor-provider openai-compatible --supervisor-url https://api.mistral.ai/v1 --supervisor-model ministral-3b-2512 --supervisor-key-env MY_REVIEW_KEY
 ```
 
-Bedrock uses the API-key-compatible Mantle endpoint by default:
+Version 0.1.0 had separate `mistral` and `bedrock` options. Saved settings that use them are
+converted when they are read. A key that was typed into setup for them has to be entered again
+with `configure`, and sessions started with them cannot be resumed.
 
-```powershell
-coding-agent-firewall codex --supervisor-provider bedrock --supervisor-model minimax.minimax-m2.5 --supervisor-region us-east-1 --supervisor-env-file .env
-```
-
-For another compatible vendor, supply its operator-approved HTTPS base URL:
-
-```powershell
-coding-agent-firewall codex --supervisor-provider openai-compatible --supervisor-url https://PROVIDER.example/v1 --supervisor-model MODEL --supervisor-env-file .env
-```
-
-These are configuration examples and functional integration profiles, not model
-quality recommendations. The native launchers save provider/model/URL/region and
-credential references, never key values. Subsequent OpenCode launches and guarded
-Codex resume retain that selection. Changing providers clears inherited endpoint,
-model, format and custom key-variable selections unless explicitly supplied for
-the new provider. Key rotation in the selected file takes effect on a later
-review; protect that file and operator settings against agent modification.
+The launchers save the address, the model and where the key is, never the key. A key belongs to
+one address: changing the address asks for the key again. A changed key takes effect at the
+next check.
 
 Native clients do not automatically read the coding workspace's .env.
 The --supervisor-env-file option is an explicit operator choice, read only for the
@@ -234,16 +217,15 @@ selected reviewer credential; it is not loaded into the coding process environme
 A selected variable in that explicit file takes precedence over the same variable
 in the process environment, so a separate review-key file can override a coding key.
 The launchers also read SUPERVISOR_PROVIDER, SUPERVISOR_ENV_FILE,
-SUPERVISOR_KEY_ENV, SUPERVISOR_REGION and SUPERVISOR_FORMAT from your environment.
+SUPERVISOR_KEY_ENV and SUPERVISOR_FORMAT from your environment.
 
 The reviewer check command performs no inference. For hosted profiles it validates
 local configuration/key availability, NOT authentication or model availability.
 Actual review records the returned model and token usage. Model aliases/server
 metadata are not cryptographic identity guarantees.
 
-Mistral defaults to json_schema; Bedrock and generic profiles default to
-json_object. An endpoint needing another supported mode can use
---supervisor-format json_schema, json_object or text. Text mode still demands a
+The test in setup finds the answer format a service accepts. Without the test, json_object is
+used; --supervisor-format selects json_schema, json_object or text. Text mode still demands a
 strict two-line PASS/BLOCK response (strict decision/reason JSON is also accepted). There are no automatic format retries or
 provider/model fallbacks. Extra fields, refusals, tool calls, truncated answers and
 invalid/missing token usage do not become recommendations.
