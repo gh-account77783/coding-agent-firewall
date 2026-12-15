@@ -5,37 +5,71 @@ from __future__ import annotations
 import sys
 from collections.abc import Sequence
 
-USAGE = """usage: coding-agent-firewall COMMAND [options]
+USAGE = """usage: coding-agent-firewall [COMMAND] [options]
 
-Review AI coding-agent tool calls with your rules, a reviewer model and your approval.
+Checks what your AI coding agent does before it does it.
 
-Commands:
-  setup        Full first-time configuration
-  configure    Revisit every setup choice
-  doctor       Check configuration and reviewer availability
-  info         Show settings, file locations and commands
-  claude       Launch Claude Code with the firewall in its native hooks
-  codex        Launch Codex with the firewall in its native hooks
-  opencode     Launch OpenCode with the firewall plugin
-  reviewer     Check a reviewer model (reviewer check --help)
+Start here:
+  coding-agent-firewall            Set up the first time; then choose what to start
 
-Run 'coding-agent-firewall COMMAND --help' for a command's options.
+Start an agent with the firewall, from your project folder:
+  claude                           Claude Code
+  codex                            Codex
+  opencode                         OpenCode
+  claude resume [ID]               Continue an earlier session (also: codex, opencode)
+
+Watch decisions live, from a second terminal:
+  claude hooks status --watch      also: codex hooks status --watch
+  opencode status --watch
+
+Settings:
+  setup                            Answer the five setup questions
+  configure                        See your choices and change any of them
+  doctor                           Check that everything works
+  info                             Show where settings, rules and sessions are stored
+  reviewer check                   Show what the chosen model can do
+
+Run 'coding-agent-firewall COMMAND --help' for the options of a command.
 """
+AGENT_COMMANDS = ("claude", "codex", "opencode")
+
+
+def starts_agent(rest):
+    """Whether these arguments start a new session with the saved settings, so setup has to come first."""
+    own = rest[: rest.index("--")] if "--" in rest else rest
+    other = ("hooks", "status", "setup", "resume", "--help", "-h", "--check", "--firewall", "--rules", "--policy")
+    return not any(value.split("=", 1)[0] in other or value.startswith("--supervisor-") for value in own)
 
 
 def main(argv: Sequence[str] | None = None) -> None:
     actual = list(argv) if argv is not None else sys.argv[1:]
     command, rest = (actual[0], actual[1:]) if actual else (None, [])
+    if command is None:
+        from .onboarding import home, interactive
+
+        if interactive():
+            command = home()
+            if command == ":quit":
+                raise SystemExit(0)
     # Native launchers and setup are dispatched BEFORE any dotenv loading, so a
     # file in an untrusted coding workspace cannot select operator configuration.
     if command == "info":
         from .info import main as info_main
 
         raise SystemExit(info_main(rest))
-    if command in ("setup", "configure", "doctor"):
+    if command in ("setup", "configure"):
         from .onboarding import main as onboarding_main
 
-        raise SystemExit(onboarding_main(actual))
+        raise SystemExit(onboarding_main([command, *rest]))
+    if command == "doctor":
+        from .doctor import main as doctor_main
+
+        raise SystemExit(doctor_main(rest))
+    if command in AGENT_COMMANDS and starts_agent(rest):
+        from .onboarding import ready_to_launch
+
+        if not ready_to_launch():
+            raise SystemExit(1)
     if command == "claude":
         from .harnesses.claude_code.launcher import main as claude_main
 

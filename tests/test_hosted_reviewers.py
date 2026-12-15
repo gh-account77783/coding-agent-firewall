@@ -39,13 +39,12 @@ class HostedFixture:
         return httpx.Response(self.status, json=self.body)
 
 
-def config(provider="mistral"):
+def config():
     return {
-        "supervisor_provider": provider,
+        "supervisor_provider": "openai-compatible",
         "supervisor_model": "fixture",
-        "supervisor_region": "us-east-1",
         "supervisor_key_env": "REVIEWER_KEY",
-        **({"supervisor_url": "https://operator.example/v1"} if provider == "openai-compatible" else {}),
+        "supervisor_url": "https://operator.example/v1",
     }
 
 
@@ -67,8 +66,7 @@ def evaluate(fixture, settings=None, inspect=None):
     return asyncio.run(run())
 
 
-@pytest.mark.parametrize("provider", ["mistral", "bedrock", "openai-compatible"])
-def test_shared_chat_transport_is_advisory_and_credential_isolated(provider):
+def test_shared_chat_transport_is_advisory_and_credential_isolated():
     fixture = HostedFixture()
 
     def inspect(reviewer, result, prompt):
@@ -81,7 +79,7 @@ def test_shared_chat_transport_is_advisory_and_credential_isolated(provider):
         assert not replace(result, pass_score=1, calibrated_score=1, calibration_id="made-up").auto_pass
         assert "review-only-key" not in str(reviewer.deployment) + str(result.record()) + request.content.decode()
 
-    evaluate(fixture, config(provider), inspect)
+    evaluate(fixture, config(), inspect)
 
 
 @pytest.mark.parametrize("status", [401, 403, 429, 500, 302])
@@ -157,11 +155,12 @@ def test_reported_overflow_is_not_a_human_override():
         "http://api.mistral.ai/v1",
         "https://key:secret@api.mistral.ai/v1",
         "https://api.mistral.ai/v1?key=secret",
-        "https://other.example/v1",
+        "https://api.anthropic.com/v1",
+        "",
         "https://api.mistral.ai:secret/v1",
     ],
 )
-def test_typed_profile_cannot_send_its_key_to_another_destination(url):
+def test_an_unusable_address_is_refused_before_any_request(url):
     with pytest.raises(ValueError):
         create_reviewer(None, {**config(), "supervisor_url": url})
 
@@ -201,31 +200,31 @@ def test_explicit_operator_secret_file_is_read_without_environment_mutation(tmp_
 
 def test_provider_switch_drops_old_endpoint_model_key_reference_and_format():
     previous = {
-        "supervisor_provider": "mistral",
+        "supervisor_provider": "openai-compatible",
         "supervisor_url": "https://api.mistral.ai/v1",
         "supervisor_model": "old-model",
         "supervisor_key_env": "OLD_MISTRAL_KEY",
         "supervisor_format": "json_schema",
     }
-    args = SimpleNamespace(supervisor_provider="bedrock", supervisor_model="new-bedrock-model")
+    args = SimpleNamespace(supervisor_provider="ollama", supervisor_model="new-model")
     selected = {**extra_settings(args, previous, {}), **base_settings(args, previous, {})}
     assert selected["supervisor_key_env"] == "" and selected["supervisor_format"] == ""
     assert selected["supervisor_url"] != previous["supervisor_url"]
-    assert selected["supervisor_model"] == "new-bedrock-model"
+    assert selected["supervisor_model"] == "new-model"
 
 
 def test_resume_retains_operator_references_without_storing_secret_values(tmp_path):
     previous = {**config(), "supervisor_env_file": str(tmp_path / "operator.env")}
     args = SimpleNamespace()
     selected = {**extra_settings(args, previous, {}), **base_settings(args, previous, {})}
-    assert selected["supervisor_provider"] == "mistral" and selected["supervisor_model"] == "fixture"
+    assert selected["supervisor_provider"] == "openai-compatible" and selected["supervisor_model"] == "fixture"
     assert selected["supervisor_key_env"] == "REVIEWER_KEY"
     assert selected["supervisor_env_file"] == previous["supervisor_env_file"]
 
 
 def test_custom_endpoint_text_mode_keeps_strict_json_parse_without_format_retry():
     fixture = HostedFixture()
-    result = evaluate(fixture, {**config("openai-compatible"), "supervisor_format": "text"})
+    result = evaluate(fixture, {**config(), "supervisor_format": "text"})
     assert result.recommendation == "PASS" and not result.auto_pass
     assert "response_format" not in loads(fixture.requests[0].content) and len(fixture.requests) == 1
 
@@ -244,7 +243,7 @@ def test_redirect_cannot_forward_review_key_even_if_client_defaults_follow():
             assert result.recommendation is None
 
     asyncio.run(run())
-    assert len(calls) == 1 and calls[0].url.host == "api.mistral.ai"
+    assert len(calls) == 1 and calls[0].url.host == "operator.example"
 
 
 @pytest.mark.parametrize("harness", ["codex", "opencode"])

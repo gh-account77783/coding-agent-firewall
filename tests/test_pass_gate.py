@@ -14,6 +14,7 @@ from coding_agent_firewall_proxy.reviewers.advisory import CompatibilityError
 from coding_agent_firewall_proxy.reviewing import approval_feedback
 from codex_approval_helpers import Dialog
 from test_codex_hooks import Reviewer, allowed, event, prompt, setup  # noqa: F401  (fixture)
+from setup_helpers import LOCAL, REST, RULES, isolate, run_setup
 
 
 @pytest.fixture(autouse=True)
@@ -115,28 +116,16 @@ def choices(monkeypatch, picks):
     return shown
 
 
-def test_setup_asks_for_the_gate_only_in_auto_mode(monkeypatch, capsys):
-    shown = choices(monkeypatch, {"Reviewed actions": "auto", "Automatic approval gate": "0.95"})
-    draft = {}
-    onboarding.approval_step(draft)
-    assert draft["supervisor_approval_mode"] == "auto" and draft["supervisor_pass_gate"] == "0.95"
-    options, names, default = shown["Automatic approval gate"]
-    assert default == "0.92" and "Recommended" in names["0.92"]
-    assert "0.5" in options
-    assert "gate" in capsys.readouterr().out.lower()
-
-    shown = choices(monkeypatch, {"Reviewed actions": "ask"})
-    draft = {"supervisor_pass_gate": "0.8"}
-    onboarding.approval_step(draft)
-    assert "Automatic approval gate" not in shown and draft["supervisor_pass_gate"] == "0.8"
-
-
-def test_setup_accepts_a_typed_gate(monkeypatch):
-    choices(monkeypatch, {"Reviewed actions": "auto", "Automatic approval gate": "Enter another value"})
-    monkeypatch.setattr(onboarding, "required", lambda label, default="": "0.88")
-    draft = {}
-    onboarding.approval_step(draft)
-    assert draft["supervisor_pass_gate"] == "0.88"
+def test_setup_asks_for_the_limit_only_when_confident_actions_may_run(monkeypatch, tmp_path):
+    isolate(monkeypatch, tmp_path)
+    auto = [("When should", "auto"), ("How sure", ":other"), ("Which limit", "0.88")]
+    saved, seen = run_setup(monkeypatch, [*LOCAL, *RULES, REST[0], *auto, *REST[2:]])
+    assert saved["supervisor_approval_mode"] == "auto" and saved["supervisor_pass_gate"] == "0.88"
+    notes = {option.value: option.note for option in seen.last("How sure")["options"]}
+    assert "risk" in notes["0.5"] and "ecommended" not in " ".join(notes.values())
+    answers = [("Your choices", "mode"), ("When should", "ask"), ("Your choices", "save")]
+    saved, _ = run_setup(monkeypatch, answers, review=True)
+    assert saved["supervisor_approval_mode"] == "ask"
 
 
 def test_approval_text_shows_the_gate_in_force():

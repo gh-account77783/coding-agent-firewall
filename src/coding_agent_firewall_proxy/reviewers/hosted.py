@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import re
-
 import httpx
 
 from ..contracts import (
@@ -21,40 +19,24 @@ from .advisory import CompatibilityError
 from .scoring import parse_review
 
 
-PROVIDERS = ("ollama", "mistral", "bedrock", "openai-compatible")
+PROVIDERS = ("ollama", "openai-compatible")
 
 
-def endpoint(provider, url, region):
-    if not re.fullmatch(r"[a-z0-9-]{1,40}", region):
-        raise CompatibilityError("Invalid reviewer region.")
-    # An inherited local default is not a hosted provider endpoint.
-    if url == "http://127.0.0.1:11434":
-        url = None
+def endpoint(url):
+    """The validated HTTPS base URL of an OpenAI-compatible service."""
     if not url:
-        url = (
-            "https://api.mistral.ai/v1"
-            if provider == "mistral"
-            else f"https://bedrock-mantle.{region}.api.aws/v1"
-            if provider == "bedrock"
-            else None
-        )
-    if not url:
-        raise CompatibilityError("An OpenAI-compatible reviewer requires an explicit HTTPS base URL.")
+        raise CompatibilityError("An online reviewer needs the HTTPS address of the service.")
     try:
         parsed = httpx.URL(url)
     except (httpx.InvalidURL, TypeError):
-        raise CompatibilityError("Invalid hosted reviewer URL; no request was sent.") from None
+        raise CompatibilityError("Invalid online reviewer address; no request was sent.") from None
     if parsed.scheme != "https" or not parsed.host or parsed.userinfo or parsed.query or parsed.fragment:
-        raise CompatibilityError("Hosted reviewer URL must be HTTPS without credentials, query or fragment.")
-    if provider == "mistral" and (
-        parsed.host != "api.mistral.ai" or parsed.path.rstrip("/") != "/v1" or parsed.port not in (None, 443)
-    ):
-        raise CompatibilityError("The Mistral profile accepts only its official HTTPS endpoint.")
-    if provider == "bedrock":
-        hosts = {f"bedrock-mantle.{region}.api.aws", f"bedrock-runtime.{region}.amazonaws.com"}
-        paths = {"/v1", "/openai/v1"} if parsed.host.startswith("bedrock-mantle.") else {"/openai/v1"}
-        if parsed.host not in hosts or parsed.path.rstrip("/") not in paths or parsed.port not in (None, 443):
-            raise CompatibilityError("The Bedrock profile requires its official region-matching HTTPS endpoint.")
+        raise CompatibilityError("The address must start with https:// and contain no password, query or fragment.")
+    if parsed.host == "api.anthropic.com":
+        raise CompatibilityError(
+            "Claude models cannot be the reviewer yet. The firewall needs a probability score to decide when an "
+            "action can run without asking you, and Anthropic's API does not provide one."
+        )
     return str(parsed).rstrip("/")
 
 
@@ -66,7 +48,6 @@ class HostedSupervisor:
         provider,
         model,
         url,
-        region,
         key_reader,
         output_format=None,
         timeout=REVIEW_TIMEOUT_SECONDS,
@@ -75,11 +56,11 @@ class HostedSupervisor:
     ):
         if not isinstance(model, str) or not model.strip() or model == "gemma4:e4b":
             raise CompatibilityError("Select an explicit hosted reviewer model with --supervisor-model.")
-        self.url = endpoint(provider, url, region)
+        self.url = endpoint(url)
         self.client, self.provider, self.model = client, provider, model
         self.key_reader, self.timeout = key_reader, timeout
         self.request_scores = request_scores
-        self.output_format = output_format or ("json_schema" if provider == "mistral" else "json_object")
+        self.output_format = output_format or "json_object"
         if self.output_format not in {"json_schema", "json_object", "text"}:
             raise CompatibilityError("Reviewer format must be json_schema, json_object or text.")
         self.byte_limit = input_token_limit * HOSTED_BYTES_PER_TOKEN
@@ -88,7 +69,6 @@ class HostedSupervisor:
             "provider": provider,
             "model": model,
             "endpoint": self.url,
-            "region": region if provider == "bedrock" else None,
             "mode": "unavailable",
             "configured": False,
             "metadata_verified": False,
@@ -118,7 +98,7 @@ class HostedSupervisor:
             self.deployment.update(
                 mode="unavailable",
                 configured=False,
-                status_reason="Reviewer credential unavailable; check the selected environment variable or operator secret file.",
+                status_reason="The API key could not be read. Check the environment variable you chose, or run configure to set the key.",
             )
             return None
 

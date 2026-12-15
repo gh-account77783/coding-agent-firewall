@@ -6,28 +6,17 @@ from pathlib import Path
 
 import pytest
 
-from coding_agent_firewall_proxy import onboarding, settings
+from coding_agent_firewall_proxy import settings
 from coding_agent_firewall_proxy.contracts import Action, FirewallError
 from coding_agent_firewall_proxy.permission_packs import PACKS, apply_packs, recommended_packs, selected_packs
 from coding_agent_firewall_proxy.rules import DEFAULT_RULES, Policy, validate_rules
 from coding_agent_firewall_proxy.tool_effects import contract_for
+from setup_helpers import DEFAULT, LOCAL, REST, RULES, isolate, run_setup
 
 
 @pytest.fixture(autouse=True)
 def isolated_settings(tmp_path, monkeypatch):
-    # Never touch the operator's real configuration directory.
-    monkeypatch.setenv("CODING_AGENT_FIREWALL_CONFIG_DIR", str(tmp_path / "config"))
-    for variable in settings.FIELDS.values():
-        monkeypatch.delenv(variable, raising=False)
-    monkeypatch.setattr(onboarding, "local_models", lambda url: ["llama3.2:1b"])
-    # Setup must not depend on whether this machine has Claude Code installed.
-    from coding_agent_firewall_proxy.contracts import FirewallError as _NotFound
-    from coding_agent_firewall_proxy.harnesses.claude_code import launcher as _claude
-
-    def _no_claude(path=None):
-        raise _NotFound("not installed in tests")
-
-    monkeypatch.setattr(_claude, "command_for", _no_claude)
+    isolate(monkeypatch, tmp_path)
 
 
 def call(name, **arguments):
@@ -347,28 +336,16 @@ def test_new_effect_contracts():
     assert contract_for(call("NotebookEdit", notebook_path="x"), {})["capability"] == "unknown"
 
 
-def test_setup_recommends_packs_and_reconfigure_preselects_current(monkeypatch, tmp_path):
-    from test_onboarding import answers
+def test_setup_ticks_recommended_packs_first_and_the_saved_ones_later(monkeypatch):
+    def saved():
+        return json.loads(Path(settings.load_settings()["rules"]).read_text())
 
-    seen = []
+    _, seen = run_setup(monkeypatch, [*LOCAL, ("What may always run", DEFAULT), RULES[1], *REST])
+    assert seen.last("What may always run")["current"] == recommended_packs() == selected_packs(saved())
 
-    def packs(titles, default):
-        seen.append(list(default))
-        return list(default)
+    def change(packs):
+        answers = [("Your choices", "packs"), ("What may always run", packs), RULES[1], ("Your choices", "save")]
+        return run_setup(monkeypatch, answers, review=True)[1].last("What may always run")["current"]
 
-    monkeypatch.setattr(onboarding, "choose_packs", packs)
-    pending = answers(monkeypatch, ["claude", "", "1", "", "llama3.2:1b", "1", "1", "1", "", "Y"])
-    assert onboarding.wizard() == 0
-    assert list(pending) == []
-    saved = json.loads(Path(settings.load_settings()["rules"]).read_text())
-    assert selected_packs(saved) == recommended_packs()
-    assert seen[-1] == recommended_packs()
-    # Reconfigure shows the saved selection; the user narrows it.
-    monkeypatch.setattr(
-        onboarding, "choose_packs", lambda titles, default: seen.append(list(default)) or ["agent-state"]
-    )
-    pending = answers(monkeypatch, ["", "", "1", "", "llama3.2:1b", "1", "1", "1", "", "Y"])
-    assert onboarding.wizard() == 0
-    assert seen[-1] == recommended_packs()
-    saved = json.loads(Path(settings.load_settings()["rules"]).read_text())
-    assert selected_packs(saved) == ["agent-state"]
+    assert change(["agent-state"]) == recommended_packs() and selected_packs(saved()) == ["agent-state"]
+    assert change(DEFAULT) == ["agent-state"] and selected_packs(saved()) == ["agent-state"]
