@@ -16,7 +16,7 @@ Start an agent with the firewall, from your project folder:
   claude                           Claude Code
   codex                            Codex
   opencode                         OpenCode
-  claude resume [ID]               Continue an earlier session (also: codex, opencode)
+  claude resume [ID]               Continue an earlier session (also: codex; opencode needs the ID)
 
 Watch decisions live, from a second terminal:
   claude hooks status --watch      also: codex hooks status --watch

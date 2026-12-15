@@ -246,18 +246,18 @@ def main(argv):
         prog="coding-agent-firewall claude",
         description="Launch installed Claude Code with firewall hooks. Pass Claude Code's own arguments after --.",
     )
-    parser.add_argument("--firewall", choices=("on", "off"), default="on")
+    parser.add_argument(
+        "--firewall", choices=("on", "off"), default="on", help="off starts the agent without the firewall"
+    )
     parser.add_argument("--claude-path", help="installed claude executable")
     parser.add_argument(
-        "--check", action="store_true", help="read-only install, rules and reviewer checks; starts nothing"
+        "--check", action="store_true", help="check the agent, your rules and the model; starts nothing"
     )
-    parser.add_argument(
-        "--state-dir", default=str(default_state_dir()), help="operator-owned root for guarded conversations"
-    )
-    parser.add_argument("--rules", help="operator permissions JSON; live reloaded")
-    parser.add_argument("--policy", help="operator policy Markdown; live reloaded")
-    parser.add_argument("--supervisor-url", help="reviewer base URL (or inherited SUPERVISOR_URL)")
-    parser.add_argument("--supervisor-model", help="reviewer model; the coding model remains Claude Code's choice")
+    parser.add_argument("--state-dir", default=str(default_state_dir()), help="folder for the session records")
+    parser.add_argument("--rules", help="rules file for this session")
+    parser.add_argument("--policy", help="policy file for this session")
+    parser.add_argument("--supervisor-url", help="address of the checking model")
+    parser.add_argument("--supervisor-model", help="model that checks the actions, for this session")
     from ...reviewers.factory import add_arguments
 
     add_arguments(parser)

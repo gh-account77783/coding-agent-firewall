@@ -251,7 +251,9 @@ def main(argv):
         prog="coding-agent-firewall codex",
         description="Launch installed Codex with native ChatGPT login and official tool hooks.",
     )
-    parser.add_argument("--firewall", choices=("on", "off"), default="on")
+    parser.add_argument(
+        "--firewall", choices=("on", "off"), default="on", help="off starts the agent without the firewall"
+    )
     parser.add_argument(
         "--integration",
         choices=("hooks",),
@@ -260,16 +262,14 @@ def main(argv):
     )
     parser.add_argument("--codex-path", help="installed Codex executable or official npm shim")
     parser.add_argument(
-        "--check", action="store_true", help="read-only native CLI/login and supervisor metadata checks; no inference"
+        "--check", action="store_true", help="check the agent, your rules and the model; starts nothing"
     )
-    parser.add_argument(
-        "--state-dir", default=str(default_state_dir()), help="operator-owned root for guarded conversations"
-    )
+    parser.add_argument("--state-dir", default=str(default_state_dir()), help="folder for the session records")
     parser.add_argument("--firewall-session", help="existing firewall session, paired with native resume <id>")
-    parser.add_argument("--rules", help="operator permissions JSON; live reloaded")
-    parser.add_argument("--policy", help="operator policy Markdown; live reloaded")
-    parser.add_argument("--supervisor-url", help="reviewer base URL (or inherited SUPERVISOR_URL)")
-    parser.add_argument("--supervisor-model", help="reviewer model; coding model remains Codex's choice")
+    parser.add_argument("--rules", help="rules file for this session")
+    parser.add_argument("--policy", help="policy file for this session")
+    parser.add_argument("--supervisor-url", help="address of the checking model")
+    parser.add_argument("--supervisor-model", help="model that checks the actions, for this session")
     from ...reviewers.factory import add_arguments
 
     add_arguments(parser)

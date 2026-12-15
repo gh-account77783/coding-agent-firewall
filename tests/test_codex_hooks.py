@@ -430,7 +430,7 @@ def test_operator_can_recover_config_path_without_startup_output(tmp_path, capsy
             {"integration": "hooks", "session": "pilot", "native_session": "native-fixture", "workspace": str(tmp_path)}
         )
     )
-    assert main(["list", "--state-dir", str(tmp_path)]) == 0
+    assert main(["list", "--json", "--state-dir", str(tmp_path)]) == 0
     row = json.loads(capsys.readouterr().out)
     assert row["session"] == "pilot"
     assert row["config"] == str(folder / "hook-config.json")
