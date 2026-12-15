@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from ..contracts import ContextFull, Review
+from ..contracts import Review, session_full
 from ..token_count import conservative_count
 from .scoring import MISSING_SCORE, parse_review
 
@@ -57,10 +57,5 @@ class ByteBudget:
     def count(self, messages: list[dict]) -> int:
         count = conservative_count(messages)
         if count > self.limit:
-            raise ContextFull(
-                "Supervisor context budget refused: conservative byte fallback "
-                f"count={count:,} (UTF-8 message bytes + 1,024 reserve), limit={self.limit:,}. "
-                "This is NOT a measured token count. Reduce supplied context or select a "
-                "supported exact-accounting model. No history was truncated."
-            )
+            raise session_full(count, self.limit, exact=False)
         return count

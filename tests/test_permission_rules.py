@@ -284,7 +284,7 @@ def test_codex_confirm_rule_asks_human_without_model(tmp_path):
             await asyncio.sleep(0.01)
         saved = next(iter(dialog.requests.values()))
         assert "NOT REVIEWED (your rule)" in saved["review_summary"]
-        assert "Always ask me" in saved["confirmation_cause"]
+        assert "always ask you" in saved["confirmation_cause"]
         dialog.answer(saved["id"], True)
         assert allowed(await task)
 

@@ -422,6 +422,14 @@ def test_the_session_size_page_says_what_happens_when_it_is_full(monkeypatch):
     assert "about 100 actions" in notes[49_152] and "3.9 GB" in notes[49_152]
 
 
+def test_the_session_size_is_honest_about_models_that_are_counted_cautiously(monkeypatch):
+    rows = installed("llama3.2:1b", details={"family": "llama"})
+    monkeypatch.setattr(ollama_library, "installed_models", lambda url: rows)
+    _, seen = run_setup(monkeypatch, [*LOCAL, *RULES, *REST])
+    notes = {option.value: option.note for option in seen.last("How long can a session")["options"]}
+    assert "about 30 actions" in notes[49_152]
+
+
 # Starting ------------------------------------------------------------------------------------------
 
 

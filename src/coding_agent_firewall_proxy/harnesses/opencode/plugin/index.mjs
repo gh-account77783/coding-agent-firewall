@@ -138,10 +138,10 @@ export async function setup(ctx, config, send = data => bridge(config, data)) {
         let settled = false, failure, answer;
         const prompt = {
           header: "Firewall approval",
-          // Same first lines as the Codex and Claude Code forms, then the details.
-          question: `${result.headline ? result.headline + "\n" : ""}Approve once = run once. Deny or Esc = deny. Chat Y/N does not answer this form.\n\nExact pending action (JSON):\n${resource}\n${result.review_summary ?? "Supervisor recommendation: " + (result.recommendation ?? "uncertain")}\nReason: ${result.reason}\nWorkspace: ${config.workspace}\nFirewall approval ${batch}. Approving releases only this action; native permissions still apply.`,
-          options: [{ label: "Deny", description: "Withhold this exact action" },
-                    { label: "Approve once", description: "Release this exact action once" }],
+          // Same text as the Codex form; the exact JSON is shown if the bridge sent no text.
+          question: `${result.headline ?? "Run this action?"}\nApprove once = run it this one time. Deny or Esc = block it. Typing yes in the chat does nothing.\n\n${result.details ?? "Everything this action contains:\n  " + resource}`,
+          options: [{ label: "Deny", description: "Block this action" },
+                    { label: "Approve once", description: "Run this action one time" }],
           multiple: false,
         };
         const assertion = (forms ? forms.ask(prompt, asker, controller.signal) :

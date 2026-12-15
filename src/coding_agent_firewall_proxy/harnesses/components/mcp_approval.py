@@ -14,7 +14,7 @@ from mcp.server.request_state import RequestStateSecurity
 from mcp_types import ElicitRequest, ElicitRequestFormParams, ElicitResult, InputRequiredResult
 from mcp_types.version import MODERN_PROTOCOL_VERSIONS
 
-from .approval_text import action_summary as action_summary, headline
+from .approval_text import action_summary as action_summary, form_details, headline
 from .native_hooks import (
     APPROVAL_LIMIT,
     REVIEW_TOOL,
@@ -33,34 +33,17 @@ from ...contracts import FirewallError, MAX_BODY, dumps
 # form always reaches the human even with approvals_reviewer="auto_review".
 CONFIRMATION_SCHEMA = {
     "type": "object",
-    "properties": {
-        "decision": {"type": "string", "title": "Release this exact action once?", "enum": ["Deny", "Approve once"]}
-    },
+    "properties": {"decision": {"type": "string", "title": "Run this action once?", "enum": ["Deny", "Approve once"]}},
     "required": ["decision"],
 }
 # Claude Code: one step. Accept releases the action once; Decline or Esc does not.
 ONE_STEP_SCHEMA = {"type": "object", "properties": {}}
 MAX_APPROVAL_TEXT = 64_000
 CHOICES = {
-    "codex": "Approve once = run once. Deny or Esc = deny. Chat Y/N does not answer this form.",
+    "codex": "Approve once = run it this one time. Deny or Esc = block it. Typing yes in the chat does nothing.",
     "claude": "Accept = run once. Decline or Esc = deny.",
 }
 FULL_ACTION_HINT = "Full action: coding-agent-firewall claude hooks pending"
-
-
-def details(saved, actions):
-    """Everything else, for forms that display the whole message."""
-    return (
-        "Exact pending action (JSON):\n"
-        + dumps(actions)
-        + "\n"
-        + saved.get("review_summary", f"Supervisor recommendation: {saved.get('recommendation') or 'UNAVAILABLE'}")
-        + "\nReason: "
-        + dumps(saved.get("reason", ""))
-        + "\nWorkspace: "
-        + dumps(saved.get("workspace"))
-        + f"\nFirewall approval {saved['id']}. Approving releases only this action; native permissions still apply."
-    )
 
 
 def claude_message(saved, actions):
@@ -72,8 +55,8 @@ def claude_message(saved, actions):
 
 
 def codex_message(saved, actions):
-    lines, _ = headline(saved, actions)
-    return "\n".join(lines + [CHOICES["codex"], "", details(saved, actions)])
+    lines, complete = headline(saved, actions)
+    return "\n".join(lines + [CHOICES["codex"], "", form_details(saved, actions, complete)])
 
 
 INVALID_ANSWER = "Native approval returned an invalid answer; no action released."
