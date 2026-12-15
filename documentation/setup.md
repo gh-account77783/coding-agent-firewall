@@ -44,7 +44,7 @@ The Permissions step first recommends permission packs, pre-selected on first se
 
 Each destructive-command pack can be turned on or off on its own. Web fetch/search and ask-the-user tools are not allowed by a pack; they go to model review unless you choose the web pack above or add your own `confirm` rule. Packs never change rules you wrote yourself.
 
-The Markdown policy guides the reviewer. For example, “Ask before publishing” gives the reviewer an instruction. A deterministic DENY rule for an exact publishing action prevents its release. The rule editor shows the stored JSON and can test sample matches. Shell patterns and wildcard path rules are outside this rule format.
+The Markdown policy guides the reviewer. For example, “Ask before publishing” gives the reviewer an instruction. A deterministic DENY rule for an exact publishing action prevents its release. The rule editor shows the stored JSON and can test sample matches. Version 2 rules also match file names, workspace paths and command patterns; see [rule syntax](../RUNTIME.md#version-2-rules-paths-file-names-and-commands).
 
 ## Reconfiguration
 

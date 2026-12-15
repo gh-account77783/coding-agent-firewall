@@ -25,7 +25,7 @@ def main(argv):
         description="Show configuration paths, reviewer selection and usage without loading a model or reading API keys.",
     )
     parser.parse_args(argv)
-    print(f"Coding Agent Firewall Proxy {__version__}")
+    print(f"Coding Agent Firewall {__version__}")
     print("Experimental coding-agent tool-call review with standing rules, session journals and operator approvals.")
     print("License: Apache-2.0")
     print("Project: https://github.com/gh-account77783/coding-agent-firewall")
