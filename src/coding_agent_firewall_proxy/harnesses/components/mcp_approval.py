@@ -43,7 +43,8 @@ CHOICES = {
     "codex": "Approve once = run it this one time. Deny or Esc = block it. Typing yes in the chat does nothing.",
     "claude": "Accept = run once. Decline or Esc = deny.",
 }
-FULL_ACTION_HINT = "Full action: coding-agent-firewall claude hooks pending"
+# Replaces the choices where the form cannot show everything; short enough for a terminal 80 columns wide.
+FULL_ACTION_HINT = "Accept = once. Full action: coding-agent-firewall claude hooks pending"
 
 
 def claude_message(saved, actions):
@@ -51,7 +52,7 @@ def claude_message(saved, actions):
     message (the rest cannot be expanded) and cuts each at the terminal width.
     The full action stays in the journal and `claude hooks pending`."""
     lines, complete = headline(saved, actions)
-    return "\n".join(lines + [CHOICES["claude"] + ("" if complete else " " + FULL_ACTION_HINT)])
+    return "\n".join(lines + [CHOICES["claude"] if complete else FULL_ACTION_HINT])
 
 
 def codex_message(saved, actions):

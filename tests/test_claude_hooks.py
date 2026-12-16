@@ -198,13 +198,17 @@ def test_form_points_to_the_full_action_when_it_cannot_show_it(tmp_path):
     assert len(lines) == 3
     assert lines[0] == f"Run Write: {Path('docs/a.md')} (5 characters of content)?"
     assert lines[1] == "The model could not check this."
-    assert lines[2].endswith("Full action: coding-agent-firewall claude hooks pending")
+    assert lines[2].endswith("Full action: coding-agent-firewall claude hooks pending") and len(lines[2]) < 76
     # Real backslashes stay readable; control characters are escaped, never sent raw to the terminal.
     windows = {"name": "Bash", "arguments": {"command": "type C:\\dir\\f.txt\x1b[31m"}}
     assert mcp_approval.action_summary(windows) == ("Bash: type C:\\dir\\f.txt\\x1b[31m", True)
     long = {"name": "Bash", "arguments": {"command": "echo " + "x" * 400}}
     text, complete = mcp_approval.action_summary(long)
     assert text.endswith("...") and len(text) < 120 and not complete
+    script = {"name": "Bash", "arguments": {"command": "tail -5 a.txt\n" + "echo x > b.txt\n" * 40}}
+    first = mcp_approval.claude_message({"actions": [script]}, [script]).splitlines()[0]
+    assert first.startswith("(ONLY THE START of 41 lines, 614 characters) Run Bash: tail -5")
+    assert "ONLY THE START" not in lines[0]
 
 
 def test_codex_form_starts_with_the_same_headline_then_full_details():
@@ -225,10 +229,11 @@ def test_codex_form_starts_with_the_same_headline_then_full_details():
 def test_pending_without_config_lists_waiting_approvals(tmp_path, capsys):
     directory = tmp_path / "claude_one"
     directory.mkdir()
+    write = {"name": "Write", "arguments": {"file_path": "a.md", "content": "first\nsecond\x1b[2J"}, "original": {}}
     store = Store(directory / "sessions.sqlite3")
     try:
         store.select("claude_one", create=True)
-        store.set_pending("claude_one", {"id": "batch", "deadline": 9e12, "actions": [{"name": "Write"}]})
+        store.set_pending("claude_one", {"id": "batch", "deadline": 9e12, "actions": [write]})
     finally:
         store.close()
     from coding_agent_firewall_proxy.harnesses.components.launching import save_manifest
@@ -237,8 +242,12 @@ def test_pending_without_config_lists_waiting_approvals(tmp_path, capsys):
         directory,
         {"workspace": str(tmp_path), "native_session": None, "session": "claude_one", "integration": "hooks"},
     )
-    assert hooks.main(["pending", "--state-dir", str(tmp_path)]) == 0
+    assert hooks.main(["pending", "--state-dir", str(tmp_path), "--json"]) == 0
     assert '"id":"batch"' in capsys.readouterr().out
+    assert hooks.main(["pending", "--state-dir", str(tmp_path)]) == 0
+    out = capsys.readouterr().out
+    assert "Run Write" in out and "    | second\\x1b[2J" in out and "\x1b" not in out
+    assert "Answer in the Claude Code terminal." in out and '"id"' not in out
 
 
 def test_launch_settings_fail_closed_and_cannot_be_disabled_by_project_files(tmp_path):
