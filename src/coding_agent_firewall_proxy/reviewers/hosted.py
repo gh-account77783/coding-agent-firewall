@@ -64,7 +64,9 @@ class HostedSupervisor:
         if self.output_format not in {"json_schema", "json_object", "text"}:
             raise CompatibilityError("Reviewer format must be json_schema, json_object or text.")
         self.byte_limit = input_token_limit * HOSTED_BYTES_PER_TOKEN
-        self.counter = ByteBudget(self.byte_limit, profile="hosted-advisory-bytes-v2")
+        self.counter = ByteBudget(
+            self.byte_limit, profile="hosted-advisory-bytes-v2", bytes_per_token=HOSTED_BYTES_PER_TOKEN
+        )
         self.deployment = {
             "provider": provider,
             "model": model,
