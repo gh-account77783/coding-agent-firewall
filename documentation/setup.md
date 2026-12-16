@@ -106,7 +106,8 @@ folder; set it in every terminal where you use the firewall.
 Changes to the policy and rules files apply at once, also to a question that is already open.
 Changes to the model, the mode and the session size apply to the next session you start. A
 resumed session keeps the settings it was started with, unless you pass others on the command
-line.
+line. When they differ from your saved ones, the firewall says so at the start and shows the
+options to add.
 
 If a setting is given in several places, this order decides: command line, then the resumed
 session, then environment variables (see [`.env.example`](../.env.example)), then your saved

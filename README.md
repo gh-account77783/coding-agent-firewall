@@ -155,7 +155,8 @@ You see one line for each decision, and why it was made:
   14:02:31  blocked   Bash: git push origin main   you said no
 ```
 
-Ctrl+C closes this view. Your agent keeps running.
+Ctrl+C closes this view. Your agent keeps running. It starts with the newest session; new
+decisions of your other sessions appear as they happen.
 
 ## When it asks you
 
@@ -167,7 +168,8 @@ and why you are asked.
 - **Decline**, **Deny** or Esc blocks it, and the agent is told not to retry.
 - Typing "yes" in the chat does nothing.
 
-Claude Code has room for only three lines. To see a long action completely, run
+Claude Code has room for only three lines. When an action is longer, the question starts with
+"ONLY THE START". Read the rest before you accept: run
 `coding-agent-firewall claude hooks pending` in another terminal.
 
 **Why does it ask when the score is high?** Either you chose "Ask me about every action the

@@ -31,6 +31,17 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Codex: an online service whose key is in an environment variable could never check an action,
+  because Codex does not pass that variable on by itself. Every checked action asked you instead.
+- The launch says when the key of an online service is missing, instead of only at the first
+  checked action.
+- For a service that returns no scores, setup no longer asks for a score limit, and every
+  screen says that you are asked each time.
+- A resumed session says when its settings differ from your saved ones, and how to use the new ones.
+- A question that cannot show a long action starts with "ONLY THE START" and its length, and
+  `hooks pending` shows the whole action as readable text (`--json` for the exact record).
+- The live view starts with the newest session only, not with the past of your other projects.
+- A rules file that cannot be used is refused with the reason and, for invalid JSON, the line.
 - Setup no longer offers to download an installed model that Ollama lists with `:latest`, and
   leaves out cloud and embedding models, which cannot review.
 - The session size shown for models other than Gemma 4 is realistic.
