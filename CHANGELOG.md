@@ -28,16 +28,32 @@ All notable changes to this project are documented here. The format follows
 - The pack for to-do lists and plans also allows the tools that only wait for,
   list or stop subagents (Codex collaboration tools; Claude Code `ListAgents`,
   `TaskOutput`, `TaskStop`). Rerun `configure` to add them to saved packs.
+- A permission pack, off by default, that lets an ordinary `git commit` run without a check,
+  also with the `Co-Authored-By` line some models object to. The starter policy says the same.
+- When you resume a session and your settings have changed since, the firewall shows both and
+  asks which ones to use.
+
+### Changed
+
+- Setup: the selected line stands out, pages name where they are within a step, it says
+  whether the key's variable is set, and the last page shows the key, the test and that sessions
+  are recorded unencrypted.
+- The live view says "allowed" instead of "ran": a command the firewall lets through can still
+  fail.
+- The README starts with the warnings and a quick start.
 
 ### Fixed
 
+- Codex: the launch starts with the hooks you have to trust, before it says what is checked.
+- Commands the firewall suggests include `--state-dir` when you chose your own folder.
+- A full session with an online service shows its size in tokens, as chosen in setup.
+- `reviewer check` names the model and address, and `doctor --live` first suggests trying again.
 - Codex: an online service whose key is in an environment variable could never check an action,
   because Codex does not pass that variable on by itself. Every checked action asked you instead.
 - The launch says when the key of an online service is missing, instead of only at the first
   checked action.
 - For a service that returns no scores, setup no longer asks for a score limit, and every
   screen says that you are asked each time.
-- A resumed session says when its settings differ from your saved ones, and how to use the new ones.
 - A question that cannot show a long action starts with "ONLY THE START" and its length and names
   the command that shows the rest, and `hooks pending` shows the whole action as readable text (`--json` for the exact record).
 - The live view starts with the newest session only, not with the past of your other projects.

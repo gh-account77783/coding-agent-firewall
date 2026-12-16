@@ -44,6 +44,7 @@ marked pack matches.
 | To-do lists, plans, and waiting for or stopping subagents | On | `TodoWrite`, `todowrite`, `todoread`, `update_plan`, `SubagentHandback`, and the tools that wait for, list or stop the agent's own subagents and background tasks |
 | Starting subagents | On | Claude Code `Agent` and `Task`; Codex `spawn_agent`, `followup_task`, `send_message`, `send_input`, `resume_agent`; OpenCode `subagent`. Everything a subagent does is [still checked](harnesses.md#subagents). |
 | `git status`, `git diff`, `git log`, `ls`, `dir`, `pwd` | Off | Only as one plain command, without quotes, pipes, redirection or variables |
+| `git commit`, with the agent's credit line | Off | Only an ordinary commit with its message, also right after `git add`. Some models ask about the `Co-Authored-By` line that agents add; this pack avoids that. A commit stays on your computer but runs the project's git hooks. `--amend`, `--no-verify`, a push, and messages with special characters are still checked. |
 | **Never run, not even if you ask for it** | | |
 | Opening secret files with file tools | On | `.env`, `.env.local`, `.env.*.local`, `.env.production`, `.env.development`, `.env.staging`, `.env.test`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.keystore`, `id_rsa*`, `id_dsa*`, `id_ecdsa*`, `id_ed25519*`, `.netrc`, `.npmrc`, `.pypirc`, `.git-credentials`, `.htpasswd`, `credentials`, `credentials.json`. This covers file tools; a shell command such as `cat .env` is checked by the model. |
 | Changing this firewall's own rules, policy and settings | On | Writes, edits and patches to those files, and shell commands that name them |
@@ -106,8 +107,7 @@ folder; set it in every terminal where you use the firewall.
 Changes to the policy and rules files apply at once, also to a question that is already open.
 Changes to the model, the mode and the session size apply to the next session you start. A
 resumed session keeps the settings it was started with, unless you pass others on the command
-line. When they differ from your saved ones, the firewall says so at the start and shows the
-options to add.
+line. When yours have changed since, the firewall shows both and asks which ones to use.
 
 If a setting is given in several places, this order decides: command line, then the resumed
 session, then environment variables (see [`.env.example`](../.env.example)), then your saved
