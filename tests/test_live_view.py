@@ -43,8 +43,8 @@ def record(directory, name):
 
 EXPECTED = [
     ("you", "Commit my changes", ""),
-    ("ran", "Read: shop.py", "your rules"),
-    ("ran", "Bash: git commit -m x", "model: yes, score 0.97"),
+    ("allowed", "Read: shop.py", "your rules"),
+    ("allowed", "Bash: git commit -m x", "model: yes, score 0.97"),
     ("asks you", "Bash: git push", "model: no, score 0.03"),
     ("blocked", "Bash: git push", "you said no"),
     ("blocked", "Read: .env", "your rules"),

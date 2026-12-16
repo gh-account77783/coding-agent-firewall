@@ -24,7 +24,7 @@ from ...ui import STYLE
 RECENT = 10  # decisions of the newest session shown from before the view was opened
 OUTCOMES = {
     "you": "class:muted",
-    "ran": "",
+    "allowed": "",  # The agent's own checks, or the command itself, can still fail.
     "asks you": "class:pointed",
     "blocked": "class:warning",
     "refused": "class:warning",
@@ -81,7 +81,7 @@ class Session:
         elif kind == "authorized":
             source = data.get("source")
             reason = "your rules" if source == "rules" else "you approved it" if source == "human" else None
-            return "ran", self.action(batch), reason or self.reviews.get(batch, "")
+            return "allowed", self.action(batch), reason or self.reviews.get(batch, "")
         elif kind == "canceled" and batch in self.actions:
             declined = "declined" in str(data.get("reason")) or "denied" in str(data.get("reason"))
             return "blocked", self.action(batch), "you said no" if declined else str(data.get("reason", ""))
