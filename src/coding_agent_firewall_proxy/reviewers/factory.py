@@ -134,6 +134,13 @@ def environment_settings(env=None):
     }
 
 
+def key_variable(config):
+    """The environment variable an online service's key is read from, or None when no variable is used."""
+    if (config.get("supervisor_provider") or "ollama") == "ollama" or config.get("supervisor_credential_ref"):
+        return None
+    return config.get("supervisor_key_env") or DEFAULT_KEY_ENVIRONMENT
+
+
 def key_reader(config, env):
     if config.get("supervisor_credential_ref"):
         from ..credentials import read

@@ -1,8 +1,24 @@
 """User-facing notices shared by launchers and native denials."""
 
+import os
 import sys
 
-from ...contracts import pass_gate
+from ...settings import when_it_asks
+
+
+def key_problem(config):
+    """Why an online service cannot check anything yet, found without contacting it."""
+    from ...reviewers.factory import key_reader, key_variable
+
+    try:
+        key_reader(config, os.environ)()
+    except (ValueError, OSError):
+        name = None if config.get("supervisor_env_file") else key_variable(config)
+        missing = f"{name} is not set in this terminal" if name else "The API key could not be read"
+        return (
+            f"{missing}, so the model cannot check anything and you will be asked about every such action. "
+            "To fix it, close the agent, set the key and start again."
+        )
 
 
 def model_problem(config):
@@ -16,21 +32,46 @@ def model_problem(config):
         return f"{config.get('supervisor_model')} is not installed in Ollama, so you will be asked about every action."
 
 
+FLAG_LABELS = {
+    "supervisor_approval_mode": "when it asks you",
+    "supervisor_pass_gate": "the score limit",
+    "supervisor_context_limit": "the session size",
+    "supervisor_calibration": None,
+    "supervisor_credential_ref": "the API key",
+    "supervisor_key_env": "the API key",
+    "supervisor_env_file": "the API key",
+    "rules": "the rules file",
+    "policy": "the policy file",
+}
+
+
+def kept_settings(args):
+    """For a resumed session: which saved settings changed since it started, and how to use them here."""
+    newer = getattr(args, "newer_settings", {})
+    labels = [label for label in dict.fromkeys(FLAG_LABELS.get(name, "the model") for name in newer) if label]
+    if not labels:
+        return []
+    flags = [
+        f"--{name.replace('_', '-')} " + (f'"{value}"' if " " in value else value)
+        for name, value in newer.items()
+        if value and FLAG_LABELS.get(name, "the model")
+    ]
+    return [
+        f"This session keeps the settings it started with. You have since changed {', '.join(labels)}.",
+        *(["To use the new ones here, close the agent and resume with: " + " ".join(flags)] if flags else []),
+    ]
+
+
 def started(config, watch, *extra):
     """What every launcher says before the agent opens: who checks, when it asks, and how to watch."""
     online = config.get("supervisor_provider") not in ("", "ollama", None)
-    asks = (
-        "about every action the model checks"
-        if config.get("supervisor_approval_mode") == "ask"
-        else f"when the model says no or its score is {pass_gate(config.get('supervisor_pass_gate')):g} or lower"
-    )
-    problem = None if online else model_problem(config)
+    problem = key_problem(config) if online else model_problem(config)
     where = f"at {config.get('supervisor_url')}" if online else "on this computer"
     for line in (
         "",
         f"The firewall is on. {config.get('supervisor_model')} {where} checks the actions.",
         *(["Your instructions and the agent's exact actions are sent there."] if online else []),
-        f"It asks you {asks}. The question opens here, in this terminal.",
+        f"It asks you {when_it_asks(config)}. The question opens here, in this terminal.",
         *([problem] if problem else []),
         *extra,
         f"To watch every decision live, run this in a second terminal: coding-agent-firewall {watch}",

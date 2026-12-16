@@ -6,7 +6,7 @@ import sys
 import shlex
 
 from .hooks import hook_environment, hook_overrides
-from ..components.messages import ended, started
+from ..components.messages import ended, kept_settings, started
 from ..components.native_hooks import CODEX
 from ... import model_memory
 from ...contracts import REVIEW_TIMEOUT_SECONDS, FirewallError
@@ -148,7 +148,7 @@ def launch_hooks(command, args, native_args, env):
         Path(settings["FIREWALL_RULES"]) if settings["FIREWALL_RULES"] else None,
         Path(settings["FIREWALL_POLICY"]) if settings["FIREWALL_POLICY"] else None,
     )
-    from ...reviewers.factory import create_reviewer, extra_settings
+    from ...reviewers.factory import create_reviewer, extra_settings, key_variable
 
     reviewer_settings = extra_settings(args, manifest.get("reviewer", {}), env)
     manifest.update(
@@ -178,7 +178,7 @@ def launch_hooks(command, args, native_args, env):
         if sys.platform != "win32":
             temporary.chmod(0o600)
         temporary.replace(path)
-        overrides = hook_overrides(path)
+        overrides = hook_overrides(path, key_variable(config))
         store = Store(directory / "sessions.sqlite3")
         try:
             if store.selected != name:
@@ -192,6 +192,7 @@ def launch_hooks(command, args, native_args, env):
             "Codex runs tools without any check while the firewall's hooks are not trusted. Type /hooks first and make "
             "sure all of them are; it remembers this until an update of the firewall.",
             *approval_routing(native_args, env)[1:],
+            *kept_settings(args),
         )
         try:
             # No model-provider/base-URL/authentication override. Native login,

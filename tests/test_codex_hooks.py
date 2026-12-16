@@ -434,3 +434,16 @@ def test_operator_can_recover_config_path_without_startup_output(tmp_path, capsy
     row = json.loads(capsys.readouterr().out)
     assert row["session"] == "pilot"
     assert row["config"] == str(folder / "hook-config.json")
+
+
+def test_codex_is_told_to_pass_the_key_of_an_online_service_to_the_reviewer(tmp_path):
+    from coding_agent_firewall_proxy.reviewers.factory import key_variable
+
+    online = {"supervisor_provider": "openai-compatible"}
+    assert key_variable({**online, "supervisor_key_env": "MY_KEY"}) == "MY_KEY"
+    assert key_variable(online) == "SUPERVISOR_API_KEY"
+    assert key_variable({**online, "supervisor_credential_ref": "stored"}) is None
+    assert key_variable({"supervisor_provider": "ollama", "supervisor_key_env": "MY_KEY"}) is None
+    path = tmp_path / "hook-config.json"
+    assert '"env_vars"=["MY_KEY"]' in hook_overrides(path, "MY_KEY")[-1]
+    assert "env_vars" not in hook_overrides(path)[-1]
