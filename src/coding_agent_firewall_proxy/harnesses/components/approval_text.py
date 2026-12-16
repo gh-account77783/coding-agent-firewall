@@ -64,6 +64,20 @@ def action_summary(action, workspace=None):
     return f"{action.get('name', 'tool')}: {clipped}", complete and clipped == text
 
 
+def cut_text(action):
+    """How much there is of a key argument too long for one line, such as a script, or nothing when it fits."""
+    arguments = action.get("arguments")
+    text = (
+        next((arguments[key] for key in KEY_ARGUMENTS if isinstance(arguments.get(key), str)), "")
+        if isinstance(arguments, dict)
+        else arguments
+    )
+    if not isinstance(text, str) or len(" ".join(text.split())) <= SUMMARY_LIMIT:
+        return ""
+    lines = len(text.splitlines())
+    return f"ONLY THE START of {f'{lines} lines, ' if lines > 1 else ''}{len(text):,} characters"
+
+
 def verdict_line(saved):
     """What the model thinks and why the user is asked, in one line."""
     cause = saved.get("confirmation_cause", "")
@@ -120,5 +134,7 @@ def form_details(saved, actions, complete):
 def headline(saved, actions):
     """([action line, verdict line], whether the action line shows everything)."""
     summaries = [action_summary(action, saved.get("workspace")) for action in actions]
-    run = agent_label(saved) + "Run " + "; ".join(text for text, _ in summaries) + "?"
+    # First, so it stays visible where the harness cuts the line.
+    cut = next(filter(None, map(cut_text, actions)), "")
+    run = agent_label(saved) + (f"({cut}) " if cut else "") + "Run " + "; ".join(text for text, _ in summaries) + "?"
     return [run, verdict_line(saved)], len(summaries) == 1 and summaries[0][1]

@@ -8,6 +8,7 @@ import sqlite3
 import sys
 import time
 
+from .approval_text import form_details, headline, printable
 from .hook_sessions import list_sessions
 from .live_view import follow
 from .native_hooks import load_config, run_callback
@@ -18,6 +19,16 @@ from ...state import Store
 def pending(config):
     saved = Store.inspect_pending(Path(config["directory"]) / "sessions.sqlite3", config["session"])
     return saved if saved and time.time() < saved["deadline"] else None
+
+
+def readable(saved, client):
+    """The waiting action in full, as text a person can read; control characters are escaped."""
+    # The original wire envelope repeats the same arguments.
+    actions = [{key: value for key, value in action.items() if key != "original"} for action in saved["actions"]]
+    lines, _ = headline(saved, actions)
+    folder = printable(Path(saved["workspace"]).name) if saved.get("workspace") else "Waiting for your answer"
+    body = [folder, *lines, "", *form_details(saved, actions, False).splitlines()]
+    return "\n".join(["", *body, f"Answer in the {client} terminal. This view cannot approve anything.", ""])
 
 
 def status_snapshot(config, *, event_limit=100):
@@ -141,6 +152,7 @@ def main(argv, *, prog, client, events, default_root, harness):
     view = commands.add_parser("pending", help="show the complete action that is waiting for your answer")
     view.add_argument("--config", help="one exact operator config; default: every session in the state root")
     view.add_argument("--state-dir", help="folder of the session records, if you chose another")
+    view.add_argument("--json", action="store_true", help="the exact saved record, one JSON object per action")
     view.add_argument(
         "--watch", action="store_true", help="watch until interrupted; private tool arguments are displayed"
     )
@@ -193,9 +205,13 @@ def main(argv, *, prog, client, events, default_root, harness):
                     raise
                 time.sleep(0.5)
                 continue
-            output = "\n".join(dumps(item) for item in found) if found else "No native tool approval is pending."
+            # Both forms escape terminal control characters.
+            output = (
+                "\n".join(dumps(item) if args.json else readable(item, client) for item in found)
+                or "Nothing is waiting for your answer."
+            )
             if output != last:
-                print(output, flush=True)  # JSON escapes terminal control characters.
+                print(output, flush=True)
                 last = output
             if not args.watch:
                 return 0
