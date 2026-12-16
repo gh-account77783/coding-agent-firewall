@@ -441,9 +441,11 @@ def test_the_launch_starts_with_the_hooks_the_user_must_trust(capsys):
 
     config = {"supervisor_provider": "openai-compatible", "supervisor_model": "m", "supervisor_url": "https://x.test"}
     started(config, "codex hooks status --watch", untrusted="Type /hooks first.")
-    lines = [line.strip() for line in capsys.readouterr().err.splitlines() if line.strip()]
-    assert lines[0] == "Type /hooks first." and "is not set in this terminal" in lines[1]
-    assert lines[2].startswith("Once they are trusted: m at https://x.test")
+    err = capsys.readouterr().err
+    parts = [" ".join(part.split()) for part in err.split("\n\n") if part.strip()]
+    assert parts[0] == "Type /hooks first." and "is not set in this terminal" in parts[1]
+    assert parts[2].startswith("Once they are trusted: m at https://x.test")
+    assert "\n      coding-agent-firewall codex hooks status --watch\n" in err  # On its own line, to be copied.
 
 
 def test_codex_is_told_to_pass_the_key_of_an_online_service_to_the_reviewer(tmp_path):
