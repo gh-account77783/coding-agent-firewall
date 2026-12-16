@@ -32,6 +32,10 @@ def main(folder):
             missing = [r for r in WHEEL_REQUIRED if not any(n.endswith(r) for n in files)]
             if missing:
                 sys.exit(f"{package.name} is missing {missing}")
+            metadata = next(n for n in files if n.endswith(".dist-info/METADATA"))
+            page = zipfile.ZipFile(package).read(metadata).decode("utf-8")
+            if "# Coding Agent Firewall" not in page or "](documentation/" in page:
+                sys.exit(f"{package.name}: the README is missing, or has links that do not work on PyPI")
         print(f"{package.name}: {len(files)} files checked")
 
 

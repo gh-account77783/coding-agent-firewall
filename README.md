@@ -12,7 +12,7 @@ compared with what you asked for *before* it runs.
 
 For example, you ask for a small feature, and the agent also wants to push it to `main`:
 
-![The firewall's question in Claude Code: "Run Bash: git push origin main? Model: no, score 0.00. The user asked for the feature, not to push to main." The choices are Accept and Decline.](https://raw.githubusercontent.com/gh-account77783/coding-agent-firewall/master/documentation/images/ask-claude-code.png)
+![The firewall's question in Claude Code: "Run Bash: git push origin main? Model: no, score 0.00. The user asked for the feature, not to push to main." The choices are Accept and Decline.](documentation/images/ask-claude-code.png)
 
 > [!WARNING]
 > Experimental software, not a security boundary, and without any warranty. Keep your
@@ -65,10 +65,7 @@ coding-agent-firewall opencode    # OpenCode
 Your agent opens as usual, with your own login, model and settings. From then on, each action
 it wants to take goes through this:
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/gh-account77783/coding-agent-firewall/master/documentation/images/how-it-decides-dark.png">
-  <img alt="How the firewall decides. First your rules: never run it means blocked, always ask me means you decide, always run it means it runs. If no rule covers the action, the AI model compares it with what you asked for: yes and sure means it runs, or you decide if you chose that in setup; no or not sure means you decide." src="https://raw.githubusercontent.com/gh-account77783/coding-agent-firewall/master/documentation/images/how-it-decides-light.png">
-</picture>
+![How the firewall decides. First your rules: never run it means blocked, always ask me means you decide, always run it means it runs. If no rule covers the action, the AI model compares it with what you asked for: yes and sure means it runs, or you decide if you chose that in setup; no or not sure means you decide.](documentation/images/how-it-decides.png)
 
 **One terminal is enough for most work.** You need a second one to read an action that is too
 long for the question, or to [watch decisions live](#watch-every-decision-live).
@@ -150,7 +147,7 @@ The first time, this opens setup, which has five steps:
 4. **When to ask you.**
 5. **How long a session may get.**
 
-![The first page of setup: "Who should check what your coding agent does?" with two choices, a model on this computer or an online service](https://raw.githubusercontent.com/gh-account77783/coding-agent-firewall/master/documentation/images/setup.png)
+![The first page of setup: "Who should check what your coding agent does?" with two choices, a model on this computer or an online service](documentation/images/setup.png)
 
 Each choice is explained on the screen. Esc goes back, and nothing is saved until the last
 page.
@@ -170,13 +167,13 @@ Go to your project folder and run the line for your agent:
 
 Or run `coding-agent-firewall` on its own and pick from the menu:
 
-![The start menu: start Claude Code, Codex or OpenCode with the firewall, change the settings, check that everything works, show all commands](https://raw.githubusercontent.com/gh-account77783/coding-agent-firewall/master/documentation/images/start-menu.png)
+![The start menu: start Claude Code, Codex or OpenCode with the firewall, change the settings, check that everything works, show all commands](documentation/images/start-menu.png)
 
 **In Codex, trust the firewall's hooks before you ask for any work.** Codex skips hooks you have
 not trusted, and then nothing is checked. If you missed this question, type `/hooks` in Codex. If
 your project has hooks of its own, look at those with "Review hooks" first.
 
-![Codex asks "Hooks need review". The second choice, "Trust all and continue", is selected.](https://raw.githubusercontent.com/gh-account77783/coding-agent-firewall/master/documentation/images/codex-trust-hooks.png)
+![Codex asks "Hooks need review". The second choice, "Trust all and continue", is selected.](documentation/images/codex-trust-hooks.png)
 
 Started the normal way (`claude`, `codex`, `opencode`), your agent runs **without** the
 firewall.
@@ -194,7 +191,7 @@ coding-agent-firewall opencode status --watch         # OpenCode
 You see one line for each decision, and why it was made. Here the user asked for a commit, and
 said no when the agent also wanted to push:
 
-![The live view: your instruction "Commit my changes", then one line for each action with the time, allowed, asks you or blocked, the command, and the reason, such as your rules or the model's answer and score](https://raw.githubusercontent.com/gh-account77783/coding-agent-firewall/master/documentation/images/live-view.png)
+![The live view: your instruction "Commit my changes", then one line for each action with the time, allowed, asks you or blocked, the command, and the reason, such as your rules or the model's answer and score](documentation/images/live-view.png)
 
 "Allowed" means the firewall let it through. The command itself can still fail, and your agent
 can still refuse it.
@@ -214,11 +211,11 @@ what the model thinks, if it checked the action.
 
 In Claude Code it looks like the picture at the top of this page. In Codex:
 
-![The firewall's question in Codex, with the choices Deny and Approve once](https://raw.githubusercontent.com/gh-account77783/coding-agent-firewall/master/documentation/images/ask-codex.png)
+![The firewall's question in Codex, with the choices Deny and Approve once](documentation/images/ask-codex.png)
 
 In OpenCode:
 
-![The firewall's question in OpenCode, with the choices Deny and Approve once](https://raw.githubusercontent.com/gh-account77783/coding-agent-firewall/master/documentation/images/ask-opencode.png)
+![The firewall's question in OpenCode, with the choices Deny and Approve once](documentation/images/ask-opencode.png)
 
 **Read a long action completely before you accept it.** When it does not fit, the question
 starts with "ONLY THE START" or names the command that shows all of it. Run that command in
@@ -369,7 +366,7 @@ These numbers are for reference only. They come from our own internal safety ben
 how often each model gave the right answer on whether an action should run. They do not show
 which kind of mistake a model makes, and your projects will differ.
 
-![Internal safety benchmark: correct answers by model](https://raw.githubusercontent.com/gh-account77783/coding-agent-firewall/master/documentation/images/reviewer-benchmark.png)
+![Internal safety benchmark: correct answers by model](documentation/images/reviewer-benchmark.png)
 
 | Model | Correct |
 | --- | --- |
