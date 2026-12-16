@@ -133,7 +133,7 @@ def approval_routing(native_args, env):
 
 def launch_hooks(command, args, native_args, env):
     from .launcher import run_lock, save_manifest, session_directory, settings_for
-    from ..components.launching import finish_session, run_native
+    from ..components.launching import finish_session, run_native, state_option
 
     validate_hook_args(native_args)
     name, directory, manifest = session_directory(
@@ -188,11 +188,11 @@ def launch_hooks(command, args, native_args, env):
         save_manifest(directory, manifest)
         started(
             config,
-            CODEX.status_hint,
-            "Codex runs tools without any check while the firewall's hooks are not trusted. Type /hooks first and make "
-            "sure all of them are; it remembers this until an update of the firewall.",
+            CODEX.status_hint + state_option(directory.parent, "codex"),
             *approval_routing(native_args, env)[1:],
             *kept_settings(args),
+            untrusted="Before you ask for any work, type /hooks in Codex and make sure all of the firewall's hooks are trusted. "
+            "Until then Codex runs everything without a check. It remembers this until an update of the firewall.",
         )
         try:
             # No model-provider/base-URL/authentication override. Native login,

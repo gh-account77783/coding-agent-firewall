@@ -436,6 +436,16 @@ def test_operator_can_recover_config_path_without_startup_output(tmp_path, capsy
     assert row["config"] == str(folder / "hook-config.json")
 
 
+def test_the_launch_starts_with_the_hooks_the_user_must_trust(capsys):
+    from coding_agent_firewall_proxy.harnesses.components.messages import started
+
+    config = {"supervisor_provider": "openai-compatible", "supervisor_model": "m", "supervisor_url": "https://x.test"}
+    started(config, "codex hooks status --watch", untrusted="Type /hooks first.")
+    lines = [line.strip() for line in capsys.readouterr().err.splitlines() if line.strip()]
+    assert lines[0] == "Type /hooks first." and "is not set in this terminal" in lines[1]
+    assert lines[2].startswith("Once they are trusted: m at https://x.test")
+
+
 def test_codex_is_told_to_pass_the_key_of_an_online_service_to_the_reviewer(tmp_path):
     from coding_agent_firewall_proxy.reviewers.factory import key_variable
 
