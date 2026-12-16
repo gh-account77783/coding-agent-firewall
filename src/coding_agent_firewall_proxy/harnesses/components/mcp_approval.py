@@ -45,6 +45,10 @@ CHOICES = {
 }
 # Replaces the choices where the form cannot show everything; short enough for a terminal 80 columns wide.
 FULL_ACTION_HINT = "Accept = once. Full action: coding-agent-firewall claude hooks pending"
+# Claude Code cuts a form line at the terminal width; a longer first line counts as not completely shown.
+CLAUDE_LINE = 70
+# Codex shows only as many lines of a form as fit its window and does not scroll to the rest.
+CODEX_HINT = "If the end is not visible here, read all of it first: coding-agent-firewall codex hooks pending"
 
 
 def claude_message(saved, actions):
@@ -52,12 +56,15 @@ def claude_message(saved, actions):
     message (the rest cannot be expanded) and cuts each at the terminal width.
     The full action stays in the journal and `claude hooks pending`."""
     lines, complete = headline(saved, actions)
+    complete = complete and len(lines[0]) <= CLAUDE_LINE
     return "\n".join(lines + [CHOICES["claude"] if complete else FULL_ACTION_HINT])
 
 
 def codex_message(saved, actions):
     lines, complete = headline(saved, actions)
-    return "\n".join(lines + [CHOICES["codex"], "", form_details(saved, actions, complete)])
+    return "\n".join(
+        lines + ([] if complete else [CODEX_HINT]) + [CHOICES["codex"], "", form_details(saved, actions, complete)]
+    )
 
 
 INVALID_ANSWER = "Native approval returned an invalid answer; no action released."
