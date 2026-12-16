@@ -2,7 +2,8 @@
 
 Every screen draws a heading, an explanation and its choices, and erases itself when answered.
 Colors are mid-tones that stay readable on light and dark backgrounds; everything else uses the
-terminal's own text color, so no background is ever painted.
+terminal's own text color. Only the selected line is inverted, so it shows the terminal's own
+background color as text on blue, with the same contrast as blue text has.
 """
 
 from __future__ import annotations
@@ -42,6 +43,7 @@ STYLE = Style.from_dict(
         "title": "bold",
         "accent": "fg:#1f7ae0",
         "pointed": "fg:#1f7ae0 bold",
+        "selected": "fg:#1f7ae0 bold reverse",
         "muted": "fg:#7a7a7a",
         "warning": "fg:#c2570c bold",
         "completion-menu": "bg:default noreverse",
@@ -65,6 +67,7 @@ class Screen:
     body: tuple = ()
     step: int = 0
     steps: int = 0
+    part: str = ""  # what this page is about, for a step with several pages
     problem: str = ""
     back: bool = True
     saving: bool = True  # whether leaving loses answers
@@ -91,9 +94,15 @@ def _wrapped(text, indent=MARGIN):
     ) or [""]
 
 
+def _bar(text):
+    """A selected line fills the width of the screen, so it is found at a glance."""
+    return ("class:selected", f" {text} ".ljust(width() - 1))
+
+
 def _header(screen):
     size, roomy = width(), shutil.get_terminal_size().lines >= 30
     name, progress = "Coding Agent Firewall", f"Step {screen.step} of {screen.steps}" if screen.step else ""
+    progress += f" · {screen.part}" if screen.part and progress else ""
     space = " " * max(2, size - len(MARGIN) - len(name) - len(progress))
     line = size - len(MARGIN)
     done = line * screen.step // screen.steps if screen.step else line
@@ -217,6 +226,8 @@ class _List:
 
     def hidden(self):
         """A hint that the list goes on outside the window; a screen must never hide a choice silently."""
+        if self.index is None:
+            return "Nothing is selected yet. Press ↓."
         info = self.window.render_info
         if info is None:
             return ""
@@ -267,9 +278,13 @@ def menu(screen, options, current=None):
     beside = all(len(MARGIN) + 2 + column + len(option.note) <= width() for option in options)
 
     def row(option, pointed):
-        style, pointer = ("class:pointed", "› ") if pointed else ("", "  ")
-        title = [(style, MARGIN + pointer + option.title)]
-        if not option.note:
+        text = option.title
+        if pointed:
+            text += " " * (column - len(text)) + option.note if beside and option.note else ""
+            title = [("", " "), _bar("› " + text)]
+        else:
+            title = [("", MARGIN + "  " + text)]
+        if not option.note or (pointed and beside):
             return [*title, ("", "\n")]
         if beside:
             return [*title, ("class:muted", " " * (column - len(option.title)) + option.note + "\n")]
@@ -311,9 +326,10 @@ def ticks(screen, options, ticked):
 
     def row(option, pointed):
         on = option.value in ticked
-        box = ("class:pointed" if pointed or on else "class:muted", "[x] " if on else "[ ] ")
-        style = "class:pointed" if pointed else "" if on else "class:muted"
-        return [("class:pointed", MARGIN + ("› " if pointed else "  ")), box, (style, option.title + "\n")]
+        if pointed:
+            return [("", " "), _bar("› " + ("[x] " if on else "[ ] ") + option.title), ("", "\n")]
+        box = ("class:pointed", "[x] ") if on else ("class:muted", "[ ] ")
+        return [("", MARGIN + "  "), box, ("" if on else "class:muted", option.title + "\n")]
 
     listing = _List(options, 0, row)
     bindings = KeyBindings()

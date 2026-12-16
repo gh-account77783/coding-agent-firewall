@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import os
 from pathlib import Path
@@ -19,6 +20,14 @@ def state_root():
     if sys.platform == "darwin":
         return Path.home() / "Library" / "Application Support" / "CodingAgentFirewall"
     return Path(os.getenv("XDG_STATE_HOME", Path.home() / ".local" / "state")) / "coding-agent-firewall"
+
+
+def state_option(root, harness):
+    """The option that finds these session records again, or nothing when they are in the usual place."""
+    root = Path(root).expanduser().resolve()
+    if root == (state_root() / harness).resolve():
+        return ""
+    return f' --state-dir "{root}"' if " " in str(root) else f" --state-dir {root}"
 
 
 def save_manifest(directory, value):
@@ -61,11 +70,29 @@ def stop_owned(process):
             process.wait(timeout=5)
 
 
+def resolve_settings(args, previous, env):
+    """Fill in what the command line left open. When a session is resumed and the user's settings have changed since it
+    started, ask which ones to use; without a terminal to ask in, the session keeps its own."""
+    from ...onboarding import interactive, resume_choice
+    from ...settings import FIELDS, launch_defaults
+
+    kept = launch_defaults(copy.copy(args), previous, env=env)
+    if kept.newer_settings and interactive():
+        newer = launch_defaults(copy.copy(args), {}, env=env)
+        for field in FIELDS:
+            if getattr(newer, field, None) is None and field in previous:
+                setattr(newer, field, "")  # Chosen nowhere any more, so the session's old value must not return.
+        if resume_choice(vars(kept), vars(newer)):
+            kept = newer
+        else:
+            kept.newer_settings = {}  # The user has just seen and decided it.
+    vars(args).update(vars(kept))
+    return args
+
+
 def settings_for(args, manifest, env):
     """Resume keeps operator restrictions even when flags are omitted."""
     settings = dict(manifest.get("settings", {}))
-    from ...settings import launch_defaults
-
     previous_defaults = {
         **manifest.get("reviewer", {}),
         **{
@@ -77,7 +104,7 @@ def settings_for(args, manifest, env):
         "policy": settings.get("FIREWALL_POLICY"),
     }
     previous_defaults = {key: value for key, value in previous_defaults.items() if value is not None}
-    launch_defaults(args, previous_defaults, env=env)
+    resolve_settings(args, previous_defaults, env)
     for value, variable in (
         (args.rules, "FIREWALL_RULES"),
         (args.policy, "FIREWALL_POLICY"),
