@@ -27,7 +27,7 @@ import httpx
 from . import credentials, model_memory, ui
 from .contracts import FirewallError, input_token_limit, pass_gate
 from .reviewers import ollama_library as library
-from .reviewers.factory import DEFAULT_KEY_ENVIRONMENT, FINE_TUNED_MODEL, create_reviewer
+from .reviewers.factory import DEFAULT_KEY_ENVIRONMENT, FINE_TUNED_MODEL, create_reviewer, key_variable
 from .reviewers.hosted import endpoint
 from .rules import BUCKETS, DEFAULT_RULES, Policy, read_small, validate_command, validate_rules
 from .settings import (
@@ -60,6 +60,24 @@ EFFECTS = {
     "ask": "Let the model decide",
     "confirm": "Always ask me",
     "deny": "Never run it",
+}
+
+
+# Steps with several pages name the page next to the step number.
+PARTS = {
+    "where": "where",
+    "model": "model",
+    "ollama_address": "address",
+    "download": "download",
+    "download_confirm": "download",
+    "address": "address",
+    "online_model": "model",
+    "key": "key",
+    "test": "test",
+    "packs": "packs",
+    "own_rules": "your rules",
+    "mode": "when",
+    "gate": "limit",
 }
 
 
@@ -104,9 +122,10 @@ class Setup:
     overview: bool = False  # a section opened from the last page returns there
     back: bool = False  # whether there is a page to go back to
     problem: str = ""
+    page: str = ""
 
     def screen(self, step, title, *body):
-        return Screen(title, body, step, STEPS, self.problem, self.back)
+        return Screen(title, body, step, STEPS, PARTS.get(self.page, ""), self.problem, self.back)
 
     def then(self, page):
         """The next section, or back to the last page when only one section is being changed."""
@@ -377,8 +396,14 @@ def key_page(state):
         ),
         [
             *([Option("keep", "Keep using the key I set up before")] if saved else []),
-            Option("store", "Type it now", "Your operating system's password store keeps it."),
-            Option("variable", "Read it from an environment variable", "You set the variable yourself."),
+            Option(
+                "store", "Type it now", "Your operating system's password store keeps it, so you do this only once."
+            ),
+            Option(
+                "variable",
+                "Read it from an environment variable",
+                "You set it yourself in every terminal where you start your agent.",
+            ),
         ],
         "keep" if saved else None,
     )
@@ -394,9 +419,9 @@ def key_page(state):
             follow_up(
                 1,
                 "Which environment variable holds the key?",
-                "Type the name of the variable, not the key. It must be set whenever you start your agent.",
+                f"Type the name of the variable, not the key. For example: {DEFAULT_KEY_ENVIRONMENT}",
             ),
-            draft.get("supervisor_key_env") or DEFAULT_KEY_ENVIRONMENT,
+            draft.get("supervisor_key_env", ""),
             check=lambda value: (
                 None
                 if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,127}", value)
@@ -434,17 +459,41 @@ def test_online(state):
     raise FirewallError("The test did not work. " + reason)
 
 
+def key_source(state):
+    """Where the key of the online service comes from, and whether it can be read from here."""
+    draft = state.draft
+    name = key_variable(draft)
+    if not name:
+        return "your operating system's password store"
+    if draft.get("supervisor_env_file"):
+        return f"{name} in {draft['supervisor_env_file']}"
+    return f"{name}, " + ("set" if os.environ.get(name, "").strip() else "NOT set") + " in this terminal"
+
+
 def test_page(state):
+    missing = "NOT set" in key_source(state)
     choice = ui.menu(
         state.screen(
             1,
             "Test the service now?",
+            *(
+                [
+                    f"{key_variable(state.draft)} is not set in this terminal, so the test will fail. Skip it, or quit, "
+                    "set the variable and start setup again."
+                ]
+                if missing
+                else []
+            ),
             "The test sends a tiny made-up example, at most three times. It shows whether your key and model work, and "
             "whether the service returns the scores that let confident actions run without asking you.",
         ),
         [
             Option("test", "Send the test", "The service may charge a tiny amount."),
-            Option("skip", "Skip it", "You will find out when you start working."),
+            Option(
+                "skip",
+                "Skip it",
+                "You will find out when you start working. Without scores, you are asked about every action.",
+            ),
         ],
     )
     if choice == "test":
@@ -941,14 +990,16 @@ def overview(state):
         for label in ("Always run", "Never run", "Always ask")
     }
     size = input_token_limit(draft.get("supervisor_context_limit"))
+    own = f"rules of your own: {len(own_rules(state.rules))}"
+    tested = {None: "not now", True: "works, returns scores", False: "works, returns no scores"}[state.scores]
     return [
         ("Agents", ", ".join(AGENTS[name] for name in state.agents) or "none found yet"),
         ("Checked by", f"{draft.get('supervisor_model') or 'not chosen'}, {place}"),
-        ("Packs", ", ".join(f"{label.lower()}: {count}" for label, count in counts.items() if count) or "none"),
-        ("Your rules", str(len(own_rules(state.rules))) if own_rules(state.rules) else "none"),
+        *([("API key", key_source(state)), ("Tested", tested)] if state.online() else []),
+        ("Packs", ", ".join([*(f"{label.lower()}: {count}" for label, count in counts.items() if count), own])),
         ("Policy", (state.policy.strip().splitlines() or ["empty"])[0].lstrip("# ") + " ..."),
         ("Asks you", when_it_asks(draft)),
-        ("Session", f"{size // 1024}K tokens"),
+        ("Session", f"{size // 1024}K tokens. Recorded on this computer, unencrypted."),
     ]
 
 
@@ -1030,7 +1081,7 @@ def walk(state, page):
     while page:
         state.back = bool(visited)
         attempt = copy.deepcopy(state)
-        state.problem = ""
+        attempt.page, state.problem = page, ""
         try:
             following = PAGES[page](attempt)
         except Again:
@@ -1063,6 +1114,8 @@ def wizard(*, review=False):
     state = walk(state, first)
     save(state)
     print(f"\n  {ui.mark(True)} Saved.\n")
+    if state.original:
+        print("  New sessions use these settings. A session you resume asks which ones to use.\n")
     return state
 
 
@@ -1095,7 +1148,8 @@ def next_steps(state):
     for name in state.agents or AGENTS:
         print(f"      coding-agent-firewall {name}")
     if "codex" in state.agents:
-        print("\n  The first time in Codex, type /hooks and trust the firewall's hooks before you ask for any work.")
+        print("\n  The first time in Codex, before you ask for any work:")
+        print("  type /hooks and trust the firewall's hooks.")
     hooks = "" if first == "opencode" else " hooks"
     print("\n  To watch each decision live, open a second terminal and run:\n")
     print(f"      coding-agent-firewall {first}{hooks} status --watch\n")
@@ -1150,7 +1204,7 @@ def main(argv):
     command = argv[0]
     parser = argparse.ArgumentParser(
         prog="coding-agent-firewall " + command,
-        description="Answer five questions about how the firewall should work."
+        description="Choose how the firewall should work, in five steps."
         if command == "setup"
         else "See your saved choices and change any of them.",
     )
@@ -1165,11 +1219,54 @@ def main(argv):
     return guided(run)
 
 
+def resume_choice(kept, newer):
+    """For a resumed session whose settings differ from the saved ones: True to use the new ones."""
+
+    def size(config):
+        return f"{input_token_limit(config.get('supervisor_context_limit')) // 1024}K tokens"
+
+    def key(config):
+        return key_variable(config) or ("password store" if config.get("supervisor_credential_ref") else "none")
+
+    lines = [
+        (label, describe(kept), describe(newer))
+        for label, describe in (
+            ("Asks you", when_it_asks),
+            ("Model", lambda config: str(config.get("supervisor_model") or "")),
+            ("Address", lambda config: str(config.get("supervisor_url") or "")),
+            ("API key", key),
+            ("Session", size),
+            ("Rules", lambda config: str(config.get("rules") or "none")),
+            ("Policy", lambda config: str(config.get("policy") or "none")),
+        )
+        if describe(kept) != describe(newer)
+    ]
+    if not lines:
+        return False
+    body = [
+        text
+        for label, before, after in lines
+        for text in (f"   {label}", f"     in this session   {before}", f"     your settings now {after}")
+    ]
+    return ui.menu(
+        Screen(
+            "Your settings have changed since this session started",
+            ("Which ones should it use from now on?", *body),
+            back=False,
+            saving=False,
+        ),
+        [
+            Option(False, "Keep the settings of this session"),
+            Option(True, "Use my settings of now"),
+        ],
+    )
+
+
 def ready_to_launch():
     """Before a first start: run setup when nothing has been configured in any way."""
     if load_settings() or not interactive() or any(variable in os.environ for variable in FIELDS.values()):
         return True
-    print("\n  The firewall is not set up yet, so here are five short questions first.")
+    print("\n  The firewall is not set up yet, so here are five short steps first.")
     return guided(lambda: wizard() and 0) == 0
 
 

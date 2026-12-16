@@ -70,10 +70,10 @@ def test_every_screen_has_a_way_back_and_a_way_out(prompt):
         prompt(SCREEN)
 
 
-def test_nothing_paints_a_background_or_inverts_text():
+def test_nothing_paints_a_background_and_only_the_selected_line_is_inverted():
     # A fixed background is unreadable in either a light or a dark terminal.
-    for _, rule in ui.STYLE.style_rules:
-        assert " reverse" not in " " + rule and ("bg:" not in rule or "bg:default" in rule)
+    for name, rule in ui.STYLE.style_rules:
+        assert (" reverse" in " " + rule) == (name == "selected") and ("bg:" not in rule or "bg:default" in rule)
 
 
 def test_long_text_wraps_inside_the_window_and_keeps_its_indent(monkeypatch):
