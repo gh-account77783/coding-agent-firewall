@@ -690,3 +690,38 @@ def test_the_launch_says_when_the_key_of_an_online_service_is_missing(monkeypatc
     started(config, "x")
     err = capsys.readouterr().err
     assert "not set" not in err and "private-value" not in err
+
+
+@pytest.mark.parametrize("new", [True, False])
+def test_resuming_after_a_change_asks_which_settings_to_use(monkeypatch, new):
+    from coding_agent_firewall_proxy.harnesses.components.launching import resolve_settings
+
+    saved = local_setup(monkeypatch)
+    previous = {**saved, "supervisor_approval_mode": "auto", "supervisor_pass_gate": "0.85"}
+    monkeypatch.setattr(onboarding, "interactive", lambda: True)
+    seen = script(monkeypatch, [("settings have changed", new)])
+    args = resolve_settings(SimpleNamespace(rules=None), previous, {})
+    text = seen.last("settings have changed")["text"]
+    assert "0.85 or lower" in text and "about every action" in text and "Model" not in text
+    assert args.supervisor_approval_mode == ("ask" if new else "auto")
+    assert (args.supervisor_pass_gate == "") == new and args.rules == saved["rules"]
+    assert args.newer_settings == {}  # Decided here, so the launch does not repeat it.
+    # An option on the command line is the user's decision already.
+    args = resolve_settings(SimpleNamespace(supervisor_approval_mode="ask"), previous, {})
+    assert args.supervisor_approval_mode == "ask" and len(seen.screens) == 1
+
+
+def test_the_last_page_shows_where_the_key_comes_from(monkeypatch):
+    state = onboarding.starting_state()
+    state.draft.update(
+        supervisor_provider="openai-compatible", supervisor_model="m", supervisor_url="https://x.test/v1"
+    )
+    state.draft["supervisor_key_env"] = "FIREWALL_TEST_KEY"
+    monkeypatch.delenv("FIREWALL_TEST_KEY", raising=False)
+    rows = dict(onboarding.overview(state))
+    assert rows["API key"] == "FIREWALL_TEST_KEY, NOT set in this terminal" and rows["Tested"] == "not now"
+    monkeypatch.setenv("FIREWALL_TEST_KEY", "private-value")
+    state.scores = False
+    rows = dict(onboarding.overview(state))
+    assert rows["API key"] == "FIREWALL_TEST_KEY, set in this terminal" and "no scores" in rows["Tested"]
+    assert "private-value" not in str(rows) and "unencrypted" in rows["Session"]
