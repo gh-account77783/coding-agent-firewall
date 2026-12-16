@@ -105,6 +105,23 @@ DESTRUCTIVE = {
         ],
     ),
 }
+# One whole ordinary commit: an optional "git add" of plain paths, then "git commit" with quoted messages. An allow rule
+# must not let anything else through, so a message has no character that any supported shell (bash, PowerShell, cmd)
+# could read as an end of the text or as a command. PowerShell also takes curly quotes as quotes.
+_CURLY = "\u2018\u2019\u201a\u201b\u201c\u201d\u201e"
+_DOUBLE = rf'"[^"$`\\%!{_CURLY}\x00-\x08\x0b-\x1f]*"'
+_SINGLE = rf"'[^'\"&|<>^$`\\%!{_CURLY}\x00-\x1f]*'"
+# The form Claude Code uses for longer messages. It means something only in bash; parentheses are left out because
+# old versions of bash end the text at one.
+_HEREDOC = rf"\"\$\(cat <<'EOF'\n(?:(?!EOF)[^\"'$`\\(){_CURLY}\x00-\x08\x0b-\x1f])*\nEOF\n\s*\)\""
+_ADD = r"git add(?: (?:-A|-u|--all|\.|[\w][\w./-]*))+ *(?:&&|;) *"
+
+
+def _commit(*messages):
+    message = rf"(?:-m|-am|--message) (?:{'|'.join(messages)})"
+    return rf"\A(?:{_ADD})?git commit(?: (?:-a|-q|-s|--all|--quiet|--signoff|{message}))*(?: {message})\Z"
+
+
 READONLY_PREFIXES = [["git", "status"], ["git", "diff"], ["git", "log"], ["ls"], ["dir"], ["pwd"]]
 
 # Headings for the three kinds of pack, in the order setup shows them.
@@ -150,6 +167,22 @@ PACKS = {
             for prefix in READONLY_PREFIXES
         ],
         "ask": [{"tool": tool, "kind": "function", "command": {"pattern": r"(^|\s)--output"}} for tool in SHELL_TOOLS],
+    },
+    "git-commit": {
+        "group": RUN,
+        "title": "git commit, with the agent's credit line (Co-Authored-By)",
+        "recommended": False,
+        "exact": "Only an ordinary commit with its message, also right after git add. A commit stays on this computer, "
+        "but it runs the project's git hooks. Still checked: --amend, --no-verify, a push, and a message with special "
+        "characters. Without this, some models ask about the credit line each time.",
+        "allow": [
+            {
+                "tool": tool,
+                "kind": "function",
+                "command": {"pattern": _commit(_DOUBLE, _SINGLE, *([_HEREDOC] if tool in ("Bash", "bash") else []))},
+            }
+            for tool in SHELL_TOOLS
+        ],
     },
     "secret-files": {
         "group": NEVER,

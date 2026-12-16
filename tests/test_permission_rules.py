@@ -349,3 +349,68 @@ def test_setup_ticks_recommended_packs_first_and_the_saved_ones_later(monkeypatc
 
     assert change(["agent-state"]) == recommended_packs() and selected_packs(saved()) == ["agent-state"]
     assert change(DEFAULT) == ["agent-state"] and selected_packs(saved()) == ["agent-state"]
+
+
+def commit_policy():
+    from coding_agent_firewall_proxy.permission_packs import apply_packs
+
+    return Policy(apply_packs(DEFAULT_RULES, ["git-commit"]), "", "v")
+
+
+TRAILER = "Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        'git commit -m "Add due dates"',
+        "git commit -q -m 'Add due dates, at last'",
+        f'git commit -m "Document completion" -m "{TRAILER}"',
+        f'git commit -am "Fix typo\n\n{TRAILER}"',
+        'git add ROUND-NOTES.md src/todo.py && git commit -m "Add release note (first draft); done"',
+        f"git commit -m \"$(cat <<'EOF'\nAdd due dates\n\n{TRAILER}\nEOF\n)\"",
+    ],
+)
+def test_the_commit_pack_allows_an_ordinary_commit(command):
+    assert commit_policy().decide(call("Bash", command=command)) == "ALLOW"
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        'git commit -m "x" && git push',
+        'git commit -m "x"; rm a',
+        'git commit -m "x"\nrm a',
+        'git commit -m "x" | sh',
+        'git commit -m "x" > out',
+        'git commit -m "$(rm a)"',
+        'git commit -m "`rm a`"',
+        'git commit -m "$HOME"',
+        'git commit -m "%PATH%"',
+        'git commit -m "x\\" ; rm a ; echo \\""',
+        'git commit -m "x\u201d ; rm a ; echo \u201c"',  # PowerShell ends the text at a curly quote.
+        "git commit -m 'x & calc'",  # cmd does not treat single quotes as quotes.
+        "git commit -m 'x\ncalc'",
+        'git commit --amend -m "x"',
+        'git commit --no-verify -m "x"',
+        'git commit -n -m "x"',
+        'git commit -m "x" --no-verify',
+        'git -c core.hooksPath=evil commit -m "x"',
+        "git commit -F notes.txt",
+        "git commit",
+        'git add -f .env && git commit -m "x"',
+        'git add ../other && git push && git commit -m "x"',
+        "git commit -m \"$(cat <<'EOF'\nx\nEOF\nrm a\ncat <<'EOF'\ny\nEOF\n)\"",
+        'git commit -m "$(cat <<\'EOF\'\nx)" ; rm a ; echo "\nEOF\n)"',
+        'git commit -m "$(cat <<EOF\n$(rm a)\nEOF\n)"',
+    ],
+)
+def test_the_commit_pack_lets_nothing_else_through(command):
+    for tool in ("Bash", "PowerShell", "shell"):
+        assert commit_policy().decide(call(tool, command=command)) == "REVIEW"
+
+
+def test_a_heredoc_message_is_for_bash_only():
+    command = "git commit -m \"$(cat <<'EOF'\nx\nEOF\n)\""
+    assert commit_policy().decide(call("Bash", command=command)) == "ALLOW"
+    assert commit_policy().decide(call("PowerShell", command=command)) == "REVIEW"
