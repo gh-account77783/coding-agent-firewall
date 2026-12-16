@@ -6,9 +6,9 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from . import __version__
-from .contracts import FirewallError, input_token_limit, pass_gate
+from .contracts import FirewallError, input_token_limit
 from .reviewers.factory import DEFAULT_KEY_ENVIRONMENT, base_settings, create_reviewer, extra_settings
-from .settings import FIELDS, config_directory, launch_defaults, load_settings
+from .settings import FIELDS, config_directory, launch_defaults, load_settings, when_it_asks
 
 
 def row(label, value):
@@ -52,12 +52,7 @@ def main(argv):
         row("Model", config["supervisor_model"])
         row("Address", config["supervisor_url"])
         row("API key", key_source(config))
-        asks = (
-            "about every action the model checks"
-            if config.get("supervisor_approval_mode") == "ask"
-            else f"when the score is {pass_gate(config.get('supervisor_pass_gate')):g} or lower"
-        )
-        row("Asks you", asks)
+        row("Asks you", when_it_asks(config))
         size = input_token_limit(config.get("supervisor_context_limit"))
         row("Session size", f"{size // 1024}K tokens")
         for variable in FIELDS.values():
