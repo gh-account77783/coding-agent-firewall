@@ -105,7 +105,11 @@ def check_reviewer(config, live):
     line(True, f"Model {model} ({where})")
     if live:
         if review.recommendation is None:
-            return line(False, "The test review did not work. " + review.reason, "coding-agent-firewall configure")
+            return line(
+                False,
+                "The test review did not work. " + review.reason,
+                "run doctor --live again; if it keeps failing, coding-agent-firewall configure",
+            )
         if review.pass_score is not None:
             return line(True, "Test review answered with a score")
         # In ask mode no score is requested, and the user is asked every time anyway.

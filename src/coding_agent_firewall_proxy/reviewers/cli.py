@@ -43,9 +43,12 @@ def main(argv):
         deployment = asyncio.run(check())
     except (ValueError, httpx.HTTPError) as error:
         deployment = {"mode": "unavailable", "status_reason": failure_reason(error), "metadata_verified": False}
-    print(dumps(deployment) if args.json else status_text(deployment))
-    if not args.json:
-        print(
-            "Configuration/metadata only: no inference. Hosted authentication, judgment quality and native execution are not tested."
-        )
+    if args.json:
+        print(dumps(deployment))
+    else:
+        print(f"Model: {args.supervisor_model or 'gemma4:e4b'}")
+        if deployment.get("endpoint"):
+            print(f"Address: {deployment['endpoint']}")
+        print(status_text(deployment))
+        print("Nothing was sent to the model. To try a real check: coding-agent-firewall doctor --live")
     return 0 if deployment.get("metadata_verified") or deployment.get("configured") else 1

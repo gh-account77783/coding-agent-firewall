@@ -353,3 +353,13 @@ def test_a_full_session_says_what_to_do_and_never_quotes_the_session():
 
 def test_the_largest_session_does_not_suggest_a_larger_one():
     assert "--supervisor-context-limit" not in str(session_full(131_073, 131_072))
+
+
+def test_a_full_online_session_is_described_in_tokens_like_the_chosen_size():
+    from coding_agent_firewall_proxy.reviewers.advisory import ByteBudget
+
+    messages = [{"role": "user", "content": "x" * 200_000}]
+    with pytest.raises(ContextFull, match=r"needs about 5\d,\d{3} tokens and the limit is 32,768\."):
+        ByteBudget(32_768 * 4, bytes_per_token=4).count(messages)
+    with pytest.raises(ContextFull, match=r"needs up to 20\d,\d{3} tokens and the limit is 8,192\..*128k"):
+        ByteBudget(8_192).count(messages)
