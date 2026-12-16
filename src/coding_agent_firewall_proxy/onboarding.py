@@ -38,6 +38,7 @@ from .settings import (
     load_settings,
     save_settings,
     tool_calls_for,
+    when_it_asks,
 )
 from .ui import Option, Screen
 
@@ -235,7 +236,10 @@ def model_page(state):
     usable = sorted((row for row in rows if library.can_review(row)), key=lambda row: row["name"].lower())
     hidden = len(rows) - len(usable)
     saved = "" if state.online() else state.draft.get("supervisor_model", "")
-    body = ["Any of these can check actions. Larger models usually judge better and need more memory."]
+    body = [
+        "Any of these can check actions. Larger models usually judge better and need more memory. Very small ones often "
+        "give no usable answer, and then the firewall asks you."
+    ]
     body.append(f"For reference, results of models we measured: {GUIDE}#benchmark")
     if hidden:
         body.append(f"{hidden} more are not shown, because cloud and embedding models cannot do this job.")
@@ -396,7 +400,7 @@ def key_page(state):
             check=lambda value: (
                 None
                 if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,127}", value)
-                else "A variable name has only letters, digits and _."
+                else "Use only letters, digits and _, and do not start with a digit."
             ),
         )
         draft.update(supervisor_credential_ref="", supervisor_key_env=name, supervisor_env_file="")
@@ -478,8 +482,7 @@ def packs_page(state):
         state.screen(
             2,
             "What may always run, and what must never run?",
-            "Each line is a pack of ready-made rules. Rules come first; the model checks everything else. Below the list you see exactly what the "
-            "marked line matches.",
+            "Rules come first; the model checks everything else. What the marked pack covers is shown below the list.",
         ),
         [Option(name, pack["title"], group=pack["group"], detail=pack["exact"]) for name, pack in PACKS.items()],
         recommended_packs() if first else current,
@@ -707,12 +710,26 @@ def try_action(state):
     inner(ui.menu, follow_up(2, meaning, "   " + command), [Option(True, "Continue")], True)
 
 
+def rules_file_problem(value):
+    """Why a file cannot be used as rules, or None. Checked while the path is still on screen."""
+    missing = A_FILE["check"](value)
+    if missing:
+        return missing
+    try:
+        validate_rules(json.loads(read_small(Path(value).expanduser())))
+    except json.JSONDecodeError as error:
+        return f"This file is not valid JSON. Line {error.lineno}, column {error.colno}: {error.msg}."
+    except FirewallError as error:
+        return str(error)
+
+
 def use_rules_file(state):
     path = Path(
         inner(
             ui.text,
             follow_up(2, "Where is your rules file?", "A JSON file in the format described in RUNTIME.md."),
-            **A_FILE,
+            path=True,
+            check=rules_file_problem,
         )
     ).expanduser()
     rules = json.loads(read_small(path))
@@ -780,18 +797,27 @@ def policy_page(state):
 
 
 def mode_page(state):
-    note = (
-        ["The online service you tested returns no scores, so you will be asked every time either way."]
-        if state.online() and state.scores is False
-        else []
-    )
+    if state.online() and state.scores is False:
+        # Both answers would do the same, so there is nothing to choose and no score limit to set.
+        ui.menu(
+            state.screen(
+                4,
+                "The firewall will ask you every time",
+                "Confident actions can run on their own only when the model returns a score. The one you tested returns "
+                "none, so you decide about every action it checks, with its opinion in front of you.",
+                "To change this later, choose another model and test it, then change when the firewall asks you.",
+            ),
+            [Option(True, "Continue")],
+            True,
+        )
+        state.draft["supervisor_approval_mode"] = "ask"
+        return state.then("size")
     mode = ui.menu(
         state.screen(
             4,
             "When should the firewall ask you?",
             "The model says yes or no to each action, with a score for how sure it is. When it says no, or is unsure, "
             "you are always asked. This question is about the actions it is confident about.",
-            *note,
         ),
         [
             Option(
@@ -914,11 +940,6 @@ def overview(state):
         label: sum(PACKS[name]["group"].startswith(label) for name in packs)
         for label in ("Always run", "Never run", "Always ask")
     }
-    asks = (
-        f"when the model says no, or its score is {pass_gate(draft.get('supervisor_pass_gate')):g} or lower"
-        if draft.get("supervisor_approval_mode") == "auto"
-        else "about every action the model checks"
-    )
     size = input_token_limit(draft.get("supervisor_context_limit"))
     return [
         ("Agents", ", ".join(AGENTS[name] for name in state.agents) or "none found yet"),
@@ -926,7 +947,7 @@ def overview(state):
         ("Packs", ", ".join(f"{label.lower()}: {count}" for label, count in counts.items() if count) or "none"),
         ("Your rules", str(len(own_rules(state.rules))) if own_rules(state.rules) else "none"),
         ("Policy", (state.policy.strip().splitlines() or ["empty"])[0].lstrip("# ") + " ..."),
-        ("Asks you", asks),
+        ("Asks you", when_it_asks(draft)),
         ("Session", f"{size // 1024}K tokens"),
     ]
 

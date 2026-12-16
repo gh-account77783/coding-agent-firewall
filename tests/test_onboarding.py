@@ -299,10 +299,12 @@ def test_the_online_test_finds_a_working_format_and_tells_whether_scores_come_ba
     monkeypatch.setattr(credentials, "backend", lambda: object())
     monkeypatch.setattr(credentials, "write", lambda *args: None)
     test = [("Test the service", "test"), ("The service works", True)]
-    saved, seen = run_setup(monkeypatch, [*ONLINE, *TYPED_KEY, *test, *RULES, *REST])
+    # Without scores there is nothing to choose: no question about confident actions and no score limit.
+    rest = REST if score else [REST[0], ("will ask you every time", True), *REST[2:]]
+    saved, seen = run_setup(monkeypatch, [*ONLINE, *TYPED_KEY, *test, *RULES, *rest])
+    assert saved["supervisor_approval_mode"] == "ask" and "every action" in seen.last("Your choices")["text"]
     assert tried == ["json_schema", "json_object"] and saved["supervisor_format"] == "json_object"
     assert ("does not return scores" in seen.last("The service works")["text"]) == (score is None)
-    assert ("returns no scores" in seen.last("When should")["text"]) == (score is None)
 
 
 def test_settings_of_the_removed_mistral_and_bedrock_options_are_converted():
@@ -643,3 +645,48 @@ def test_native_launchers_receive_saved_configuration(tmp_path, monkeypatch):
     assert captured[1]["supervisor_model"] == saved["supervisor_model"]
     assert opencode.launch(["fixture-exe"], [], arguments(tmp_path), {}) == 0
     assert captured[2]["supervisor_model"] == "different-local-model"
+
+
+def test_a_rules_file_that_cannot_be_used_says_why(tmp_path):
+    path = tmp_path / "rules.json"
+    assert "No file exists" in onboarding.rules_file_problem(str(path))
+    path.write_text('{"version": 2,\n "deny": [}', encoding="utf-8")
+    assert "not valid JSON. Line 2, column 11" in onboarding.rules_file_problem(str(path))
+    path.write_text("{}", encoding="utf-8")
+    assert onboarding.rules_file_problem(str(path))
+    path.write_text(json.dumps(onboarding.DEFAULT_RULES), encoding="utf-8")
+    assert onboarding.rules_file_problem(str(path)) is None
+
+
+def test_a_resumed_session_says_which_saved_settings_it_does_not_use(monkeypatch):
+    from coding_agent_firewall_proxy.harnesses.components.messages import kept_settings
+
+    saved = local_setup(monkeypatch)
+    previous = {**saved, "supervisor_approval_mode": "auto", "supervisor_pass_gate": "0.85"}
+    args = settings.launch_defaults(SimpleNamespace(), previous, env={})
+    assert args.supervisor_approval_mode == "auto"  # Unchanged: a resumed session keeps what it was started with.
+    first, second = kept_settings(args)
+    assert "You have since changed when it asks you." in first
+    assert second.endswith("resume with: --supervisor-approval-mode ask")
+    chosen = settings.launch_defaults(SimpleNamespace(supervisor_approval_mode="ask"), previous, env={})
+    assert kept_settings(chosen) == []
+    assert kept_settings(settings.launch_defaults(SimpleNamespace(), env={})) == []
+    assert kept_settings(settings.launch_defaults(SimpleNamespace(), saved, env={})) == []
+
+
+def test_the_launch_says_when_the_key_of_an_online_service_is_missing(monkeypatch, capsys):
+    from coding_agent_firewall_proxy.harnesses.components.messages import started
+
+    config = {
+        "supervisor_provider": "openai-compatible",
+        "supervisor_model": "m",
+        "supervisor_url": "https://example.test/v1",
+        "supervisor_key_env": "FIREWALL_TEST_KEY",
+    }
+    monkeypatch.delenv("FIREWALL_TEST_KEY", raising=False)
+    started(config, "x")
+    assert "FIREWALL_TEST_KEY is not set in this terminal" in capsys.readouterr().err
+    monkeypatch.setenv("FIREWALL_TEST_KEY", "private-value")
+    started(config, "x")
+    err = capsys.readouterr().err
+    assert "not set" not in err and "private-value" not in err
