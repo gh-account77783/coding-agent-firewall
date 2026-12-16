@@ -150,3 +150,10 @@ def test_text_from_the_agent_cannot_control_the_terminal(tmp_path, capsys):
     live_view.follow(lambda: [(Path(tmp_path) / "sessions.sqlite3", "s", str(tmp_path))], watch=False)
     output = capsys.readouterr().out
     assert "\x1b" not in output and output.count("\n") == 2
+
+
+def test_a_long_command_stays_on_one_line(monkeypatch, capsys):
+    monkeypatch.setenv("COLUMNS", "100")
+    live_view.show((0, "allowed", "Bash: " + "git add shop.py && " * 9, "model: yes, score 1.00"))
+    line = capsys.readouterr().out.rstrip("\n")
+    assert len(line) < 100 and line.endswith("...   model: yes, score 1.00")

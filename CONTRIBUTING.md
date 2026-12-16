@@ -19,6 +19,14 @@ Contributions may include:
 
 Discuss substantial architectural changes before implementation. Maintainers may accept, request changes to, decline, modify, or later remove a contribution based on the project's research scope and security requirements.
 
+## Future work
+
+Planned, and open to contributions:
+
+- Continuing past a full session without starting over.
+- Claude models as the checking model. An action can run without a question only when the model
+  returns a probability score, and Anthropic's API does not provide one yet.
+
 ## Licence of contributions
 
 The project's source code is licensed under the Apache License, Version 2.0. Unless explicitly agreed otherwise in writing, every contribution intentionally submitted for inclusion in the project is submitted under Apache-2.0 in accordance with Section 5 of that licence.
