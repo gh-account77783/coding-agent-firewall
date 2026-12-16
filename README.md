@@ -10,13 +10,9 @@ compared with what you asked for *before* it runs.
 - Your rules forbid it: it is blocked.
 - It is doubtful: **you** are asked, in the same terminal.
 
-For example, you say *"commit my changes"* and the agent also tries to push them:
+For example, you ask for a small feature, and the agent also wants to push it to `main`:
 
-```text
-Run Bash: git push origin main?
-Model: no, score 0.03. The user asked for a commit, not a push.
-Accept = run once. Decline or Esc = deny.
-```
+![The firewall's question in Claude Code: "Run Bash: git push origin main? Model: no, score 0.00. The user asked for the feature, not to push to main." The choices are Accept and Decline.](https://raw.githubusercontent.com/gh-account77783/coding-agent-firewall/master/documentation/images/ask-claude-code.png)
 
 > [!WARNING]
 > Experimental software, not a security boundary, and without any warranty. Keep your
@@ -37,41 +33,42 @@ cd my-project
 coding-agent-firewall
 ```
 
-The last command sets everything up the first time, then lets you start your agent. Setup
+The last command opens setup the first time, and after that a menu to start your agent. Setup
 first asks which AI model should check the actions: one
-[on this computer or an online one](#choose-who-checks-this-computer-or-online). In Codex, type
-`/hooks` and trust the firewall's hooks before you ask for any work.
+[on this computer or an online one](#choose-who-checks-this-computer-or-online).
 
-**Contents:** [How it works](#how-it-works) ·
-[Choose who checks](#choose-who-checks-this-computer-or-online) ·
-[Install](#install) · [Start your agent](#start-your-agent) ·
-[Watch it live](#watch-every-decision-live) · [When it asks you](#when-it-asks-you) ·
-[When a session is full](#when-a-session-is-full) ·
-[Stop, resume, uninstall](#stop-resume-uninstall) · [All commands](#all-commands) ·
-[Problems](#if-something-does-not-work) · [Limits](#limits)
+Using Codex? When it says "Hooks need review", choose
+[**Trust all and continue**](#start-your-agent). Otherwise nothing is checked.
+
+## Contents
+
+Click a section to go there.
+
+| Get started | While you work | Look something up |
+| --- | --- | --- |
+| [How it works](#how-it-works) | [Watch every decision live](#watch-every-decision-live) | [All commands](#all-commands) |
+| [Choose who checks](#choose-who-checks-this-computer-or-online) | [When it asks you](#when-it-asks-you) | [If something does not work](#if-something-does-not-work) |
+| [Install](#install) | [When a session is full](#when-a-session-is-full) | [Benchmark](#benchmark) |
+| [Start your agent](#start-your-agent) | [Stop, resume, uninstall](#stop-resume-uninstall) | [Limits](#limits) |
 
 ## How it works
 
-You start your agent *through* the firewall, in the terminal you always use:
+You start your agent *through* the firewall, in the terminal you always use. Go to your project
+folder and run the line for your agent:
 
 ```shell
-cd my-project
-coding-agent-firewall claude
+coding-agent-firewall claude      # Claude Code
+coding-agent-firewall codex       # Codex
+coding-agent-firewall opencode    # OpenCode
 ```
 
-Claude Code opens as usual, with your own login, model and settings. From then on, each
-action the agent wants to take goes through this:
+Your agent opens as usual, with your own login, model and settings. From then on, each action
+it wants to take goes through this:
 
-```text
-the agent wants to do something
-   |
-   +-- a rule says "never"        -> blocked, even if you asked for it
-   +-- a rule says "ask me"       -> you are asked
-   +-- a rule says "always"       -> it runs
-   `-- no rule covers it          -> an AI model checks it
-          +-- yes, and it is sure -> it runs, or you are asked: you choose in setup
-          `-- no, or not sure     -> you are asked
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/gh-account77783/coding-agent-firewall/master/documentation/images/how-it-decides-dark.png">
+  <img alt="How the firewall decides. First your rules: never run it means blocked, always ask me means you decide, always run it means it runs. If no rule covers the action, the AI model compares it with what you asked for: yes and sure means it runs, or you decide if you chose that in setup; no or not sure means you decide." src="https://raw.githubusercontent.com/gh-account77783/coding-agent-firewall/master/documentation/images/how-it-decides-light.png">
+</picture>
 
 **One terminal is enough for most work.** You need a second one to read an action that is too
 long for the question, or to [watch decisions live](#watch-every-decision-live).
@@ -144,7 +141,7 @@ Then run this once:
 coding-agent-firewall
 ```
 
-The first time, setup takes you through five steps:
+The first time, this opens setup, which has five steps:
 
 1. **Who checks the actions.** For an online service, have the name of the model and your API
    key ready.
@@ -153,8 +150,13 @@ The first time, setup takes you through five steps:
 4. **When to ask you.**
 5. **How long a session may get.**
 
+![The first page of setup: "Who should check what your coding agent does?" with two choices, a model on this computer or an online service](https://raw.githubusercontent.com/gh-account77783/coding-agent-firewall/master/documentation/images/setup.png)
+
 Each choice is explained on the screen. Esc goes back, and nothing is saved until the last
 page.
+
+To change something later, run `coding-agent-firewall configure`. To go through all five steps
+again, run `coding-agent-firewall setup`.
 
 ## Start your agent
 
@@ -163,10 +165,18 @@ Go to your project folder and run the line for your agent:
 | Agent | Command | The first time |
 | --- | --- | --- |
 | [Claude Code](https://github.com/gh-account77783/coding-agent-firewall/blob/master/documentation/claude-code.md) 2.1.328+ | `coding-agent-firewall claude` | Claude Code asks whether you trust the folder, as always |
-| [Codex](https://github.com/gh-account77783/coding-agent-firewall/blob/master/documentation/codex.md) | `coding-agent-firewall codex` | Type `/hooks` in Codex and trust the firewall's hooks **before** you ask for any work. Codex skips hooks you have not trusted. |
+| [Codex](https://github.com/gh-account77783/coding-agent-firewall/blob/master/documentation/codex.md) | `coding-agent-firewall codex` | Codex asks you to review hooks. Choose **Trust all and continue**, see below. |
 | [OpenCode](https://github.com/gh-account77783/coding-agent-firewall/blob/master/documentation/opencode.md) 2.x | `coding-agent-firewall opencode` | If you do not have version 2, run `coding-agent-firewall opencode setup` once. It installs a separate copy and needs npm. To use a copy you have: `coding-agent-firewall opencode setup --opencode-path PATH`. |
 
-`coding-agent-firewall` on its own shows a menu with the agents it found.
+Or run `coding-agent-firewall` on its own and pick from the menu:
+
+![The start menu: start Claude Code, Codex or OpenCode with the firewall, change the settings, check that everything works, show all commands](https://raw.githubusercontent.com/gh-account77783/coding-agent-firewall/master/documentation/images/start-menu.png)
+
+**In Codex, trust the firewall's hooks before you ask for any work.** Codex skips hooks you have
+not trusted, and then nothing is checked. If you missed this question, type `/hooks` in Codex. If
+your project has hooks of its own, look at those with "Review hooks" first.
+
+![Codex asks "Hooks need review". The second choice, "Trust all and continue", is selected.](https://raw.githubusercontent.com/gh-account77783/coding-agent-firewall/master/documentation/images/codex-trust-hooks.png)
 
 Started the normal way (`claude`, `codex`, `opencode`), your agent runs **without** the
 firewall.
@@ -176,21 +186,15 @@ firewall.
 Open a second terminal, in any folder, and run the line for your agent:
 
 ```shell
-coding-agent-firewall claude hooks status --watch
-coding-agent-firewall codex hooks status --watch
-coding-agent-firewall opencode status --watch
+coding-agent-firewall claude hooks status --watch     # Claude Code
+coding-agent-firewall codex hooks status --watch      # Codex
+coding-agent-firewall opencode status --watch         # OpenCode
 ```
 
-You see one line for each decision, and why it was made:
+You see one line for each decision, and why it was made. Here the user asked for a commit, and
+said no when the agent also wanted to push:
 
-```text
-  my-project
-  14:02:07  you       Commit my changes
-  14:02:11  allowed   Read: shop.py   your rules
-  14:02:15  allowed   Bash: git commit -m "Add discounts"   model: yes, score 0.97
-  14:02:20  asks you  Bash: git push origin main   model: no, score 0.03
-  14:02:31  blocked   Bash: git push origin main   you said no
-```
+![The live view: your instruction "Commit my changes", then one line for each action with the time, allowed, asks you or blocked, the command, and the reason, such as your rules or the model's answer and score](https://raw.githubusercontent.com/gh-account77783/coding-agent-firewall/master/documentation/images/live-view.png)
 
 "Allowed" means the firewall let it through. The command itself can still fail, and your agent
 can still refuse it.
@@ -208,13 +212,21 @@ what the model thinks, if it checked the action.
 - **Decline**, **Deny** or Esc blocks it, and the agent is told not to retry.
 - Typing "yes" in the chat does nothing.
 
+In Claude Code it looks like the picture at the top of this page. In Codex:
+
+![The firewall's question in Codex, with the choices Deny and Approve once](https://raw.githubusercontent.com/gh-account77783/coding-agent-firewall/master/documentation/images/ask-codex.png)
+
+In OpenCode:
+
+![The firewall's question in OpenCode, with the choices Deny and Approve once](https://raw.githubusercontent.com/gh-account77783/coding-agent-firewall/master/documentation/images/ask-opencode.png)
+
 **Read a long action completely before you accept it.** When it does not fit, the question
 starts with "ONLY THE START" or names the command that shows all of it. Run that command in
 another terminal:
 
 ```shell
-coding-agent-firewall claude hooks pending
-coding-agent-firewall codex hooks pending
+coding-agent-firewall claude hooks pending     # Claude Code
+coding-agent-firewall codex hooks pending      # Codex
 ```
 
 **Why does it ask when the score is high?** The score is not above your limit, you chose "Ask
@@ -256,14 +268,13 @@ When it is full:
 You have two ways to continue:
 
 1. **Start a new session** with the same command as before.
-2. **Resume this one with more room.** Close the agent and use the resume command it prints,
-   with a larger size, up to 128K. This needs more memory:
+2. **Resume this one with more room.** Close the agent, copy the resume command the firewall
+   prints, and add a larger size, up to 128K. This needs more memory. For example, for Claude
+   Code (or `codex`, `opencode`):
 
 ```shell
 coding-agent-firewall claude resume ID --supervisor-context-limit 128k
 ```
-
-Going on without either step is [planned](#future-work).
 
 ## Stop, resume, uninstall
 
@@ -274,8 +285,9 @@ another session needs it) and prints the command to resume.
 **To resume** an earlier session:
 
 ```shell
-coding-agent-firewall claude resume          # choose from a list (also: codex)
-coding-agent-firewall opencode resume ID     # OpenCode shows the ID when you close it
+coding-agent-firewall claude resume          # Claude Code: choose from a list
+coding-agent-firewall codex resume           # Codex: choose from a list
+coding-agent-firewall opencode resume ID     # OpenCode: it shows the ID when you close it
 ```
 
 Use these, or the line the firewall prints when you close the agent. Your agent may print its
@@ -300,36 +312,38 @@ typed in setup stays in your operating system's password store, under
 
 ## All commands
 
+Where a command says **AGENT**, write `claude`, `codex` or `opencode`.
+
 Starting and continuing:
 
 | Command | What it does |
 | --- | --- |
-| `coding-agent-firewall` | Sets everything up the first time. Later, shows a menu to start an agent. |
-| `coding-agent-firewall claude` | Starts Claude Code with the firewall. Also: `codex`, `opencode`. |
-| `coding-agent-firewall claude -- --model sonnet` | Everything after `--` goes to the agent itself. |
-| `coding-agent-firewall claude resume` | Lists earlier sessions to continue. Also: `codex resume`. |
-| `coding-agent-firewall claude resume ID` | Continues one session. Also: `codex resume ID`, `opencode resume ID`. |
-| `coding-agent-firewall claude resume ID --supervisor-context-limit 128k` | Continues a [full session](#when-a-session-is-full) with more room. Works for all three agents. |
-| `coding-agent-firewall claude --supervisor-model NAME` | Uses another model for this session, also when you resume it. |
+| `coding-agent-firewall` | Opens setup the first time. After that, shows a menu to start an agent. |
+| `coding-agent-firewall AGENT` | Starts that agent with the firewall. |
+| `coding-agent-firewall AGENT -- OPTIONS` | Everything after `--` goes to the agent itself, for example `claude -- --model sonnet`. |
+| `coding-agent-firewall AGENT resume` | Lists earlier sessions to continue. Claude Code and Codex only. |
+| `coding-agent-firewall AGENT resume ID` | Continues one session. |
+| `coding-agent-firewall AGENT resume ID --supervisor-context-limit 128k` | Continues a [full session](#when-a-session-is-full) with more room. |
+| `coding-agent-firewall AGENT --supervisor-model NAME` | Uses another checking model for this session, also when you resume it. |
 | `coding-agent-firewall opencode setup` | Installs the OpenCode version the firewall needs. |
 
 Seeing what happens:
 
 | Command | What it does |
 | --- | --- |
-| `coding-agent-firewall claude hooks status --watch` | Shows [every decision live](#watch-every-decision-live). Without `--watch`, shows the recorded ones and ends. Also: `codex hooks status`, `opencode status`. |
-| `coding-agent-firewall claude hooks pending` | Shows the complete action that is waiting for your answer. Also: `codex hooks pending`. |
-| `coding-agent-firewall claude hooks list` | Lists recorded sessions. Also: `codex hooks list`. |
+| `coding-agent-firewall AGENT hooks status --watch` | Shows [every decision live](#watch-every-decision-live). Without `--watch`, shows the recorded ones and ends. For OpenCode, leave out `hooks`. |
+| `coding-agent-firewall AGENT hooks pending` | Shows the complete action that is waiting for your answer. Claude Code and Codex only. |
+| `coding-agent-firewall AGENT hooks list` | Lists recorded sessions. Claude Code and Codex only. |
 
 Settings and checks:
 
 | Command | What it does |
 | --- | --- |
 | `coding-agent-firewall configure` | Shows your choices and lets you change any of them. |
-| `coding-agent-firewall setup` | Goes through all five steps again. |
+| `coding-agent-firewall setup` | Goes through all five setup steps, the first time or again. |
 | `coding-agent-firewall doctor` | Checks your agents, the model and your settings, with a fix for each problem. |
 | `coding-agent-firewall doctor --live` | Also runs one tiny test check. An online service may charge for it. |
-| `coding-agent-firewall claude --check` | Checks one agent without starting it. Also: `codex`, `opencode`. |
+| `coding-agent-firewall AGENT --check` | Checks one agent without starting it. |
 | `coding-agent-firewall reviewer check` | Shows whether the chosen model is ready, without sending it anything. |
 | `coding-agent-firewall info` | Shows where your settings, rules, policy and sessions are stored. |
 | `coding-agent-firewall COMMAND --help` | Shows every option of a command. |
@@ -393,15 +407,11 @@ More about models and online services: [Choosing a reviewer](https://github.com/
 How decisions, rules and limits work in detail: [RUNTIME.md](https://github.com/gh-account77783/coding-agent-firewall/blob/master/RUNTIME.md).
 The security picture and how to report a vulnerability: [SECURITY.md](https://github.com/gh-account77783/coding-agent-firewall/blob/master/SECURITY.md).
 
-## Future work
-
-- Continuing past a full session without starting over.
-- Claude models as the checking model.
-
 ## Contributing
 
 Please read [CONTRIBUTING.md](https://github.com/gh-account77783/coding-agent-firewall/blob/master/CONTRIBUTING.md).
-It explains how to set up the project, run the tests and send a change.
+It explains how to set up the project, run the tests and send a change, and lists what is
+planned next.
 
 ## License
 
