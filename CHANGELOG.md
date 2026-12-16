@@ -43,11 +43,12 @@ All notable changes to this project are documented here. The format follows
   hidden, and can be shown whole.
 - The live view says "allowed" instead of "ran": a command the firewall lets through can still
   fail.
-- The README starts with the warnings and a quick start.
+- The README starts with the warnings and a quick start, and shows real screens of all three agents.
 
 ### Fixed
 
 - Codex: the launch starts with the hooks you have to trust, before it says what is checked.
+- The live view keeps a long command on one line.
 - Commands the firewall suggests include `--state-dir` when you chose your own folder.
 - A full session with an online service shows its size in tokens, as chosen in setup.
 - `reviewer check` names the model and address, and `doctor --live` first suggests trying again.

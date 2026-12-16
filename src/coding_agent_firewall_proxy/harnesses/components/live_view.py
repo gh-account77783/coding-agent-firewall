@@ -104,7 +104,7 @@ def show(row):
     clock = time.strftime("%H:%M:%S", time.localtime(created))
     space = max(30, shutil.get_terminal_size((100, 24)).columns - 24)
     reason = clip(printable(reason), max(20, space // 2))
-    action = clip(action, max(20, space - len(reason) - 3))
+    action = clip(action, max(20, space - len(reason) - 6))  # 3 for the space between them, 3 for a final "..."
     if not sys.stdout.isatty():
         print(f"  {clock}  {outcome:<9} {action}" + (f"   {reason}" if reason else ""), flush=True)
         return
