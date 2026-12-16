@@ -94,6 +94,15 @@ def _wrapped(text, indent=MARGIN):
     ) or [""]
 
 
+def lines(text):
+    """A longer text as indented screen lines, wrapped to the window, so that they can be counted."""
+    return [
+        line[len(MARGIN) :]
+        for paragraph in text.strip().splitlines()
+        for line in (_wrapped("   " + paragraph) if paragraph.strip() else [""])
+    ]
+
+
 def _bar(text):
     """A selected line fills the width of the screen, so it is found at a glance."""
     return ("class:selected", f" {text} ".ljust(width() - 1))
@@ -195,6 +204,10 @@ def _run(container, bindings, screen, focus=None, listing=None):
     return app.run()
 
 
+def _more(above, below):
+    return "   ".join([*([f"↑ {above} more above"] if above else []), *([f"↓ {below} more below"] if below else [])])
+
+
 class _List:
     """The scrolling part shared by the menu and the tick list."""
 
@@ -233,9 +246,7 @@ class _List:
             return ""
         above = sum(row < info.first_visible_line() for row in self.rows)
         below = sum(row > info.last_visible_line() for row in self.rows)
-        return "   ".join(
-            [*([f"↑ {above} more above"] if above else []), *([f"↓ {below} more below"] if below else [])]
-        )
+        return _more(above, below)
 
     def windows(self):
         """The list, and one line under it for that hint."""
@@ -397,6 +408,70 @@ def text(screen, value="", *, check=None, path=False, secret=False):
         floats=[Float(CompletionsMenu(max_height=6), xcursor=True, ycursor=True)] if path else [],
     )
     return _run(body, bindings, screen, focus=field)
+
+
+class _Page:
+    """A text that scrolls when it is longer than the window."""
+
+    def __init__(self, text):
+        self.line = 0
+        # The window follows its cursor, which is never drawn.
+        self.window = Window(
+            FormattedTextControl(
+                [("", MARGIN + line + "\n") for line in text[:-1]] + [("", MARGIN + line) for line in text[-1:]],
+                focusable=True,
+                show_cursor=False,
+                get_cursor_position=lambda: Point(0, self.line),
+            ),
+            height=Dimension(min=1, preferred=len(text), max=len(text)),
+            always_hide_cursor=True,
+        )
+        self.last = len(text) - 1
+
+    def move(self, by):
+        info = self.window.render_info
+        if info is None:
+            return
+        edge = info.last_visible_line() if by > 0 else info.first_visible_line()
+        self.line = min(self.last, max(0, edge + by))
+
+    def hidden(self):
+        info = self.window.render_info
+        if info is None:
+            return ""
+        return _more(info.first_visible_line(), self.last - info.last_visible_line())
+
+
+def reader(screen, text):
+    """Show all of a text, with scrolling where it does not fit. Enter and Esc both return."""
+    page, bindings = _Page(text), KeyBindings()
+
+    @bindings.add("up")
+    @bindings.add("down")
+    def scroll(event):
+        page.move(-1 if event.key_sequence[0].key == "up" else 1)
+
+    @bindings.add("pageup")
+    @bindings.add("pagedown")
+    def turn(event):
+        info = page.window.render_info
+        size = max(1, info.window_height - 1) if info else 1
+        page.move(-size if event.key_sequence[0].key == "pageup" else size)
+
+    @bindings.add("enter")
+    def done(event):
+        event.app.exit()
+
+    hint = FormattedTextControl(lambda: [("class:accent", MARGIN + "   " + page.hidden())])
+    body = HSplit(
+        [
+            _text_window(_header(screen)),
+            page.window,
+            Window(hint, height=1, always_hide_cursor=True),
+            _footer(screen, "↑↓ scroll", "PgUp/PgDn page", gap=False),
+        ]
+    )
+    return _run(body, bindings, screen, listing=page)
 
 
 def waiting(message):

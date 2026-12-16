@@ -97,7 +97,7 @@ Setup asks where the checking model should run. You can change it later.
 | --- | --- | --- |
 | **Privacy** | The check sends nothing out. Your coding agent still uses its own online service. | Your instructions, your policy, and the agent's exact commands and edits, also earlier ones, go to that service |
 | **Cost** | Free | The service may charge for each check |
-| **You need** | [Ollama](https://ollama.com/download), disk space and free memory | An API key and the address of a service with an OpenAI-compatible API, such as OpenAI, Mistral or AWS Bedrock |
+| **You need** | [Ollama](https://ollama.com/download), disk space and free memory | An API key for OpenAI, Mistral, AWS Bedrock, NVIDIA, or any other service with an OpenAI-compatible API |
 | **Speed** | Depends on your computer; much slower without a graphics card | Depends on the service |
 
 As an example of the memory a local model needs while you work: Gemma 4 E4B uses about 4 GB of
@@ -146,8 +146,8 @@ coding-agent-firewall
 
 The first time, setup takes you through five steps:
 
-1. **Who checks the actions.** For an online service, have its address, the name of the model
-   and your API key ready.
+1. **Who checks the actions.** For an online service, have the name of the model and your API
+   key ready.
 2. **What may always run, and what must never run.** Ready-made packs, and rules of your own.
 3. **What the model should pay attention to:** a short text you can change.
 4. **When to ask you.**

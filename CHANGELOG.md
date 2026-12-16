@@ -38,6 +38,9 @@ All notable changes to this project are documented here. The format follows
 - Setup: the selected line stands out, pages name where they are within a step, it says
   whether the key's variable is set, and the last page shows the key, the test and that sessions
   are recorded unencrypted.
+- Setup: pick OpenAI, Mistral, AWS Bedrock or NVIDIA from a list instead of typing the address,
+  or type the address of another service. A long policy is shortened, says how many lines are
+  hidden, and can be shown whole.
 - The live view says "allowed" instead of "ran": a command the firewall lets through can still
   fail.
 - The README starts with the warnings and a quick start.
