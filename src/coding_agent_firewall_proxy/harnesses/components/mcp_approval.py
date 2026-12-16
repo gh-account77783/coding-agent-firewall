@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+from pathlib import Path
 
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.request_state import RequestStateSecurity
@@ -15,6 +16,7 @@ from mcp_types import ElicitRequest, ElicitRequestFormParams, ElicitResult, Inpu
 from mcp_types.version import MODERN_PROTOCOL_VERSIONS
 
 from .approval_text import action_summary as action_summary, form_details, headline
+from .launching import state_option
 from .native_hooks import (
     APPROVAL_LIMIT,
     REVIEW_TOOL,
@@ -43,27 +45,31 @@ CHOICES = {
     "codex": "Approve once = run it this one time. Deny or Esc = block it. Typing yes in the chat does nothing.",
     "claude": "Accept = run once. Decline or Esc = deny.",
 }
-# Replaces the choices where the form cannot show everything; short enough for a terminal 80 columns wide.
-FULL_ACTION_HINT = "Accept = once. Full action: coding-agent-firewall claude hooks pending"
+# Replaces the choices where the form cannot show everything; with "Accept = once." it fits 80 columns.
+FULL_ACTION_HINT = "Full action: coding-agent-firewall claude hooks pending"
 # Claude Code cuts a form line at the terminal width; a longer first line counts as not completely shown.
 CLAUDE_LINE = 70
 # Codex shows only as many lines of a form as fit its window and does not scroll to the rest.
 CODEX_HINT = "If the end is not visible here, read all of it first: coding-agent-firewall codex hooks pending"
 
 
-def claude_message(saved, actions):
+def claude_message(saved, actions, option=""):
     """Exactly three lines: Claude Code shows only about three lines of a form
     message (the rest cannot be expanded) and cuts each at the terminal width.
     The full action stays in the journal and `claude hooks pending`."""
     lines, complete = headline(saved, actions)
     complete = complete and len(lines[0]) <= CLAUDE_LINE
-    return "\n".join(lines + [CHOICES["claude"] if complete else FULL_ACTION_HINT])
+    return "\n".join(
+        lines + [CHOICES["claude"] if complete else ("" if option else "Accept = once. ") + FULL_ACTION_HINT + option]
+    )
 
 
-def codex_message(saved, actions):
+def codex_message(saved, actions, option=""):
     lines, complete = headline(saved, actions)
     return "\n".join(
-        lines + ([] if complete else [CODEX_HINT]) + [CHOICES["codex"], "", form_details(saved, actions, complete)]
+        lines
+        + ([] if complete else [CODEX_HINT + option])
+        + [CHOICES["codex"], "", form_details(saved, actions, complete)]
     )
 
 
@@ -71,12 +77,14 @@ INVALID_ANSWER = "Native approval returned an invalid answer; no action released
 FORM_KEY = "approval"  # the single input request of a two-step approval
 
 
-def approval_message(saved, harness):
-    """The form text and schema; the same for a direct form and a two-step approval."""
+def approval_message(saved, harness, option=""):
+    """The form text and schema; the same for a direct form and a two-step approval.
+
+    ``option`` is what a command needs to find records that are not in the usual folder."""
     # Original wire envelopes stay in the journal; display each canonical action
     # once, including its entire arguments, rather than duplicating file bodies.
     actions = [{key: value for key, value in action.items() if key != "original"} for action in saved["actions"]]
-    message = (claude_message if harness == "claude" else codex_message)(saved, actions)
+    message = (claude_message if harness == "claude" else codex_message)(saved, actions, option)
     if len(message) > MAX_APPROVAL_TEXT:
         raise FirewallError("Exact action exceeds the native approval display limit; no action approved.")
     return message, ONE_STEP_SCHEMA if harness == "claude" else CONFIRMATION_SCHEMA
@@ -99,14 +107,14 @@ def interpret(harness, result):
     raise FirewallError(INVALID_ANSWER)
 
 
-async def confirm_action(ctx, saved, harness="codex"):
-    message, schema = approval_message(saved, harness)
+async def confirm_action(ctx, saved, harness="codex", option=""):
+    message, schema = approval_message(saved, harness, option)
     result = await ctx.session.elicit_form(message, schema, related_request_id=ctx.request_id)
     return interpret(harness, result)
 
 
-def approval_form(saved, harness):
-    message, schema = approval_message(saved, harness)
+def approval_form(saved, harness, option=""):
+    message, schema = approval_message(saved, harness, option)
     return ElicitRequest(params=ElicitRequestFormParams(mode="form", message=message, requested_schema=schema))
 
 
@@ -161,13 +169,14 @@ def check_origin(harness, metadata, event):
 async def review_event(config, event, ctx):
     """Check the hook origin, then review; see check_origin."""
     harness = profile_for(config).name
+    option = state_option(Path(config["directory"]).parent, harness)
     try:
         event = check_origin(harness, hook_metadata(ctx.request_context.meta), event)
         if len(dumps(event).encode()) > MAX_BODY:
             raise FirewallError("Native hook input exceeded the body limit.")
         if ctx.protocol_version not in MODERN_PROTOCOL_VERSIONS:
             return await callback(
-                config, "PreToolUse", event, confirm=lambda saved: confirm_action(ctx, saved, harness)
+                config, "PreToolUse", event, confirm=lambda saved: confirm_action(ctx, saved, harness, option)
             )
         # 2026-07-28: no server-to-client request mid-call. Round one saves the
         # approval and returns the form; round two carries the human's answer.
@@ -175,7 +184,7 @@ async def review_event(config, event, ctx):
             result = await callback(config, "PreToolUse", event, two_step=True)
             if isinstance(result, InputRequired):
                 return InputRequiredResult(
-                    input_requests={FORM_KEY: approval_form(result.saved, harness)},
+                    input_requests={FORM_KEY: approval_form(result.saved, harness, option)},
                     request_state=result.saved["id"],
                 )
             return result

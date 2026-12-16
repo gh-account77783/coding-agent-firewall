@@ -24,6 +24,7 @@ from ..components.launching import (
     finish_session,
     run_native,
     save_manifest,
+    state_option,
     settings_for,
     state_root,
     write_private_json,
@@ -227,14 +228,15 @@ def run(command, args, native_args, env, name, directory, workspace, manifest):
     finally:
         store.close()
     save_manifest(directory, manifest)
-    started(config, CLAUDE.status_hint, *kept_settings(args))
+    option = state_option(directory.parent, "claude")
+    started(config, CLAUDE.status_hint + option, *kept_settings(args))
     try:
         with model_memory.holding(config):
             return run_native(command + launch_arguments(settings_path, mcp_path) + native_args, env=env, cwd=workspace)
     finally:
         finish_session(directory, name, manifest)
         native = manifest.get("native_session")
-        ended(directory, native and f"coding-agent-firewall claude resume {native}")
+        ended(directory, native and f"coding-agent-firewall claude resume {native}{option}")
 
 
 def main(argv):
