@@ -19,8 +19,7 @@ and are not covered.
 
 ## Supported versions
 
-Security fixes currently target the latest commit on the default branch. No tagged
-version is presently supported.
+Security fixes go into the latest release. Older versions do not get fixes.
 
 ## Reporting a vulnerability
 
