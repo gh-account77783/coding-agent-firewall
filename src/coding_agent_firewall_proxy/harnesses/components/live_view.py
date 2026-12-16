@@ -21,7 +21,7 @@ from ...contracts import FirewallError
 from ...state import Store
 from ...ui import STYLE
 
-RECENT = 10  # decisions shown from before the view was opened
+RECENT = 10  # decisions of the newest session shown from before the view was opened
 OUTCOMES = {
     "you": "class:muted",
     "ran": "",
@@ -131,6 +131,10 @@ def follow(targets, *, watch):
                 continue  # Being created or written; read again in a moment.
             session = sessions.setdefault(path, Session(workspace))
             fresh += [(path, row) for row in session.rows(events)]
+        if first and watch:
+            # Only the newest session's past: the view may be opened where others can see it. New decisions of every
+            # session follow as they happen.
+            fresh = [item for item in fresh if item[0] == known[0][0]]
         fresh.sort(key=lambda item: item[1][0])
         for path, row in fresh[-RECENT:] if first and watch else fresh:
             if path != current:

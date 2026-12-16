@@ -108,6 +108,34 @@ def test_watching_shows_recent_decisions_once_and_then_new_ones(tmp_path, monkey
     assert len(lines) == 3 and "echo new" in lines[-1] and "you approved it" in lines[-1]
 
 
+def test_the_past_of_other_sessions_is_not_shown(tmp_path, monkeypatch, capsys):
+    targets = []
+    for name in ("new", "old"):
+        path = tmp_path / name / "sessions.sqlite3"
+        path.parent.mkdir()
+        store = Store(path)
+        store.select(name, create=True)
+        propose(store, name, "b1", "Bash", {"command": f"echo {name}-past"})
+        store.event(name, "authorized", {"batch": "b1", "source": "rules"})
+        store.close()
+        targets.append((path, name, str(tmp_path / name)))
+
+    def sleep(seconds):
+        if len(targets) == 3:
+            raise KeyboardInterrupt
+        targets.append(targets[1])
+        store = Store(targets[1][0])
+        propose(store, "old", "b2", "Bash", {"command": "echo old-now"})
+        store.event("old", "authorized", {"batch": "b2", "source": "rules"})
+        store.close()
+
+    monkeypatch.setattr(live_view.time, "sleep", sleep)
+    with pytest.raises(KeyboardInterrupt):
+        live_view.follow(lambda: list(targets), watch=True)
+    out = capsys.readouterr().out
+    assert "new-past" in out and "old-now" in out and "old-past" not in out
+
+
 def test_without_a_session_it_says_so(tmp_path):
     with pytest.raises(FirewallError, match="No session was found yet"):
         live_view.follow(lambda: [], watch=False)
