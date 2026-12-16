@@ -207,6 +207,15 @@ def test_form_points_to_the_full_action_when_it_cannot_show_it(tmp_path):
     assert text.endswith("...") and len(text) < 120 and not complete
     script = {"name": "Bash", "arguments": {"command": "tail -5 a.txt\n" + "echo x > b.txt\n" * 40}}
     first = mcp_approval.claude_message({"actions": [script]}, [script]).splitlines()[0]
+    codex = mcp_approval.codex_message({"actions": [script]}, [script]).splitlines()
+    assert codex[0] == first and codex[2].endswith("read all of it first: coding-agent-firewall codex hooks pending")
+    # Claude Code itself cuts a line wider than the terminal, so such a line needs the hint too.
+    wide = {
+        "name": "Bash",
+        "arguments": {"command": "git commit -m 'Add due dates to every todo and keep the old ones valid'"},
+    }
+    assert mcp_approval.action_summary(wide)[1]
+    assert mcp_approval.claude_message({"actions": [wide]}, [wide]).endswith("claude hooks pending")
     assert first.startswith("(ONLY THE START of 41 lines, 614 characters) Run Bash: tail -5")
     assert "ONLY THE START" not in lines[0]
 
