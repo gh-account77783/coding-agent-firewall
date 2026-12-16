@@ -456,3 +456,16 @@ def test_review_deadline_allows_up_to_180_seconds(setup, tmp_path, seconds, acce
     else:
         with pytest.raises(FirewallError, match="deadline"):
             load_config(path)
+
+
+def test_commands_name_a_folder_the_user_chose_for_the_records(tmp_path, monkeypatch):
+    from coding_agent_firewall_proxy.harnesses.components import launching
+
+    monkeypatch.setattr(launching, "state_root", lambda: tmp_path / "usual")
+    assert launching.state_option(tmp_path / "usual" / "claude", "claude") == ""
+    option = launching.state_option(tmp_path / "my records", "claude")
+    assert option == f' --state-dir "{(tmp_path / "my records").resolve()}"'
+    long = {"name": "Bash", "arguments": {"command": "echo " + "x" * 400}}
+    for harness in ("claude", "codex"):
+        message, _ = mcp_approval.approval_message({"actions": [long]}, harness, option)
+        assert f"coding-agent-firewall {harness} hooks pending{option}" in message

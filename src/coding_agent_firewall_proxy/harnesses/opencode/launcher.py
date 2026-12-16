@@ -137,11 +137,12 @@ def launch(command, native, args, env):
     directory = Path(args.state_dir).expanduser().resolve() / "workspaces" / digest(str(workspace))[:24]
     path = directory / "native-config.json"
     previous = loads(path.read_bytes()) if path.exists() else {}
-    from ...settings import launch_defaults, load_settings
+    from ..components.launching import resolve_settings, state_option
+    from ...settings import load_settings
 
     if load_settings() and not any(value == "--session" or value.startswith("--session=") for value in native):
         previous = {}  # A fresh conversation uses the user's current guided configuration.
-    launch_defaults(args, previous, env=env)
+    resolve_settings(args, previous, env)
     from ...reviewers.factory import base_settings, create_reviewer, extra_settings
 
     config = {
@@ -195,7 +196,8 @@ def launch(command, native, args, env):
             )
         from ..components.messages import ended, kept_settings, started
 
-        started(config, "opencode status --watch", *kept_settings(args))
+        option = state_option(args.state_dir, "opencode")
+        started(config, "opencode status --watch" + option, *kept_settings(args))
         with model_memory.holding(config):
             child = subprocess.Popen(command + ["--standalone"] + native, env=child_env, cwd=workspace)
             try:
@@ -210,7 +212,7 @@ def launch(command, native, args, env):
                     except subprocess.TimeoutExpired:
                         child.kill()
                         child.wait()
-                ended(directory, "coding-agent-firewall opencode resume SESSION_ID (OpenCode lists the IDs)")
+                ended(directory, f"coding-agent-firewall opencode resume SESSION_ID{option} (OpenCode lists the IDs)")
 
 
 def main(argv):

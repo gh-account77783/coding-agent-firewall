@@ -62,17 +62,20 @@ def kept_settings(args):
     ]
 
 
-def started(config, watch, *extra):
-    """What every launcher says before the agent opens: who checks, when it asks, and how to watch."""
+def started(config, watch, *extra, untrusted=""):
+    """What every launcher says before the agent opens: first what is missing, then who checks, when it asks and how
+    to watch. ``untrusted`` says what the user must do before the agent calls the firewall at all."""
     online = config.get("supervisor_provider") not in ("", "ollama", None)
     problem = key_problem(config) if online else model_problem(config)
     where = f"at {config.get('supervisor_url')}" if online else "on this computer"
     for line in (
         "",
-        f"The firewall is on. {config.get('supervisor_model')} {where} checks the actions.",
+        *([untrusted, ""] if untrusted else []),
+        *([problem, ""] if problem else []),
+        f"{'Once they are trusted' if untrusted else 'The firewall is on'}: {config.get('supervisor_model')} {where} "
+        "checks the actions.",
         *(["Your instructions and the agent's exact actions are sent there."] if online else []),
         f"It asks you {when_it_asks(config)}. The question opens here, in this terminal.",
-        *([problem] if problem else []),
         *extra,
         f"To watch every decision live, run this in a second terminal: coding-agent-firewall {watch}",
         "",
