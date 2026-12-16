@@ -24,8 +24,9 @@ models you have installed. Cloud models and embedding models are left out, becau
 firewall refuses the first and the second cannot answer questions. **Download a new model**
 shows the size before it starts.
 
-**An online service** is any service with an OpenAI-compatible API. Setup asks for its
-address, the model name and your API key. The key goes into your operating system's password
+**An online service** is any service with an OpenAI-compatible API. Pick OpenAI, Mistral,
+AWS Bedrock (setup asks for your region) or NVIDIA, or choose **Another service** and type its
+address. Then setup asks for the model name and your API key. The key goes into your operating system's password
 store, or stays in an environment variable you name; it is never written to the settings file.
 The optional test finds out whether the key works and whether the service returns the scores
 that let actions run without asking you.

@@ -46,11 +46,14 @@ AGENTS = {"claude": "Claude Code", "codex": "Codex", "opencode": "OpenCode"}
 OLLAMA = "http://127.0.0.1:11434"
 GUIDE = "https://github.com/gh-account77783/coding-agent-firewall"
 STEPS = 5
-ONLINE_EXAMPLES = (
-    "   OpenAI        https://api.openai.com/v1",
-    "   Mistral       https://api.mistral.ai/v1",
-    "   AWS Bedrock   https://bedrock-mantle.us-east-1.api.aws/v1",
-)
+BEDROCK = "https://bedrock-mantle.{}.api.aws/v1"
+# Services offered by name; any other one with an OpenAI-compatible API works too.
+SERVICES = {
+    "OpenAI": "https://api.openai.com/v1",
+    "Mistral": "https://api.mistral.ai/v1",
+    "AWS Bedrock": BEDROCK,
+    "NVIDIA": "https://integrate.api.nvidia.com/v1",
+}
 INSTALLED, OTHER = "Installed on this computer", "Something else"
 # Offered for download next to "another model"; sizes are looked up when one is chosen.
 DOWNLOADS = tuple(sorted(("gemma4:e2b", "gemma4:e4b", "qwen3:8b", FINE_TUNED_MODEL)))
@@ -70,7 +73,7 @@ PARTS = {
     "ollama_address": "address",
     "download": "download",
     "download_confirm": "download",
-    "address": "address",
+    "address": "service",
     "online_model": "model",
     "key": "key",
     "test": "test",
@@ -356,18 +359,42 @@ def address_page(state):
             return str(error)
 
     current = state.draft.get("supervisor_url", "") if state.online() else ""
-    url = endpoint(
-        ui.text(
-            state.screen(
-                1,
-                "What is the address of the online service?",
-                "Any service with an OpenAI-compatible API works. Examples:",
-                *ONLINE_EXAMPLES,
-            ),
-            current,
-            check=check,
-        )
+    region = re.fullmatch(re.escape(BEDROCK).replace(r"\{\}", "([a-z0-9-]+)"), current)
+    known = "AWS Bedrock" if region else next((name for name, url in SERVICES.items() if url == current), "other")
+    choice = ui.menu(
+        state.screen(1, "Which online service should check the actions?", "You need an API key for it."),
+        [
+            *(Option(name, name, url.format("<region>")) for name, url in SERVICES.items()),
+            Option("other", "Another service", "Type its address"),
+        ],
+        known if current else None,
     )
+    if choice == "AWS Bedrock":
+        chosen = inner(
+            ui.text,
+            follow_up(1, "Which AWS region?", "The region your Bedrock API key belongs to."),
+            region[1] if region else "us-east-1",
+            check=lambda value: (
+                None if re.fullmatch(r"[a-z]+(-[a-z]+)+-[0-9]+", value) else "Type a region such as us-east-1."
+            ),
+        )
+        url = endpoint(BEDROCK.format(chosen))
+    elif choice == "other":
+        url = endpoint(
+            inner(
+                ui.text,
+                follow_up(
+                    1,
+                    "What is the address of the online service?",
+                    "Any service with an OpenAI-compatible API works. The address starts with https:// and usually "
+                    "ends with /v1.",
+                ),
+                current if known == "other" else "",
+                check=check,
+            )
+        )
+    else:
+        url = endpoint(SERVICES[choice])
     if not state.online() or url != current:
         # A key belongs to one address, so it is never carried over to another one.
         for name in ("model", "env_file", "key_env", "credential_ref", "format"):
@@ -809,8 +836,9 @@ def edit_draft(text, suffix):
 
 
 def policy_page(state):
-    text = ["   " + line if line.strip() else "" for line in state.policy.strip().splitlines()]
+    text = ui.lines(state.policy)
     room = max(3, shutil.get_terminal_size().lines - 19)
+    cut = len(text) - room if len(text) > room + 1 else 0  # Never hide a single line behind a line that says so.
     choice = ui.menu(
         state.screen(
             3,
@@ -818,16 +846,21 @@ def policy_page(state):
             "Your policy is a short text the model reads before every check, in your own words. For example: "
             '"Ask before anything that publishes or deploys." It guides the model; only the rules from the last step '
             "are guaranteed.",
-            *(text[:room] or ["   (empty)"]),
-            *(["   ..."] if len(text) > room else []),
+            "",
+            *((text[:room] if cut else text) or ["   (empty)"]),
+            *([f"   ... {cut} more lines"] if cut else []),
         ),
         [
             Option("keep", "Use this text"),
+            *([Option("show", "Show the whole text")] if cut else []),
             Option("edit", "Change it in an editor"),
             Option("file", "Use a text file I already have"),
         ],
         "keep" if state.original.get("policy") else None,
     )
+    if choice == "show":
+        inner(ui.reader, follow_up(3, "Your policy", "The model reads all of this before every check."), text)
+        return "policy"
     if choice == "edit":
         edited = edit_draft(state.policy, ".md")
         state.policy_changed = state.policy_changed or edited != state.policy
