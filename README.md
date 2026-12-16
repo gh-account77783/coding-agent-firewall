@@ -155,6 +155,9 @@ page.
 To change something later, run `coding-agent-firewall configure`. To go through all five steps
 again, run `coding-agent-firewall setup`.
 
+[Setup in detail](https://github.com/gh-account77783/coding-agent-firewall/blob/master/documentation/setup.md)
+lists exactly what each pack matches and where your answers are stored.
+
 ## Start your agent
 
 Go to your project folder and run the line for your agent:
@@ -162,7 +165,7 @@ Go to your project folder and run the line for your agent:
 | Agent | Command | The first time |
 | --- | --- | --- |
 | [Claude Code](https://github.com/gh-account77783/coding-agent-firewall/blob/master/documentation/claude-code.md) 2.1.328+ | `coding-agent-firewall claude` | Claude Code asks whether you trust the folder, as always |
-| [Codex](https://github.com/gh-account77783/coding-agent-firewall/blob/master/documentation/codex.md) | `coding-agent-firewall codex` | Codex asks you to review hooks. Choose **Trust all and continue**, see below. |
+| [Codex](https://github.com/gh-account77783/coding-agent-firewall/blob/master/documentation/codex.md) | `coding-agent-firewall codex` | Sign in with ChatGPT, not with an API key. Codex then asks you to review hooks: choose **Trust all and continue**, see below. |
 | [OpenCode](https://github.com/gh-account77783/coding-agent-firewall/blob/master/documentation/opencode.md) 2.x | `coding-agent-firewall opencode` | If you do not have version 2, run `coding-agent-firewall opencode setup` once. It installs a separate copy and needs npm. To use a copy you have: `coding-agent-firewall opencode setup --opencode-path PATH`. |
 
 Or run `coding-agent-firewall` on its own and pick from the menu:
