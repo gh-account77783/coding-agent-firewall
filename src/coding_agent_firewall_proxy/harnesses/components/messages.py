@@ -1,9 +1,18 @@
 """User-facing notices shared by launchers and native denials."""
 
 import os
+import shutil
 import sys
+import textwrap
 
 from ...settings import when_it_asks
+
+
+def show(line):
+    """Print a line of a notice, wrapped between words. An indented line is a command: it stays whole, to be copied."""
+    width = min(shutil.get_terminal_size().columns, 100) - 4
+    for part in [line] if line.startswith(" ") else textwrap.wrap(line, width, break_on_hyphens=False) or [""]:
+        print("  " + part if part else "", file=sys.stderr)
 
 
 def key_problem(config):
@@ -77,10 +86,11 @@ def started(config, watch, *extra, untrusted=""):
         *(["Your instructions and the agent's exact actions are sent there."] if online else []),
         f"It asks you {when_it_asks(config)}. The question opens here, in this terminal.",
         *extra,
-        f"To watch every decision live, run this in a second terminal: coding-agent-firewall {watch}",
+        "To watch every decision live, run this in a second terminal:",
+        f"    coding-agent-firewall {watch}",
         "",
     ):
-        print("  " + line if line else "", file=sys.stderr)
+        show(line)
 
 
 def ended(record, resume=None, *extra):
@@ -89,11 +99,12 @@ def ended(record, resume=None, *extra):
         "",
         "The session has ended.",
         *extra,
-        *([f"To continue it later: {resume}"] if resume else []),
-        f"Its record is in {record}",
+        *(["To continue it later:", f"    {resume}"] if resume else []),
+        "Its record, unencrypted, is in:",
+        f"    {record}",
         "",
     ):
-        print("  " + line if line else "", file=sys.stderr)
+        show(line)
 
 
 # Agent work the firewall cannot follow (scheduled runs, another agent process or a cloud subagent).
