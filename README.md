@@ -81,9 +81,10 @@ instructions, the agent's earlier actions and the new action, including the text
 wants to write into a file. It does not see files the agent reads, command output or the
 agent's own explanations.
 
-The model answers yes or no. Most models also give a score from 0 to 1 for how strongly they
-lean towards yes. "Sure" means a score above the limit you choose in setup. Without a score,
-you are asked. The score is not a measured chance that an action is safe.
+The model answers yes or no. Local models, and some online ones, also give a score from 0 to 1
+for how strongly they lean towards yes. "Sure" means a score above the limit you choose in
+setup. Without a score, you are asked. The score is not a measured chance that an action is
+safe.
 
 It is not a network firewall, a proxy or an antivirus. It sees what your agent does
 through its tools, and nothing else on your computer.
