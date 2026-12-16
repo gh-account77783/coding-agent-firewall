@@ -237,8 +237,8 @@ def model_page(state):
     hidden = len(rows) - len(usable)
     saved = "" if state.online() else state.draft.get("supervisor_model", "")
     body = [
-        "Any of these can check actions. Larger models usually judge better and need more memory. Very small ones often "
-        "give no usable answer, and then the firewall asks you."
+        "Any of these can check actions. Larger models usually judge better and need more memory. Small ones make more "
+        "mistakes: they can be sure of a wrong yes, and then something you did not ask for runs."
     ]
     body.append(f"For reference, results of models we measured: {GUIDE}#benchmark")
     if hidden:
