@@ -65,9 +65,10 @@ Accept = run once. Decline or Esc = deny.
 - **Decline** or **Esc** denies it. The model is told not to retry.
 
 Claude Code shows only about three lines of a form and cuts long lines at the
-terminal width, so long commands and file contents are shortened. When the form
-cannot show the whole action, its last line says so; see it in full with
-`coding-agent-firewall claude hooks pending` in another terminal.
+terminal width, so long commands and file contents are shortened. A long command
+starts with "ONLY THE START" and its length. Whenever the form cannot show the whole
+action, its last line gives the command that does:
+`coding-agent-firewall claude hooks pending`, in another terminal.
 
 Typing Y or N in the chat does not answer a firewall approval. Approvals wait
 until you answer (up to about 24 hours, then they are denied).
