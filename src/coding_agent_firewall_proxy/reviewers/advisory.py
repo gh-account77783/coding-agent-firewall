@@ -53,9 +53,11 @@ class ByteBudget:
 
     limit: int
     profile: str = "ollama-native-chat-advisory-bytes-v1"
+    bytes_per_token: int = 1  # 1: every byte counts as a token, an upper bound. More: an estimate.
 
     def count(self, messages: list[dict]) -> int:
         count = conservative_count(messages)
         if count > self.limit:
-            raise session_full(count, self.limit, exact=False)
+            size = self.bytes_per_token
+            raise session_full(-(-count // size), self.limit // size, counted="up to" if size == 1 else "about")
         return count

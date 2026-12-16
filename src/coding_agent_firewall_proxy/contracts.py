@@ -79,15 +79,17 @@ class ContextFull(FirewallError):
     pass
 
 
-def session_full(count: int, limit: int, *, exact: bool = True) -> ContextFull:
-    """Why nothing more is checked in this session, and the two ways to go on. Sizes only, never content."""
+def session_full(count: int, limit: int, *, counted: str = "") -> ContextFull:
+    """Why nothing more is checked in this session, and the two ways to go on. Sizes only, never content.
+
+    ``counted`` goes before a number that is not exact: "up to" for an upper bound, "about" for an estimate."""
     larger = (
         " Or exit and resume it with a larger size: add --supervisor-context-limit 128k to the resume command."
         if limit < INPUT_TOKEN_LIMIT_RANGE[1]
         else ""
     )
     return ContextFull(
-        f"This session is full: checking this action needs {'' if exact else 'up to '}{count:,} tokens and the limit is {limit:,}. "
+        f"This session is full: checking this action needs {counted + ' ' if counted else ''}{count:,} tokens and the limit is {limit:,}. "
         "The action did not run, and approving it by hand is not possible. Nothing was forgotten. "
         "Start a new session to continue." + larger
     )
