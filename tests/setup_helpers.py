@@ -75,6 +75,7 @@ def script(monkeypatch, answers):
         assert check is None or check(answer) is None, check(answer)
         return answer
 
+    monkeypatch.setattr(ui, "reader", lambda screen, text: take(screen, shown="\n".join(text)))
     monkeypatch.setattr(ui, "menu", menu)
     monkeypatch.setattr(ui, "ticks", ticks)
     monkeypatch.setattr(ui, "text", text)

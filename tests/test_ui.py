@@ -61,7 +61,13 @@ def test_a_pasted_windows_path_may_have_quotes():
 
 
 @pytest.mark.parametrize(
-    "prompt", [lambda s: ui.menu(s, OPTIONS), lambda s: ui.ticks(s, OPTIONS, []), lambda s: ui.text(s)]
+    "prompt",
+    [
+        lambda s: ui.menu(s, OPTIONS),
+        lambda s: ui.ticks(s, OPTIONS, []),
+        lambda s: ui.text(s),
+        lambda s: ui.reader(s, ["x"]),
+    ],
 )
 def test_every_screen_has_a_way_back_and_a_way_out(prompt):
     with keys(ESC), pytest.raises(Back):
@@ -80,6 +86,32 @@ def test_long_text_wraps_inside_the_window_and_keeps_its_indent(monkeypatch):
     monkeypatch.setattr(ui, "width", lambda: 40)
     lines = ui._wrapped("   " + "word " * 20)
     assert len(lines) > 2 and all(len(line) <= 40 and line.startswith("     word") for line in lines)
+
+
+def test_a_long_text_can_be_read_to_its_last_line():
+    text = [f"line {number}" for number in range(100)]
+    with keys(ENTER):
+        assert ui.reader(SCREEN, text) is None
+
+    class Info:
+        window_height = 10
+
+        def first_visible_line(self):
+            return 40
+
+        def last_visible_line(self):
+            return 49
+
+    page = ui._Page(text)
+    assert page.hidden() == ""  # nothing was drawn yet
+    page.window.render_info = Info()
+    assert page.hidden() == "\u2191 40 more above   \u2193 50 more below"
+    page.move(1)
+    assert page.line == 50  # the line below the window, so one key press always scrolls
+    page.move(-1)
+    assert page.line == 39
+    page.move(99)
+    assert page.line == 99
 
 
 def test_check_marks_fall_back_to_letters(monkeypatch):

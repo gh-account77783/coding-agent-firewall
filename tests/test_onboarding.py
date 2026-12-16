@@ -18,6 +18,7 @@ from test_ollama_model_integration import native_flow
 
 ONLINE = [
     ("Who should check", "openai-compatible"),
+    ("Which online service", "other"),
     ("address of the online service", "https://api.example/v1"),
     ("Which model", "some-model"),
 ]
@@ -239,9 +240,33 @@ def test_an_online_service_needs_only_address_model_and_key(monkeypatch):
 
 
 def test_anthropic_is_refused_with_the_reason(monkeypatch):
-    script(monkeypatch, [ONLINE[0], ("address of the online", "https://api.anthropic.com/v1")])
+    script(monkeypatch, [*ONLINE[:2], ("address of the online", "https://api.anthropic.com/v1")])
     with pytest.raises(AssertionError, match="Claude models cannot be the reviewer yet"):
         onboarding.wizard()
+
+
+@pytest.mark.parametrize(
+    "service, region, address",
+    [
+        ("OpenAI", None, "https://api.openai.com/v1"),
+        ("Mistral", None, "https://api.mistral.ai/v1"),
+        ("NVIDIA", None, "https://integrate.api.nvidia.com/v1"),
+        ("AWS Bedrock", "eu-west-1", "https://bedrock-mantle.eu-west-1.api.aws/v1"),
+    ],
+)
+def test_a_known_service_is_picked_without_typing_its_address(monkeypatch, service, region, address):
+    picked = [("Which online service", service), *([("Which AWS region", region)] if region else [])]
+    key = [("get your API key", "variable"), ("Which environment variable", "MY_KEY"), ("Test the service", "skip")]
+    answers = [ONLINE[0], *picked, ("Which model", "m"), *key, *RULES, *REST]
+    saved, _ = run_setup(monkeypatch, answers)
+    assert saved["supervisor_url"] == address
+    # Changing it later starts at the saved service, and keeping it keeps the key.
+    kept = [("Which online service", DEFAULT), *([("Which AWS region", DEFAULT)] if region else [])]
+    again = [("Your choices", "where"), ONLINE[0], *kept, ("Which model", DEFAULT), ("get your API key", "keep")]
+    again += [("Test the service", "skip"), ("Your choices", "save")]
+    saved, seen = run_setup(monkeypatch, again, review=True)
+    assert seen.last("Which online service")["current"] == service
+    assert saved["supervisor_url"] == address and saved["supervisor_key_env"] == "MY_KEY"
 
 
 def test_a_typed_key_goes_to_the_password_store_only_when_saved(monkeypatch):
@@ -263,11 +288,14 @@ def test_a_key_is_not_kept_for_another_address(monkeypatch):
     answers = [
         ("Your choices", "where"),
         ("Who should check", DEFAULT),
+        ("Which online service", DEFAULT),
         ("address of the online", "https://other.example/v1"),
         ("Which model", "some-model"),
         ("get your API key", BACK),
         ("Which model", BACK),
+        ("Which online service", DEFAULT),
         ("address of the online", BACK),
+        ("Which online service", BACK),
         ("Who should check", BACK),
         ("Your choices", "save"),
     ]
@@ -430,6 +458,22 @@ def test_the_policy_can_be_edited_or_taken_from_a_file_and_both_are_shown(monkey
     ]
     saved, seen = run_setup(monkeypatch, answers, review=True)
     assert saved["policy"] == str(mine.resolve()) and "From my file." in seen.last("pay attention")["text"]
+
+
+@pytest.mark.parametrize("policy", ["\n".join(f"Line {n}." for n in range(60)), "word " * 900 + "Line 59."])
+def test_a_long_policy_is_shortened_and_can_be_shown_whole(monkeypatch, policy):
+    monkeypatch.setattr(onboarding, "edit_draft", lambda text, suffix: policy)
+    long = [("pay attention", "edit"), ("pay attention", "show"), ("Your policy", BACK)]
+    _, seen = run_setup(monkeypatch, [*LOCAL, *RULES, *long, *REST])
+    assert "more lines" in seen.last("pay attention")["text"] and "Line 59." not in seen.last("pay attention")["text"]
+    assert "Line 59." in seen.last("Your policy")["shown"]
+
+
+def test_a_short_policy_is_shown_whole_without_an_extra_choice(monkeypatch):
+    monkeypatch.setattr(onboarding, "edit_draft", lambda text, suffix: "Short.")
+    _, seen = run_setup(monkeypatch, [*LOCAL, *RULES, ("pay attention", "edit"), *REST])
+    page = seen.last("pay attention")
+    assert "more lines" not in page["text"] and "show" not in [option.value for option in page["options"]]
 
 
 def test_a_failed_save_leaves_the_earlier_setup_untouched(monkeypatch):

@@ -182,13 +182,15 @@ secrets. Nothing is redacted or shortened without telling you. The service's dat
 billing apply. Your coding agent's own login and permission checks stay separate.
 
 There is one option for all services: `openai-compatible`. It uses the Chat Completions API
-with a Bearer key, so you need an HTTPS address, a model name and a key:
+with a Bearer key, so you need an HTTPS address, a model name and a key. Setup
+offers these by name, and takes the address of any other service:
 
 | Service | Address |
 | --- | --- |
 | OpenAI | `https://api.openai.com/v1` |
 | [Mistral](https://docs.mistral.ai/api) | `https://api.mistral.ai/v1` |
 | [AWS Bedrock](https://docs.aws.amazon.com/bedrock/latest/userguide/inference-chat-completions.html) with an API key | `https://bedrock-mantle.us-east-1.api.aws/v1`, with your region |
+| NVIDIA | `https://integrate.api.nvidia.com/v1` |
 
 Services that need another kind of sign-in, such as AWS SigV4, are not supported.
 
