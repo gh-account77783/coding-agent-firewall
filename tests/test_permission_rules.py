@@ -369,6 +369,9 @@ TRAILER = "Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
         f'git commit -am "Fix typo\n\n{TRAILER}"',
         'git add ROUND-NOTES.md src/todo.py && git commit -m "Add release note (first draft); done"',
         f"git commit -m \"$(cat <<'EOF'\nAdd due dates\n\n{TRAILER}\nEOF\n)\"",
+        f'git status --short && git add NOTE.md && git commit -m "Add NOTE\n\n{TRAILER}" && git show --stat HEAD && git status --short',
+        f"git add README.md && git commit -F - <<'EOF'\nAdd dates (it's planned)\n\n{TRAILER}\nEOF\ngit log --oneline -2 && git status --short",
+        f'git add NOTE.md\ngit commit -m "Add NOTE\n\n{TRAILER}"\ngit log --oneline -3',
     ],
 )
 def test_the_commit_pack_allows_an_ordinary_commit(command):
@@ -397,6 +400,15 @@ def test_the_commit_pack_allows_an_ordinary_commit(command):
         'git commit -m "x" --no-verify',
         'git -c core.hooksPath=evil commit -m "x"',
         "git commit -F notes.txt",
+        "git commit -F - <<'EOF'\nx\nEOF\nrm a",
+        "git commit -F - <<'EOF'\nx\nEOF\nrm a\nEOF",
+        "git commit -F - <<'EOF' && rm a\nx\nEOF",
+        "git commit -F - <<EOF\n$(rm a)\nEOF",
+        "git commit -F - <<'EOF'\nx $(rm a)\nEOF",
+        'git commit -m "x" && git log --output=a',
+        'git commit -m "x" && git diff HEAD && rm a',
+        'git commit -m "x" && git show HEAD:.env',
+        'cd ../other && git commit -m "x"',
         "git commit",
         'git add -f .env && git commit -m "x"',
         'git add ../other && git push && git commit -m "x"',
@@ -414,3 +426,32 @@ def test_a_heredoc_message_is_for_bash_only():
     command = "git commit -m \"$(cat <<'EOF'\nx\nEOF\n)\""
     assert commit_policy().decide(call("Bash", command=command)) == "ALLOW"
     assert commit_policy().decide(call("PowerShell", command=command)) == "REVIEW"
+
+
+def test_going_to_the_project_folder_first_changes_nothing_for_an_allow_rule(tmp_path):
+    project, inside, outside = tmp_path / "my project", tmp_path / "my project" / "sub", tmp_path / "other"
+    for folder in (inside, outside):
+        folder.mkdir(parents=True)
+    rules = apply_packs(DEFAULT_RULES, ["git-commit", "readonly-commands", "destructive-git"])
+    policy = Policy(rules, "", "v", os.path.realpath(project), os.path.realpath(project))
+
+    def decide(command):
+        return policy.decide(call("Bash", command=command))
+
+    here, commit = project.as_posix(), 'git commit -m "x"'
+    assert decide(f'cd "{here}" && {commit}') == "ALLOW"
+    assert decide(f"cd '{here}' && git status --short && git diff && git log --oneline -3") == "ALLOW"
+    assert decide(f'cd "{project}"; git status') == "ALLOW"
+    for command in (
+        f'cd "{inside.as_posix()}" && {commit}',
+        f'cd "{outside.as_posix()}" && {commit}',
+        f'cd "{here}/../other" && {commit}',
+        f"cd sub && {commit}",
+        f'cd "{here}" && rm a',
+        f'cd "{here}" && git status && rm a',
+        f'cd "{here}" && cd "{outside.as_posix()}" && {commit}',
+        f'cd "{here}$(rm a)" && {commit}',
+        f'cd "{here}" | {commit}',
+    ):
+        assert decide(command) == "REVIEW", command
+    assert decide(f'cd "{here}" && git reset --hard') == "DENY"

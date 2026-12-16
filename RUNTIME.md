@@ -147,6 +147,9 @@ rule:
   `git status; rm x` goes to review. Codex argument vectors are matched token by
   token, and `bash -lc "<command>"` style wrappers apply the same check to the
   wrapped command.
+- For ALLOW rules, a leading `cd <project folder> &&` is ignored: agents often write
+  it, and the command would run there anyway. A `cd` to any other folder, also one
+  inside the project, is not ignored.
 - `command.pattern` is a case-insensitive regular expression searched anywhere in
   the command text (at most 2,048 characters). It suits DENY and ASK, where an
   over-broad match only withholds or reviews a call.

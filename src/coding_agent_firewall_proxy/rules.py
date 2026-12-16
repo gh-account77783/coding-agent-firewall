@@ -32,6 +32,11 @@ SCOPES = ("arguments", "constraints", "path", "command")
 # variables, redirection, pipes, separators or substitution in any shell.
 SIMPLE_COMMAND = re.compile(r"[A-Za-z0-9_\-./:=+ \t]+")
 TOKEN = re.compile(r"[A-Za-z0-9_\-./:=+]+")
+# Agents often start a command with "cd <project folder> &&". The path is absolute and has no character that a shell
+# would change; a quoted one may contain spaces and, on Windows, backslashes.
+GO_TO_FOLDER = re.compile(
+    r"""cd +(?:"((?:[A-Za-z]:|/)[\w ./\\:+=()-]*)"|'((?:[A-Za-z]:|/)[\w ./\\:+=()-]*)'|((?:[A-Za-z]:|/)[\w./:+=-]*)) *(?:&&|;) *"""
+)
 
 
 def read_small(path: Path, *, label="Policy/rules") -> str:
@@ -214,7 +219,7 @@ def matches(
             return touches_firewall(action, protected, cwd)
         return path_matches(rule["path"], action, workspace, cwd, strict=strict)
     if "command" in rule:
-        return command_matches(rule["command"], action)
+        return command_matches(rule["command"], action, workspace if strict else None)
     for key, condition in rule.get("constraints", {}).items():
         if key not in action.arguments:
             return False
@@ -329,11 +334,26 @@ def path_matches(spec: dict, action: Action, workspace: str | None, cwd: str | N
     return True
 
 
-def command_matches(spec: dict, action: Action) -> bool:
+def _without_cd(text: str, workspace: str) -> str:
+    """The command after a leading ``cd`` into the project folder itself, where it would run anyway."""
+    found = GO_TO_FOLDER.match(text)
+    if not found:
+        return text
+    path = next(group for group in found.groups() if group is not None)
+    if os.name == "nt":  # Git Bash writes C:\\x as /c/x.
+        path = re.sub(r"\A/([A-Za-z])(?=/|\Z)", r"\1:", path)
+    same = os.path.normcase(os.path.realpath(path)) == os.path.normcase(os.path.realpath(workspace))
+    return text[found.end() :] if same else text
+
+
+def command_matches(spec: dict, action: Action, workspace: str | None = None) -> bool:
+    """``workspace`` (ALLOW rules only) lets a command start by going to the project folder."""
     found = action_command(action)
     if found is None:
         return False
     text, argv = found
+    if workspace is not None and argv is None:
+        text = _without_cd(text, workspace)
     if "pattern" in spec:
         return _compiled(spec["pattern"]).search(text) is not None
     if argv is not None:

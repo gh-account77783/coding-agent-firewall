@@ -84,7 +84,12 @@ class Session:
             return "allowed", self.action(batch), reason or self.reviews.get(batch, "")
         elif kind == "canceled" and batch in self.actions:
             declined = "declined" in str(data.get("reason")) or "denied" in str(data.get("reason"))
-            return "blocked", self.action(batch), "you said no" if declined else str(data.get("reason", ""))
+            dismissed = "dismissed" in str(data.get("reason"))
+            return (
+                "blocked",
+                self.action(batch),
+                "you said no" if declined or dismissed else str(data.get("reason", "")),
+            )
         elif kind == "hook_activity" and data.get("phase") == "technical_refusal" and data.get("event") == "PreToolUse":
             full = data.get("error") == "ContextFull"
             return "refused", "an action", "this session is full" if full else "the firewall could not check it"
