@@ -39,7 +39,8 @@ def hook_environment(config_path, env):
     return {**env, HOOK_CONFIG_ENV: str(Path(config_path).resolve())}
 
 
-def hook_overrides(config_path):
+def hook_overrides(config_path, key_variable=None):
+    """Codex ``-c`` values for one launch. ``key_variable`` names the variable that holds an online service's key."""
     hooks = {}
     for event in EVENTS:
         if event == "PreToolUse":
@@ -118,6 +119,8 @@ def hook_overrides(config_path):
         "required": True,
         "startup_timeout_sec": 20,
         "tool_timeout_sec": HOOK_TIMEOUT,
+        # Codex starts MCP servers with a short list of variables; others must be named to be passed on.
+        **({"env_vars": [key_variable]} if key_variable else {}),
     }
     # Only invocation overrides: native settings files/login/sandbox are not
     # edited. The user's approvals_reviewer is respected: auto-review does not

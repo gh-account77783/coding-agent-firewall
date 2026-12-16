@@ -117,11 +117,27 @@ def save_settings(data):
     atomic_write(config_directory() / "settings.json", json.dumps(data, indent=2) + "\n")
 
 
+def when_it_asks(config):
+    """When the user is asked, in the same words on every screen."""
+    if config.get("supervisor_approval_mode") == "ask":
+        return "about every action the model checks"
+    return f"when the model says no, gives no score, or its score is {pass_gate(config.get('supervisor_pass_gate')):g} or lower"
+
+
+def _comparable(field, value):
+    if field == "supervisor_context_limit":
+        return input_token_limit(value)
+    if field == "supervisor_pass_gate":
+        return pass_gate(value)
+    return value or ""
+
+
 def launch_defaults(args, previous=None, *, env=None):
     """Resolve explicit flags > session snapshot > process environment > user defaults.
 
     Never consult workspace files. A provider change resets destination-specific
     model, credential and calibration choices before filling missing fields.
+    ``args.newer_settings`` lists what a resumed session keeps although the user's choice is different now.
     """
     env = os.environ if env is None else env
     saved = load_settings()
@@ -134,6 +150,7 @@ def launch_defaults(args, previous=None, *, env=None):
         or saved.get("supervisor_provider", "ollama")
     )
     changed = provider != baseline.get("supervisor_provider", "ollama")
+    args.newer_settings = {}
     for field, variable in FIELDS.items():
         if getattr(args, field, None) is not None:
             continue
@@ -141,6 +158,9 @@ def launch_defaults(args, previous=None, *, env=None):
             changed and field.startswith("supervisor_") and field not in KEPT_ON_PROVIDER_CHANGE
         ):
             value = previous[field]
+            now = env.get(variable, saved.get(field))
+            if saved and now is not None and _comparable(field, now) != _comparable(field, value):
+                args.newer_settings[field] = now
         elif variable in env:
             value = env[variable]
         elif (
@@ -153,6 +173,8 @@ def launch_defaults(args, previous=None, *, env=None):
             value = baseline.get(field)
         if value is not None:
             setattr(args, field, value)
+    if env.get("SUPERVISOR_APPROVAL_MODE", saved.get("supervisor_approval_mode")) == "ask":
+        args.newer_settings.pop("supervisor_pass_gate", None)  # Not used when every checked action asks.
     # An explicit credential environment/file override takes precedence over a
     # saved OS credential, and an endpoint override cannot redirect that secret.
     if getattr(args, "supervisor_key_env", None) or getattr(args, "supervisor_env_file", None):

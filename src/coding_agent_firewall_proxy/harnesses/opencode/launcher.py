@@ -193,9 +193,9 @@ def launch(command, native, args, env):
             raise FirewallError(
                 "OpenCode firewall plugin did not register successfully; coding launch withheld. Check native plugin policy/configuration."
             )
-        from ..components.messages import ended, started
+        from ..components.messages import ended, kept_settings, started
 
-        started(config, "opencode status --watch")
+        started(config, "opencode status --watch", *kept_settings(args))
         with model_memory.holding(config):
             child = subprocess.Popen(command + ["--standalone"] + native, env=child_env, cwd=workspace)
             try:

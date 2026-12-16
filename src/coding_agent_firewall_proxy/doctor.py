@@ -13,11 +13,11 @@ import subprocess
 
 import httpx
 
-from .contracts import FirewallError, input_token_limit, pass_gate
+from .contracts import FirewallError, input_token_limit
 from .onboarding import AGENTS
 from .reviewers.factory import add_arguments, create_reviewer
 from .rules import Policy
-from .settings import FIELDS, config_directory, launch_defaults, load_settings
+from .settings import FIELDS, config_directory, launch_defaults, load_settings, when_it_asks
 from .ui import mark
 
 
@@ -106,18 +106,19 @@ def check_reviewer(config, live):
     if live:
         if review.recommendation is None:
             return line(False, "The test review did not work. " + review.reason, "coding-agent-firewall configure")
-        scored = "with a score" if review.pass_score is not None else "without a score, so you are asked every time"
-        return line(True, f"Test review answered {scored}")
+        if review.pass_score is not None:
+            return line(True, "Test review answered with a score")
+        # In ask mode no score is requested, and the user is asked every time anyway.
+        if config.get("supervisor_approval_mode") != "ask":
+            config["supervisor_approval_mode"] = "ask"  # Only for what show_choices prints: this is what will happen.
+            return line(True, "Test review answered without a score, so you are asked about every action it checks")
+        return line(True, "Test review answered")
     return True
 
 
 def show_choices(config):
     print("\n  Your choices")
-    if (config.get("supervisor_approval_mode") or "auto") == "auto":
-        gate = pass_gate(config.get("supervisor_pass_gate"))
-        print(f"      Asks you when the model says no, or its score is {gate:g} or lower")
-    else:
-        print("      Asks you about every action the model checks")
+    print("      Asks you " + when_it_asks(config))
     size = input_token_limit(config.get("supervisor_context_limit"))
     print(f"      Sessions up to {size // 1024}K tokens")
     print("      Saved in " + str(config_directory() / "settings.json"))

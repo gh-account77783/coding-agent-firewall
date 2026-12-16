@@ -68,3 +68,19 @@ def test_before_setup_it_says_so_and_with_unreadable_settings_too(reviewer, caps
     assert doctor.main([]) == 1
     out = capsys.readouterr().out
     assert "then run setup" in out and "private-value" not in out
+
+
+def test_a_model_without_scores_is_described_by_what_will_happen(reviewer, monkeypatch, capsys):
+    saved = local_setup(monkeypatch)
+    settings.save_settings({**saved, "supervisor_approval_mode": "auto"})
+
+    async def unscored(messages):
+        return Review("PASS", "ok", None)
+
+    monkeypatch.setattr(reviewer, "review", unscored)
+    assert doctor.main(["--live"]) == 0
+    out = capsys.readouterr().out
+    assert "without a score, so you are asked about every action" in out
+    assert "Asks you about every action the model checks" in out and "0.92" not in out
+    assert doctor.main([]) == 0
+    assert "says no, gives no score, or its score is 0.92 or lower" in capsys.readouterr().out

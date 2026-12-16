@@ -28,7 +28,7 @@ from ..components.launching import (
     state_root,
     write_private_json,
 )
-from ..components.messages import ended, started
+from ..components.messages import ended, kept_settings, started
 from ..components.native_hooks import CLAUDE, SERVER_NAME
 from ... import model_memory
 from ...contracts import REVIEW_TIMEOUT_SECONDS, FirewallError, loads
@@ -227,7 +227,7 @@ def run(command, args, native_args, env, name, directory, workspace, manifest):
     finally:
         store.close()
     save_manifest(directory, manifest)
-    started(config, CLAUDE.status_hint)
+    started(config, CLAUDE.status_hint, *kept_settings(args))
     try:
         with model_memory.holding(config):
             return run_native(command + launch_arguments(settings_path, mcp_path) + native_args, env=env, cwd=workspace)
