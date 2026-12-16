@@ -38,8 +38,8 @@ All notable changes to this project are documented here. The format follows
 - For a service that returns no scores, setup no longer asks for a score limit, and every
   screen says that you are asked each time.
 - A resumed session says when its settings differ from your saved ones, and how to use the new ones.
-- A question that cannot show a long action starts with "ONLY THE START" and its length, and
-  `hooks pending` shows the whole action as readable text (`--json` for the exact record).
+- A question that cannot show a long action starts with "ONLY THE START" and its length and names
+  the command that shows the rest, and `hooks pending` shows the whole action as readable text (`--json` for the exact record).
 - The live view starts with the newest session only, not with the past of your other projects.
 - A rules file that cannot be used is refused with the reason and, for invalid JSON, the line.
 - Setup no longer offers to download an installed model that Ollama lists with `:latest`, and
