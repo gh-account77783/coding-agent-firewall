@@ -101,20 +101,20 @@ Human approval uses native MCP elicitation forms in the Codex and Claude Code
 terminals, bound to the saved tool and policy version. On MCP 2026-07-28 clients
 the form is answered in a second call, whose sealed state must match the same
 live, unanswered approval and exact action. Ordinary model calls to the internal reviewer are
-rejected. The launch routes native approvals to the user; managed restrictions
-and native sandbox checks remain in effect. MCP connection/handler failures have
+rejected. Codex's own approvals follow the user's `approvals_reviewer` setting, which
+never answers the firewall's form; managed restrictions and native sandbox checks remain
+in effect. MCP connection/handler failures have
 the same accepted native hook limitations. Hosted/specialized paths and later process input may be
 outside hook coverage. See the Codex guide for exact scope and restrictions.
 
 The stateful runtime stores sensitive plaintext user/task data and exact pending
-tool arguments in SQLite. Responses continuation snapshots also contain
-client-visible provider history and tool outputs. Keep the state directory private,
+tool arguments in SQLite. Keep the state directory private,
 outside agent-writable repositories when possible, and never attach it to reports.
 It is not encrypted or protected against another process running as the same OS user.
 See [RUNTIME.md](RUNTIME.md) for storage, retention and compatibility restrictions.
 
-User-role provenance is initially trusted to the harness. Y/N approval is bound to
-the saved question and batch, but the HTTP service does not authenticate a human.
+User-role provenance is initially trusted to the harness. An approval is bound to
+the saved question and batch, but the firewall does not authenticate a human.
 Native effect contracts also rely on that trusted-harness assumption. They are
 capability descriptions, not independently verified implementations or OS controls.
 Unknown REVIEW tools require human approval; a tool description or a high model
