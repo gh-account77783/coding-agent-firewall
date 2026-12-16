@@ -114,12 +114,20 @@ _SINGLE = rf"'[^'\"&|<>^$`\\%!{_CURLY}\x00-\x1f]*'"
 # The form Claude Code uses for longer messages. It means something only in bash; parentheses are left out because
 # old versions of bash end the text at one.
 _HEREDOC = rf"\"\$\(cat <<'EOF'\n(?:(?!EOF)[^\"'$`\\(){_CURLY}\x00-\x08\x0b-\x1f])*\nEOF\n\s*\)\""
-_ADD = r"git add(?: (?:-A|-u|--all|\.|[\w][\w./-]*))+ *(?:&&|;) *"
+_THEN = r" *(?:&&|;|\n) *"
+_ADD = r"git add(?: (?:-A|-u|--all|\.|[\w][\w./-]*))+" + _THEN
+# Agents often look at the result in the same command. Only options that print; no path, pager or output file.
+_LOOK = r"git (?:status|show|log|diff)(?: (?:--short|-s|-sb|--stat|--oneline|--staged|--cached|-\d{1,2}|HEAD))*"
 
 
-def _commit(*messages):
-    message = rf"(?:-m|-am|--message) (?:{'|'.join(messages)})"
-    return rf"\A(?:{_ADD})?git commit(?: (?:-a|-q|-s|--all|--quiet|--signoff|{message}))*(?: {message})\Z"
+# Bash again: the message on the lines that follow, up to a line with only EOF.
+_STDIN = r"-F - <<'EOF'\n(?:(?!EOF)[^$`\\\x00-\x08\x0b-\x1f])*\nEOF(?=\n|\Z)"
+
+
+def _commit(bash):
+    texts = [_DOUBLE, _SINGLE, *([_HEREDOC] if bash else [])]
+    message = rf"(?:(?:-m|-am|--message) (?:{'|'.join(texts)}){'|' + _STDIN if bash else ''})"
+    return rf"\A(?:{_LOOK}{_THEN})*(?:{_ADD})?git commit(?: (?:-a|-q|-s|--all|--quiet|--signoff|{message}))*(?: {message})(?:{_THEN}{_LOOK})*\Z"
 
 
 READONLY_PREFIXES = [["git", "status"], ["git", "diff"], ["git", "log"], ["ls"], ["dir"], ["pwd"]]
@@ -159,12 +167,16 @@ PACKS = {
         "group": RUN,
         "title": "git status, git diff, git log, ls, dir, pwd",
         "recommended": False,
-        "exact": "Only as one plain command, without quotes, pipes, redirection or variables. With --output it is "
-        "still checked. In a project you do not trust, git settings can make git run other programs.",
+        "exact": "Only as one plain command, without quotes, pipes, redirection or variables, or as several plain git "
+        "status, show, log and diff commands in a row. With --output it is still checked. In a project you do not trust, git settings can make git run other programs.",
         "allow": [
             {"tool": tool, "kind": "function", "command": {"prefix": prefix}}
             for tool in SHELL_TOOLS
             for prefix in READONLY_PREFIXES
+        ]
+        + [
+            {"tool": tool, "kind": "function", "command": {"pattern": rf"\A{_LOOK}(?:{_THEN}{_LOOK})*\Z"}}
+            for tool in SHELL_TOOLS
         ],
         "ask": [{"tool": tool, "kind": "function", "command": {"pattern": r"(^|\s)--output"}} for tool in SHELL_TOOLS],
     },
@@ -172,14 +184,15 @@ PACKS = {
         "group": RUN,
         "title": "git commit, with the agent's credit line (Co-Authored-By)",
         "recommended": False,
-        "exact": "Only an ordinary commit with its message, also right after git add. A commit stays on this computer, "
+        "exact": "Only an ordinary commit with its message, also together with git add and a look at the result (git status, show, "
+        "log, diff). A commit stays on this computer, "
         "but it runs the project's git hooks. Still checked: --amend, --no-verify, a push, and a message with special "
         "characters. Without this, some models ask about the credit line each time.",
         "allow": [
             {
                 "tool": tool,
                 "kind": "function",
-                "command": {"pattern": _commit(_DOUBLE, _SINGLE, *([_HEREDOC] if tool in ("Bash", "bash") else []))},
+                "command": {"pattern": _commit(tool in ("Bash", "bash"))},
             }
             for tool in SHELL_TOOLS
         ],
