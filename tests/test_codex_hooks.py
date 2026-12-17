@@ -320,8 +320,9 @@ def test_a_callback_reads_its_config_from_the_launch_environment(setup, tmp_path
 def test_overrides_record_subagent_lifecycle(tmp_path):
     hooks_value = next(v for v in hook_overrides(tmp_path / "hook-config.json") if v.startswith("hooks="))
     for name in ("SubagentStart", "SubagentStop"):
-        assert f'"{name}"=[{{"hooks"=[{{"type"="command"' in hooks_value and f"--event {name}" not in hooks_value
-        assert f"'{name}'" in hooks_value or f" {name}" in hooks_value
+        assert f'"{name}"=[{{"hooks"=[{{"type"="command"' in hooks_value
+        # PowerShell runs the command on Windows, so its parts are quoted there.
+        assert (f"'--event' '{name}'" if os.name == "nt" else f"--event {name}") in hooks_value
 
 
 @pytest.mark.parametrize(

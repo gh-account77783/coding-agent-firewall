@@ -217,7 +217,11 @@ def test_form_points_to_the_full_action_when_it_cannot_show_it(tmp_path):
     assert mcp_approval.action_summary(wide)[1]
     assert mcp_approval.claude_message({"actions": [wide]}, [wide]).endswith("claude hooks pending")
     assert first.startswith("(ONLY THE START of 41 lines, 614 characters) Run Bash: tail -5")
-    assert "ONLY THE START" not in lines[0]
+    # A long project folder is not part of what is shown, so nothing of this path is hidden.
+    deep = tmp_path / ("folder" * 20)
+    write = {"name": "Write", "arguments": {"file_path": str(deep / "a.md"), "content": "hello"}}
+    first = mcp_approval.claude_message({"workspace": str(deep), "actions": [write]}, [write]).splitlines()[0]
+    assert first == "Run Write: a.md (5 characters of content)?"
 
 
 def test_codex_form_starts_with_the_same_headline_then_full_details():
