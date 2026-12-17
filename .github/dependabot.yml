@@ -8,7 +8,7 @@ updates:
     open-pull-requests-limit: 5
     commit-message:
       prefix: deps
-    # These are pinned on purpose; a major version is a planned upgrade with
+    # These stay below the next major version on purpose; that is a planned upgrade with
     # live harness tests, not a routine pull request.
     ignore:
       - dependency-name: mcp

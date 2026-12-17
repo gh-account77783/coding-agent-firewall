@@ -45,6 +45,8 @@ All notable changes to this project are documented here. The format follows
   fail.
 - The README starts with the warnings and a quick start, and shows real screens of all three agents.
   The guides for Codex, OpenCode and checking models are shorter and written for users.
+- The firewall accepts a range of versions of its dependencies instead of one exact version, so it
+  can share an environment with other packages more easily.
 
 ### Fixed
 
