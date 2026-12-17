@@ -50,6 +50,7 @@ All notable changes to this project are documented here. The format follows
 
 - Codex: the launch starts with the hooks you have to trust, before it says what is checked.
 - The live view keeps a long command on one line.
+- A question about a file in a deep project folder no longer says it shows only the start.
 - Commands the firewall suggests include `--state-dir` when you chose your own folder.
 - A full session with an online service shows its size in tokens, as chosen in setup.
 - `reviewer check` names the model and address, and `doctor --live` first suggests trying again.
