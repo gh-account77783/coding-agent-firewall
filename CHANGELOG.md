@@ -35,6 +35,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- Python 3.14 is tested and listed as supported.
 - Setup: the selected line stands out, pages name where they are within a step, it says
   whether the key's variable is set, and the last page shows the key, the test and that sessions
   are recorded unencrypted.
