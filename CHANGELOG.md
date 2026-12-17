@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- The DOI on Zenodo, in the README, the citation file and on the PyPI page.
+
 ## [0.2.0] - 2026-12-17
 
 Subagents are now covered in all three agents, and setup, questions and guides are easier to use.

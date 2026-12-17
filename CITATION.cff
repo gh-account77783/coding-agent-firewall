@@ -10,6 +10,14 @@ authors:
 license: Apache-2.0
 version: "0.2.0"
 date-released: "2026-12-17"
+doi: "10.5281/zenodo.25322848"
+identifiers:
+  - type: doi
+    value: "10.5281/zenodo.25322848"
+    description: "All versions"
+  - type: doi
+    value: "10.5281/zenodo.25322849"
+    description: "Version 0.2.0"
 repository-code: "https://github.com/gh-account77783/coding-agent-firewall"
 keywords:
   - llm-security
