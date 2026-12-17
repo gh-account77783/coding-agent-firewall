@@ -30,25 +30,32 @@ def clip(text, limit):
     return text if len(text) <= limit else text[:limit] + "..."
 
 
+def key_argument(arguments, workspace=None):
+    """(name, text) of the argument that says most about an action, or (None, None).
+
+    Display only: paths inside the workspace are shown relative."""
+    for key in KEY_ARGUMENTS:
+        if isinstance(arguments.get(key), str):
+            detail = arguments[key]
+            if key in PATH_ARGUMENTS and workspace:
+                try:
+                    relative = str(Path(detail).relative_to(workspace))
+                    detail = relative if relative != "." else detail
+                except ValueError:
+                    pass
+            return key, detail
+    return None, None
+
+
 def action_summary(action, workspace=None):
     """(one line naming the tool and its key argument, whether that shows everything)."""
     arguments = action.get("arguments")
     detail, complete = None, False
     if isinstance(arguments, dict):
-        for key in KEY_ARGUMENTS:
-            if isinstance(arguments.get(key), str):
-                detail = arguments[key]
-                if key in PATH_ARGUMENTS and workspace:
-                    # Display only: paths inside the workspace are shown relative.
-                    try:
-                        relative = Path(detail).relative_to(workspace)
-                        detail = str(relative) if str(relative) != "." else detail
-                    except ValueError:
-                        pass
-                # Complete only when this one argument is all the action carries
-                # (Claude Code's Bash adds a free-text description).
-                complete = set(arguments) <= {key, "description"}
-                break
+        key, detail = key_argument(arguments, workspace)
+        # Complete only when this one argument is all the action carries
+        # (Claude Code's Bash adds a free-text description).
+        complete = key is not None and set(arguments) <= {key, "description"}
         if detail is not None and isinstance(arguments.get("content"), str):
             detail += f" ({len(arguments['content'])} characters of content)"
     elif isinstance(arguments, str):
@@ -64,14 +71,10 @@ def action_summary(action, workspace=None):
     return f"{action.get('name', 'tool')}: {clipped}", complete and clipped == text
 
 
-def cut_text(action):
+def cut_text(action, workspace=None):
     """How much there is of a key argument too long for one line, such as a script, or nothing when it fits."""
     arguments = action.get("arguments")
-    text = (
-        next((arguments[key] for key in KEY_ARGUMENTS if isinstance(arguments.get(key), str)), "")
-        if isinstance(arguments, dict)
-        else arguments
-    )
+    text = key_argument(arguments, workspace)[1] if isinstance(arguments, dict) else arguments
     if not isinstance(text, str) or len(" ".join(text.split())) <= SUMMARY_LIMIT:
         return ""
     lines = len(text.splitlines())
@@ -135,6 +138,6 @@ def headline(saved, actions):
     """([action line, verdict line], whether the action line shows everything)."""
     summaries = [action_summary(action, saved.get("workspace")) for action in actions]
     # First, so it stays visible where the harness cuts the line.
-    cut = next(filter(None, map(cut_text, actions)), "")
+    cut = next(filter(None, (cut_text(action, saved.get("workspace")) for action in actions)), "")
     run = agent_label(saved) + (f"({cut}) " if cut else "") + "Run " + "; ".join(text for text, _ in summaries) + "?"
     return [run, verdict_line(saved)], len(summaries) == 1 and summaries[0][1]
