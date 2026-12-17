@@ -1,5 +1,7 @@
 # Coding Agent Firewall
 
+[![DOI 10.5281/zenodo.25322848](https://img.shields.io/badge/DOI-10.5281%2Fzenodo.25322848-blue)](https://doi.org/10.5281/zenodo.25322848)
+
 **A checkpoint between your AI coding agent and your computer.**
 
 Claude Code, Codex and OpenCode work by running tools: shell commands, file edits, web
@@ -419,6 +421,13 @@ If you use Coding Agent Firewall in your work, please cite it. On GitHub, "Cite 
 gives you the text, from
 [CITATION.cff](https://github.com/gh-account77783/coding-agent-firewall/blob/master/CITATION.cff).
 The author is Gaurav Gupta ([ORCID 0009-0002-1072-5059](https://orcid.org/0009-0002-1072-5059)).
+
+| DOI | Use it for |
+| --- | --- |
+| [10.5281/zenodo.25322848](https://doi.org/10.5281/zenodo.25322848) | The project. It always leads to the newest version |
+| [10.5281/zenodo.25322849](https://doi.org/10.5281/zenodo.25322849) | Exactly version 0.2.0 |
+
+Each version has its own DOI on Zenodo. If your results depend on the version, cite that one.
 
 ## License
 
