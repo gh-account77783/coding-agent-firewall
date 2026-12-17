@@ -7,6 +7,7 @@ name = "coding-agent-firewall"
 dynamic = ["version", "readme"]  # readme: see setup.py
 description = "An experimental tool-call firewall for AI coding agents: rules, model review and human approval in Claude Code, Codex and OpenCode."
 requires-python = ">=3.10"
+authors = [{name = "Gaurav Gupta"}]
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 dependencies = [
@@ -42,6 +43,8 @@ classifiers = [
 Homepage = "https://github.com/gh-account77783/coding-agent-firewall"
 Repository = "https://github.com/gh-account77783/coding-agent-firewall"
 Issues = "https://github.com/gh-account77783/coding-agent-firewall/issues"
+Changelog = "https://github.com/gh-account77783/coding-agent-firewall/blob/master/CHANGELOG.md"
+"Author (ORCID)" = "https://orcid.org/0009-0002-1072-5059"
 
 [project.optional-dependencies]
 dev = [

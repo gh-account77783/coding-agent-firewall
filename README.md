@@ -413,6 +413,13 @@ Please read [CONTRIBUTING.md](https://github.com/gh-account77783/coding-agent-fi
 It explains how to set up the project, run the tests and send a change, and lists what is
 planned next.
 
+## Cite
+
+If you use Coding Agent Firewall in your work, please cite it. On GitHub, "Cite this repository"
+gives you the text, from
+[CITATION.cff](https://github.com/gh-account77783/coding-agent-firewall/blob/master/CITATION.cff).
+The author is Gaurav Gupta ([ORCID 0009-0002-1072-5059](https://orcid.org/0009-0002-1072-5059)).
+
 ## License
 
 [Apache License 2.0](https://github.com/gh-account77783/coding-agent-firewall/blob/master/LICENSE).

@@ -2,9 +2,19 @@
 
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
-[Semantic Versioning](https://semver.org/) once the first release is tagged.
+[Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.2.0] - 2026-12-17
+
+Subagents are now covered in all three agents, and setup, questions and guides are easier to use.
+
+**When you update from 0.1.0:**
+
+- In Codex, trust the firewall's hooks once more, or it checks nothing.
+- If you used the `mistral` or `bedrock` option with a key typed into setup, enter the key again with
+  `coding-agent-firewall configure`. Sessions started with those options cannot be resumed.
+- Packs you saved earlier do not change by themselves. Run `coding-agent-firewall configure` to add
+  the new ones.
 
 ### Added
 
@@ -35,6 +45,30 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- Setup is five plain questions. Every screen explains its choices and can go back, agents are
+  found automatically, and no model or mode is preselected. Packs show exactly which files and
+  commands they match. `configure` opens on your saved choices.
+- `coding-agent-firewall` on its own runs setup the first time and later shows a menu to start
+  an agent. Starting an agent before setup runs setup first.
+- One option covers all online services: `openai-compatible`. The separate `mistral` and
+  `bedrock` options and `--supervisor-region` are removed; saved settings are converted. A key
+  typed into setup for them has to be entered again.
+- Approval forms say why you are asked. In the mode that asks about everything they no longer
+  claim that a high score runs on its own. Codex and OpenCode show the whole action once.
+- `hooks status` and `opencode status` show one readable line per decision. The raw events are
+  available with `--json`, and the OpenCode log with `opencode status log`.
+- Your own rules that block or ask find their words anywhere in a shell command, so "never run
+  `npm publish`" also stops `cd pkg && npm publish`. Rules that always run something still
+  match one plain command only.
+- Starting an agent says so when Ollama is not running or the model is not installed, and
+  `--check` fails when the model cannot be used.
+- `doctor` is a checklist with a fix for each problem, and `info` shows where things are stored.
+- When a session is full, the message names the two ways to continue.
+- The README is rewritten for new users. The product name no longer says "Proxy": the HTTP
+  proxy was removed before 0.1.0.
+- Codex subagent calls are identified by the thread Codex reports to the firewall's
+  review server. Codex skips a hook whose input names a field the event lacks, so the
+  review input does not name subagent fields.
 - Python 3.14 is tested and listed as supported.
 - Setup: the selected line stands out, pages name where they are within a step, it says
   whether the key's variable is set, and the last page shows the key, the test and that sessions
@@ -87,38 +121,10 @@ All notable changes to this project are documented here. The format follows
 - Claude Code `SendMessage` to a target that is not one of this conversation's
   subagents (for example another Claude session) needs your approval: the firewall
   cannot follow that session.
-
 - Codex hooks stay trusted between sessions. Their commands contained a per-session
   path, so Codex marked all but the review hook as modified at every new launch, and the
   firewall refused every tool until you trusted them again. Trust them once more in
   `/hooks` after this update.
-
-### Changed
-
-- Setup is five plain questions. Every screen explains its choices and can go back, agents are
-  found automatically, and no model or mode is preselected. Packs show exactly which files and
-  commands they match. `configure` opens on your saved choices.
-- `coding-agent-firewall` on its own runs setup the first time and later shows a menu to start
-  an agent. Starting an agent before setup runs setup first.
-- One option covers all online services: `openai-compatible`. The separate `mistral` and
-  `bedrock` options and `--supervisor-region` are removed; saved settings are converted. A key
-  typed into setup for them has to be entered again.
-- Approval forms say why you are asked. In the mode that asks about everything they no longer
-  claim that a high score runs on its own. Codex and OpenCode show the whole action once.
-- `hooks status` and `opencode status` show one readable line per decision. The raw events are
-  available with `--json`, and the OpenCode log with `opencode status log`.
-- Your own rules that block or ask find their words anywhere in a shell command, so "never run
-  `npm publish`" also stops `cd pkg && npm publish`. Rules that always run something still
-  match one plain command only.
-- Starting an agent says so when Ollama is not running or the model is not installed, and
-  `--check` fails when the model cannot be used.
-- `doctor` is a checklist with a fix for each problem, and `info` shows where things are stored.
-- When a session is full, the message names the two ways to continue.
-- The README is rewritten for new users. The product name no longer says "Proxy": the HTTP
-  proxy was removed before 0.1.0.
-- Codex subagent calls are identified by the thread Codex reports to the firewall's
-  review server. Codex skips a hook whose input names a field the event lacks, so the
-  review input does not name subagent fields.
 
 ## [0.1.0] - 2026-12-14
 
