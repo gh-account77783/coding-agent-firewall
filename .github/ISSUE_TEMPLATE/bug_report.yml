@@ -28,7 +28,7 @@ body:
     attributes:
       label: Versions
       description: Output of `coding-agent-firewall info`, and the coding agent's version.
-      placeholder: "coding-agent-firewall 0.1.0, Claude Code 2.1.332"
+      placeholder: "coding-agent-firewall 0.2.0, Claude Code 2.1.348"
     validations:
       required: true
   - type: input

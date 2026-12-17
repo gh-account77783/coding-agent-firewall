@@ -4,6 +4,7 @@
 .opencode-local/
 permissions.json
 policy.md
+uv.lock
 
 # Generated datasets, model artifacts, and reports
 data/*.jsonl

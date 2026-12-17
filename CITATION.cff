@@ -6,9 +6,10 @@ type: software
 authors:
   - given-names: Gaurav
     family-names: Gupta
+    orcid: "https://orcid.org/0009-0002-1072-5059"
 license: Apache-2.0
-version: "0.1.0"
-date-released: "2026-12-14"
+version: "0.2.0"
+date-released: "2026-12-17"
 repository-code: "https://github.com/gh-account77783/coding-agent-firewall"
 keywords:
   - llm-security
