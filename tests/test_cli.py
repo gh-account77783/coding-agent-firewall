@@ -15,6 +15,15 @@ def test_bare_command_prints_help_and_starts_nothing(argv, capsys):
         assert command in out
 
 
+@pytest.mark.parametrize("argv", [["--version"], ["-V"], ["version"]])
+def test_version_prints_the_installed_version_and_starts_nothing(argv, capsys):
+    from coding_agent_firewall_proxy import __version__
+
+    with pytest.raises(SystemExit) as result:
+        main(argv)
+    assert result.value.code == 0 and capsys.readouterr().out == f"coding-agent-firewall {__version__}\n"
+
+
 def test_unknown_command_fails_with_usage(capsys):
     with pytest.raises(SystemExit) as result:
         main(["--port", "8080"])

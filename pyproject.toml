@@ -16,7 +16,7 @@ dependencies = [
     "mcp>=2.1,<3",
     "prompt_toolkit>=3.0.40,<4",
     "python-dotenv>=1.0,<2.0",
-    "tokenizers>=0.20,<1",
+    "tokenizers>=0.20,<2",
 ]
 keywords = [
     "agentic-ai",

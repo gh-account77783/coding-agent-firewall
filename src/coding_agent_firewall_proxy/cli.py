@@ -28,6 +28,7 @@ Settings:
   doctor                           Check that everything works
   info                             Show where settings, rules and sessions are stored
   reviewer check                   Show what the chosen model can do
+  --version                        Show the installed version
 
 Run 'coding-agent-firewall COMMAND --help' for the options of a command.
 """
@@ -44,6 +45,11 @@ def starts_agent(rest):
 def main(argv: Sequence[str] | None = None) -> None:
     actual = list(argv) if argv is not None else sys.argv[1:]
     command, rest = (actual[0], actual[1:]) if actual else (None, [])
+    if command in ("--version", "-V", "version"):
+        from . import __version__
+
+        print(f"coding-agent-firewall {__version__}")
+        raise SystemExit(0)
     if command is None:
         from .onboarding import home, interactive
 

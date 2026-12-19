@@ -4,11 +4,17 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.2.1] - 2026-12-19
 
 ### Added
 
+- `coding-agent-firewall --version` shows the installed version.
 - The DOI on Zenodo, in the README, the citation file and on the PyPI page.
+- macOS is tested.
+
+### Changed
+
+- tokenizers 1.0 is supported. It counts tokens exactly as the earlier versions do.
 
 ## [0.2.0] - 2026-12-17
 
