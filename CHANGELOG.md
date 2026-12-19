@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- A check with a local model is about a third faster (0.9 instead of 1.3 seconds with Gatepost).
+  The model's identity is still confirmed before every check, but once instead of twice, and its
+  three questions to Ollama go out at the same time.
+
 ## [0.2.1] - 2026-12-19
 
 ### Added
