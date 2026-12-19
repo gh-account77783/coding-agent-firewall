@@ -78,9 +78,11 @@ class GemmaCounter:
                 if kind in (3, 4)
             ]
         )
+        # tokenizers 1.0 encodes only through a compiled copy, made after all settings above.
+        self.encode = self.tokenizer.compile().encode if hasattr(self.tokenizer, "compile") else self.tokenizer.encode
 
     def count(self, messages: list[dict]) -> int:
         # Exactly one BOS: Ollama removes the renderer BOS and llama.cpp adds it
         # back. Encoding the complete rendered text without automatic specials
         # reproduces that path. Never add another BOS or enable truncation.
-        return len(self.tokenizer.encode(render_gemma(messages), add_special_tokens=False).ids)
+        return len(self.encode(render_gemma(messages), add_special_tokens=False).ids)

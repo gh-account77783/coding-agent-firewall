@@ -154,8 +154,8 @@ def test_authored_bpe_fixture_normalization_and_one_bos():
     }
     with patch("coding_agent_firewall_proxy.token_count.TOKENIZER_HASH", digest(info)):
         counter = GemmaCounter(info)
-    assert counter.tokenizer.encode("ab ab", add_special_tokens=False).ids == [7, 8, 7]
-    ids = counter.tokenizer.encode(render_gemma(prompt()), add_special_tokens=False).ids
+    assert counter.encode("ab ab", add_special_tokens=False).ids == [7, 8, 7]
+    ids = counter.encode(render_gemma(prompt()), add_special_tokens=False).ids
     assert ids[0] == 1
     assert ids.count(1) == 1
     assert counter.count(prompt()) == len(ids)
