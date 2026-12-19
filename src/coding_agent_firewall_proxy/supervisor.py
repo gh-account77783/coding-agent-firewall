@@ -181,10 +181,11 @@ class OllamaSupervisor:
             "mode": "unavailable",
             "status_reason": "Reviewer metadata has not been verified.",
         }
-        version = await self.read_json("GET", "/api/version", limit=METADATA_BODY_LIMIT, timeout=10)
-        tags = await self.read_json("GET", "/api/tags", limit=METADATA_BODY_LIMIT, timeout=10)
-        info = await self.read_json(
-            "POST", "/api/show", payload={"model": self.model}, limit=METADATA_BODY_LIMIT, timeout=10
+        # Three independent questions, asked at the same time: Ollama answers them in about the time of one.
+        version, tags, info = await asyncio.gather(
+            self.read_json("GET", "/api/version", limit=METADATA_BODY_LIMIT, timeout=10),
+            self.read_json("GET", "/api/tags", limit=METADATA_BODY_LIMIT, timeout=10),
+            self.read_json("POST", "/api/show", payload={"model": self.model}, limit=METADATA_BODY_LIMIT, timeout=10),
         )
         models, model_info = tags.get("models"), info.get("model_info")
         if (
@@ -277,6 +278,10 @@ class OllamaSupervisor:
         self._identity = identity
 
     async def context_counter(self):
+        if self._identity is not None and self.counter is not None:
+            # Counting a session reuses the identity the last check confirmed. review() confirms it
+            # again before anything is sent, so a changed model still never receives the session.
+            return self.counter
         try:
             await asyncio.wait_for(self.verify(), min(self.timeout, 45))
             return self.counter

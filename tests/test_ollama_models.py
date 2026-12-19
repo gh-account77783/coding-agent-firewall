@@ -193,6 +193,31 @@ def test_changed_native_artifact_refuses_reuse():
     asyncio.run(run())
 
 
+def test_each_check_confirms_the_model_once_and_counting_reuses_it():
+    fixture = LocalModel()
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(fixture)) as client:
+            supervisor = OllamaSupervisor(client, "http://local", "llama3.2:1b", input_token_limit=16_384)
+            await supervisor.review(messages_for("session", Policy.load(None, None), [], {}))
+            for _ in range(3):
+                fixture.requests.clear()
+                counter = await supervisor.context_counter()
+                assert fixture.requests == []  # Counting reuses the identity the last check confirmed.
+                review = await supervisor.review(
+                    messages_for("session", Policy.load(None, None), [], {}, counter=counter)
+                )
+                assert review.recommendation == "PASS"
+                # The identity is still confirmed before every check, once, and before the session is sent.
+                paths = [r.url.path for r in fixture.requests]
+                assert (
+                    sorted(paths) == ["/api/chat", "/api/show", "/api/tags", "/api/version"]
+                    and paths[-1] == "/api/chat"
+                )
+
+    asyncio.run(run())
+
+
 @pytest.mark.parametrize(
     "mutation",
     [
