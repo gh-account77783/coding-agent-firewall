@@ -50,7 +50,7 @@ DOI = "https://doi.org/10.5281/zenodo.25322848"
 [project.optional-dependencies]
 dev = [
     "pytest>=8,<10",
-    "ruff==0.17.6",
+    "ruff==0.17.8",
 ]
 
 [project.scripts]
