@@ -425,6 +425,7 @@ The author is Gaurav Gupta ([ORCID 0009-0002-1072-5059](https://orcid.org/0009-0
 | DOI | Use it for |
 | --- | --- |
 | [10.5281/zenodo.25322848](https://doi.org/10.5281/zenodo.25322848) | The project. It always leads to the newest version |
+| [10.5281/zenodo.25417379](https://doi.org/10.5281/zenodo.25417379) | Exactly version 0.2.1 |
 | [10.5281/zenodo.25322849](https://doi.org/10.5281/zenodo.25322849) | Exactly version 0.2.0 |
 
 Each version has its own DOI on Zenodo. If your results depend on the version, cite that one.

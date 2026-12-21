@@ -30,6 +30,7 @@ setup tells you. These are the ones we tried:
 | --- | --- | --- |
 | AWS Bedrock, November 2026 | `zai.glm-5`, `zai.glm-4.7`, `zai.glm-4.7-flash`, `google.gemma-3-27b-it`, `qwen.qwen3-next-80b-a3b-instruct`, `qwen.qwen3-coder-30b-a3b-instruct`, `qwen.qwen3-32b` | `deepseek.v3.2`, `openai.gpt-oss-120b`, `openai.gpt-oss-safeguard-20b`, `mistral.mistral-large-3-675b-instruct`, `mistral.ministral-3-14b-instruct`, `nvidia.nemotron-nano-3-30b` |
 | NVIDIA, December 2026 | `minimaxai/minimax-m3.1-flash` | `nvidia/nemotron-3.5-super-vl-120b-a12b` |
+| Mistral, December 2026 | | `ministral-3b-2512` |
 
 Giving scores does not mean that a model judges well. The
 [benchmark](../README.md#benchmark) compares local models. **Very small models can be sure of a
@@ -100,7 +101,7 @@ address: if you change the address, you are asked for the key again.
 For one session, name the variable yourself. Never put the key itself in a command:
 
 ```shell
-coding-agent-firewall claude --supervisor-provider openai-compatible --supervisor-url https://api.mistral.ai/v1 --supervisor-model ministral-3b-2512 --supervisor-key-env MY_REVIEW_KEY
+coding-agent-firewall claude --supervisor-provider openai-compatible --supervisor-url https://integrate.api.nvidia.com/v1 --supervisor-model minimaxai/minimax-m3.1-flash --supervisor-key-env MY_REVIEW_KEY
 ```
 
 `--supervisor-env-file FILE` reads the key from a file you choose. A `.env` file in your project
