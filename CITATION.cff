@@ -8,13 +8,16 @@ authors:
     family-names: Gupta
     orcid: "https://orcid.org/0009-0002-1072-5059"
 license: Apache-2.0
-version: "0.2.1"
-date-released: "2026-12-19"
+version: "0.2.2"
+date-released: "2026-12-21"
 doi: "10.5281/zenodo.25322848"
 identifiers:
   - type: doi
     value: "10.5281/zenodo.25322848"
     description: "All versions"
+  - type: doi
+    value: "10.5281/zenodo.25417379"
+    description: "Version 0.2.1"
   - type: doi
     value: "10.5281/zenodo.25322849"
     description: "Version 0.2.0"

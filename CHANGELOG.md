@@ -4,13 +4,16 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.2.2] - 2026-12-21
 
 ### Changed
 
 - A check with a local model is about a third faster (0.9 instead of 1.3 seconds with Gatepost).
   The model's identity is still confirmed before every check, but once instead of twice, and its
   three questions to Ollama go out at the same time.
+- The README and the citation file list the DOI of version 0.2.1.
+- The example command for an online service in the reviewer guide uses a model that gives scores.
+  Mistral's `ministral-3b-2512` gives none, so with it you would be asked about every action.
 
 ## [0.2.1] - 2026-12-19
 
