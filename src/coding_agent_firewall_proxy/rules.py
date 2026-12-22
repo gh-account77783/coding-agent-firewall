@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .contracts import Action, FirewallError, MAX_CONFIG, digest, dumps, loads
-from .tool_effects import action_command, action_paths, action_write_paths
+from .tool_effects import action_command, action_paths, action_write_paths, names_tool
 
 DEFAULT_RULES = {"version": 1, "allow": [], "ask": [], "deny": []}
 # Version 2 adds an optional "confirm" list: always ask the human, skipping model review.
@@ -220,7 +220,7 @@ def matches(
     protected: tuple[str, ...] = (),
 ) -> bool:
     """strict (ALLOW rules): a file-name pattern must hold for every name a target could resolve to."""
-    if rule["tool"] != action.name or rule["kind"] != action.kind:
+    if not names_tool(rule["tool"], action.name) or rule["kind"] != action.kind:
         return False
     if "arguments" in rule:
         return dumps(rule["arguments"]) == dumps(action.arguments)

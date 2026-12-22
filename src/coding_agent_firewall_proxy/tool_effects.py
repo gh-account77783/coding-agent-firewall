@@ -147,6 +147,53 @@ def declarations(provider: str, tools: list) -> dict:
     return indexed
 
 
+def is_native(name: str) -> bool:
+    """A tool that belongs to one of the supported agents itself."""
+    return name in _BY_NAME or name in _PATCH_TOOLS or any(name in tools for tools in DELEGATION_TOOLS.values())
+
+
+def server_pattern(name: str) -> bool:
+    """A rule's tool name that stands for every tool of one MCP server: mcp__github__* or, in OpenCode, github_*."""
+    return name.endswith("_*") and len(name) > 3 and "*" not in name[:-1]
+
+
+def names_tool(pattern: str, name: str) -> bool:
+    """Whether a rule's tool name means this tool. A server's pattern never reaches the agent's own tools."""
+    return pattern == name or (server_pattern(pattern) and name.startswith(pattern[:-1]) and not is_native(name))
+
+
+def server_patterns(server: str) -> tuple[str, str]:
+    """How the agents name the tools of an MCP server: Claude Code and Codex, then OpenCode."""
+    server = re.sub(r"[^A-Za-z0-9_-]", "_", server)
+    return f"mcp__{server}__*", f"{server}_*"
+
+
+ADDED_TOOL = {
+    "capability": "added_tool",
+    "description": "A tool that an MCP server or plugin added to the agent. The firewall does not know what it does: "
+    "it may read, change, send or delete data, also outside this computer. Judge from its name and exact arguments "
+    "whether the user asked for this; BLOCK when that is unclear.",
+    "source": "unknown_tool_named_by_its_server",
+}
+
+
+def added_tool(action: Action, harness: str) -> bool:
+    """Whether an MCP server or plugin added this tool. OpenCode names such tools only server_tool."""
+    if is_native(action.name) or action.kind != "function":
+        return False
+    if harness == "opencode":
+        return "_" in action.name.strip("_") and not action.name.startswith("opencode_")
+    server, separator, tool = action.name.removeprefix("mcp__").partition("__")
+    return action.name.startswith("mcp__") and bool(server and separator and tool)
+
+
+def with_added_tools(contract: dict, action: Action, harness: str, choice: str | None) -> dict:
+    """The contract the model gets. The user chooses in setup whether it may judge tools the firewall does not know."""
+    if contract["capability"] == "unknown" and choice == "model" and added_tool(action, harness):
+        return dict(ADDED_TOOL)
+    return contract
+
+
 def contract_for(action: Action, declared: dict) -> dict:
     """No leaf-name aliasing, model-generated contracts, or declaration overrides."""
     known = _BY_NAME.get(action.name)
