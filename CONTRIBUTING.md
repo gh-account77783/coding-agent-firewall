@@ -24,8 +24,6 @@ Discuss substantial architectural changes before implementation. Maintainers may
 Planned, and open to contributions:
 
 - Continuing past a full session without starting over.
-- Claude models as the checking model. An action can run without a question only when the model
-  returns a probability score, and Anthropic's API does not provide one yet.
 
 ## Licence of contributions
 

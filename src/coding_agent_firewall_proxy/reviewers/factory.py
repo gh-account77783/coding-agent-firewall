@@ -22,7 +22,7 @@ from ..settings import is_online, trusts_unscored
 from ..supervisor import OllamaSupervisor
 from .hosted import HostedSupervisor, PROVIDERS
 from .advisory import CompatibilityError
-from .anthropic import AnthropicSupervisor
+from .anthropic import ADDRESS as ANTHROPIC_ADDRESS, AnthropicSupervisor
 from .rules_only import RulesOnly
 from .scoring import MISSING_SCORE
 
@@ -148,6 +148,8 @@ def base_settings(args, previous=None, env=None):
         result[key] = value or (
             ""
             if provider == "none"
+            else (ANTHROPIC_ADDRESS if field == "url" else "")
+            if provider == "anthropic"
             else "http://127.0.0.1:11434"
             if field == "url"
             else "gemma4:e4b"
@@ -325,7 +327,7 @@ def _create_reviewer(client, config=None, *, env=None):
         client,
         provider=provider,
         model=model,
-        url=config.get("supervisor_url"),
+        url=config.get("supervisor_url") or (ANTHROPIC_ADDRESS if provider == "anthropic" else None),
         timeout=timeout,
         key_reader=key_reader(config, env),
         output_format=config.get("supervisor_format"),

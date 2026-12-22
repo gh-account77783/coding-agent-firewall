@@ -4,6 +4,34 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - 2026-12-23
+
+More choice in who checks your agent's actions, fewer questions, and faster checks.
+
+### Added
+
+- **Work without a model.** Setup offers "No model, only my rules": your rules decide, and you are
+  asked about everything else. Nothing is downloaded or sent for the check.
+- **Models without scores can be enough.** Many online models say yes or no without a score, so every
+  action they checked needed your answer. Setup now asks whether the yes of such a model is enough.
+  Your decision counts only for that model at that address. Without it, you are asked as before.
+- **Claude models as the checking model,** with an API key from the Claude Console. This was tested
+  with simulated answers, not yet with the real service, so send the test in setup first.
+- **MCP tools can be checked by the model** instead of asking you each time, if you choose that in
+  setup. One rule can allow, ask about or block every tool of an MCP server.
+- **A short count at the end of a session:** how many actions were checked, and what became of them.
+
+### Changed
+
+- **Checks with Gatepost and other Gemma 4 models are faster.** The model first answers with one word.
+  A sure yes needs no more, so the record then has the score but no written reason. When you have to
+  decide, the model still gives its reason.
+- **OpenCode uses one lasting firewall process** instead of starting one for every action, so the
+  checking model's vocabulary is loaded once. If that process ends, the waiting action is blocked.
+- The test in setup also tries requests without scores when a service refuses to give them.
+
+An earlier version cannot read settings saved by this one.
+
 ## [0.2.4] - 2026-12-22
 
 The firewall is faster and needs less memory. What it decides is unchanged. The times were measured on

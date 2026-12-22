@@ -16,7 +16,7 @@ the score is above your limit (0.92 if you did not change it).
 | --- | --- |
 | PASS with a score above your limit | It runs, unless you chose to confirm everything |
 | PASS with a lower score | You are asked |
-| PASS without a score | You are asked |
+| PASS without a score | You are asked, unless you decided that [its yes is enough](#when-a-model-gives-no-score) |
 | BLOCK | You are asked. You can still approve it once |
 | No usable answer | You are asked |
 
@@ -26,15 +26,53 @@ firewall never uses a score that the model writes in its text.
 Local models in Ollama give scores. With an online service it depends on the model; the test in
 setup tells you. These are the ones we tried:
 
-| Service | With scores | Without scores: you are always asked |
+| Service | With scores | Without scores |
 | --- | --- | --- |
 | AWS Bedrock, November 2026 | `zai.glm-5`, `zai.glm-4.7`, `zai.glm-4.7-flash`, `google.gemma-3-27b-it`, `qwen.qwen3-next-80b-a3b-instruct`, `qwen.qwen3-coder-30b-a3b-instruct`, `qwen.qwen3-32b` | `deepseek.v3.2`, `openai.gpt-oss-120b`, `openai.gpt-oss-safeguard-20b`, `mistral.mistral-large-3-675b-instruct`, `mistral.ministral-3-14b-instruct`, `nvidia.nemotron-nano-3-30b` |
 | NVIDIA, December 2026 | `minimaxai/minimax-m3.1-flash` | `nvidia/nemotron-3.5-super-vl-120b-a12b` |
 | Mistral, December 2026 | | `ministral-3b-2512` |
+| Anthropic | | All Claude models |
 
 Giving scores does not mean that a model judges well. The
 [benchmark](../README.md#benchmark) compares local models. **Very small models can be sure of a
 wrong yes.** With one of those, choose "Ask me about every action the model checks" in setup.
+
+### When a model gives no score
+
+Setup asks whether its yes is enough for you:
+
+- **Yes, run what it says yes to.** Fewer questions. An unsure yes looks the same as a sure one, so
+  when the model is wrong, something you would have refused runs. Choose it only for a model you
+  trust.
+- **No, ask me about every action it checks.** You decide, with its opinion in front of you.
+
+A no, a refusal, an incomplete answer or a timeout always asks you, and your rules still come first.
+The live view shows such actions as "model: yes, no score".
+
+Your decision belongs to one model at one address. If you change either, it no longer counts and
+setup asks again. Setup offers it only after its test got an answer without a score, or for Claude
+models, which never give one.
+
+### One word is enough for a yes
+
+With Gatepost and other Gemma 4 models on your computer, the firewall first asks for one word. If it
+is PASS with a score above your limit, the action runs, and the record holds the score but no
+written reason. Otherwise the model is asked again for its full answer, so you always see a reason
+when you have to decide. If the two answers disagree, you are asked.
+
+## Tools from MCP servers
+
+MCP servers and plugins add tools to your agent, such as one that opens a GitHub issue. The firewall
+sees the name and the exact input of each use, but does not know what the tool does. In setup you
+choose who decides:
+
+- **Ask me about each use.** This also applies if you have chosen nothing.
+- **Let the model decide, as for other actions.** The model is told that the effect is unknown and to
+  say no when it is unclear.
+
+A rule for a whole server comes before both; see
+[Rules and policy](../RUNTIME.md#every-tool-of-one-mcp-server). OpenCode does not mark which tools
+come from MCP servers, so there the model may also judge tools of other plugins.
 
 ## A model on your computer
 
@@ -78,10 +116,12 @@ new action. These can contain private code or secrets. Nothing is blacked out. T
 rules on data and its prices apply, and the firewall has no spending limit of its own.
 
 You need an API key and the name of a model. Setup offers these services, and takes the address
-of any other one with an OpenAI-compatible API (Chat Completions with a Bearer key):
+of any other one with an OpenAI-compatible API (Chat Completions with a Bearer key). Some models
+that think before they answer refuse this kind of request; the test in setup shows it.
 
 | Service | Address |
 | --- | --- |
+| [Anthropic](https://platform.claude.com/docs/en/api/messages) | `https://api.anthropic.com/v1` |
 | OpenAI | `https://api.openai.com/v1` |
 | [Mistral](https://docs.mistral.ai/api) | `https://api.mistral.ai/v1` |
 | [AWS Bedrock](https://docs.aws.amazon.com/bedrock/latest/userguide/inference-chat-completions.html) with an API key | `https://bedrock-mantle.us-east-1.api.aws/v1`, with your region |
@@ -89,8 +129,24 @@ of any other one with an OpenAI-compatible API (Chat Completions with a Bearer k
 
 Services that need another kind of sign-in, such as AWS SigV4, are not supported.
 
-**Claude models cannot be the checking model yet.** Anthropic's API does not give the scores
-described above.
+### Claude models
+
+Pick Anthropic in setup, then a model. You need an API key from the
+[Claude Console](https://platform.claude.com); a Claude subscription does not include one. Claude
+models give no scores, so setup asks [whether their yes is enough](#when-a-model-gives-no-score).
+
+The firewall asks for a short answer with low effort, and marks the earlier part of the session for
+Anthropic's prompt cache, so it does not cost the full price again at every check. Claude models on
+AWS Bedrock or Google Cloud are not supported through this option.
+
+This part was built from Anthropic's documentation and tested with simulated answers, not yet with
+the real service. Send the test in setup before you rely on it.
+
+For one session:
+
+```shell
+coding-agent-firewall claude --supervisor-provider anthropic --supervisor-model claude-opus-5-6 --supervisor-key-env MY_REVIEW_KEY
+```
 
 ### Your API key
 

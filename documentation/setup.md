@@ -24,12 +24,14 @@ models you have installed. Cloud models and embedding models are left out, becau
 firewall refuses the first and the second cannot answer questions. **Download a new model**
 shows the size before it starts.
 
-**An online service** is any service with an OpenAI-compatible API. Pick OpenAI, Mistral,
-AWS Bedrock (setup asks for your region) or NVIDIA, or choose **Another service** and type its
+**An online service** is Anthropic or any service with an OpenAI-compatible API. Pick Anthropic,
+OpenAI, Mistral, AWS Bedrock (setup asks for your region) or NVIDIA, or choose **Another service** and type its
 address. Then setup asks for the model name and your API key. The key goes into your operating system's password
 store, or stays in an environment variable you name; it is never written to the settings file.
-The optional test finds out whether the key works and whether the service returns the scores
-that let actions run without asking you.
+The optional test finds out whether the key works and whether the service returns scores.
+
+**No model, only my rules** needs nothing else. You are asked about everything your rules do not
+decide. Setup then skips the policy, step 4 and step 5, because only a model needs them.
 
 More: [Choosing a reviewer](reviewers.md).
 
@@ -69,6 +71,9 @@ rules disagree, the strictest one wins: never run, then always ask me, then let 
 decide, then always run. **Try an action** shows what your rules would do with a command,
 without running it.
 
+**Every tool of one MCP server** makes one rule for a whole server: type the name you gave it in your
+agent, such as `github`.
+
 Rules are stored as JSON. [RUNTIME.md](../RUNTIME.md#rules-and-policy) describes the format,
 which can also match exact arguments.
 
@@ -87,6 +92,12 @@ add a rule.
   A higher limit asks you more often; a lower one runs more on its own, with more risk. Our
   own tests used 0.92.
 - **Ask me about every action the model checks.** You see the model's opinion and decide.
+
+If the model gives no scores, setup asks instead
+[whether its yes is enough](reviewers.md#when-a-model-gives-no-score).
+
+If some actions may run on their own, setup also asks who decides about tools from
+[MCP servers](reviewers.md#tools-from-mcp-servers): you, or the model.
 
 The score shows how strongly the model leans towards "yes". It is not a measured probability
 that an action is safe. A "no" always asks you.
