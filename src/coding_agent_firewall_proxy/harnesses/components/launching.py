@@ -12,6 +12,7 @@ import sys
 import httpx
 
 from ...contracts import FirewallError
+from ...programs import windows_tool
 
 
 def state_root():
@@ -55,7 +56,7 @@ def stop_owned(process):
             # npm's Node entry point owns the native exe child. Terminate only
             # this recorded process tree, never every process with that name.
             subprocess.run(
-                ["taskkill.exe", "/PID", str(process.pid), "/T", "/F"],
+                [windows_tool("taskkill.exe"), "/PID", str(process.pid), "/T", "/F"],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 creationflags=subprocess.CREATE_NO_WINDOW,
@@ -140,6 +141,7 @@ def check_configuration(args, env):
     import asyncio
 
     from ...reviewers.factory import create_reviewer, extra_settings
+    from ...reviewers.http import DIRECT
     from ...rules import Policy
     from ...settings import launch_defaults
 
@@ -150,7 +152,7 @@ def check_configuration(args, env):
     )
 
     async def check_reviewer():
-        async with httpx.AsyncClient() as client:
+        async with httpx.AsyncClient(mounts=DIRECT) as client:
             reviewer = create_reviewer(
                 client,
                 {
@@ -194,7 +196,8 @@ def finish_session(directory, name, manifest):
     from ...contracts import CancelReason
     from ...state import Store
 
-    store = Store(Path(directory) / "sessions.sqlite3")
+    # A last hook may still be writing; wait for it, so that an open approval is always withdrawn.
+    store = Store(Path(directory) / "sessions.sqlite3", timeout=5)
     try:
         with store.transaction():
             bindings = [e["data"] for e in store.history(name) if e["kind"] == "harness_binding"]

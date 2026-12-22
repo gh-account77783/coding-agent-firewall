@@ -16,6 +16,7 @@ import httpx
 from .contracts import FirewallError, input_token_limit
 from .onboarding import AGENTS
 from .reviewers.factory import add_arguments, create_reviewer
+from .reviewers.http import DIRECT
 from .rules import Policy
 from .settings import FIELDS, config_directory, launch_defaults, load_settings, when_it_asks
 from .ui import mark
@@ -84,7 +85,7 @@ def check_reviewer(config, live):
     online = (config.get("supervisor_provider") or "ollama") != "ollama"
 
     async def run():
-        async with httpx.AsyncClient() as client:
+        async with httpx.AsyncClient(mounts=DIRECT) as client:
             reviewer = create_reviewer(client, config)
             ready = await reviewer.context_counter() is not None
             if not ready or not live:

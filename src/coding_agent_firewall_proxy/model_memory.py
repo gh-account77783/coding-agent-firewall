@@ -11,6 +11,7 @@ from __future__ import annotations
 import contextlib
 import ipaddress
 import sys
+import time
 import uuid
 
 import httpx
@@ -28,7 +29,9 @@ def holders_directory():
 
 
 def ollama_client():
-    return httpx.Client(timeout=UNLOAD_TIMEOUT_SECONDS)
+    from .reviewers.http import DIRECT
+
+    return httpx.Client(timeout=UNLOAD_TIMEOUT_SECONDS, mounts=DIRECT)
 
 
 def full_name(model):
@@ -55,6 +58,26 @@ def holder_prefix(config):
 
 
 @contextlib.contextmanager
+def _changing(config):
+    """One launcher at a time starts to use this model or unloads it, so none loses a model it has just begun to use.
+
+    Never blocks a launch for long: after a slow or dead Ollama has had its time, go on without the lock."""
+    from .harnesses.components.locking import lock_file
+
+    directory = holders_directory()
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path = directory / (holder_prefix(config) + ".change")
+    deadline = time.monotonic() + 2 * UNLOAD_TIMEOUT_SECONDS + 1
+    while (handle := lock_file(path)) is None and time.monotonic() < deadline:
+        time.sleep(0.05)
+    try:
+        yield
+    finally:
+        if handle is not None:
+            handle.close()
+
+
+@contextlib.contextmanager
 def holding(config):
     """Mark the model as in use for the duration of a launch, then release it."""
     if local_model(config) is None:
@@ -65,7 +88,8 @@ def holding(config):
     directory = holders_directory()
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     path = directory / f"{holder_prefix(config)}-{uuid.uuid4().hex}.lock"
-    handle = lock_file(path)
+    with _changing(config):
+        handle = lock_file(path)
     try:
         yield
     finally:
@@ -101,9 +125,11 @@ def release(config):
     target = local_model(config)
     if target is None:
         return "skipped"
-    if in_use(config):
-        return "in_use"
-    url, model = target
+    with _changing(config):
+        return "in_use" if in_use(config) else _unload(config, *target)
+
+
+def _unload(config, url, model):
     try:
         with ollama_client() as client:
             loaded = client.get(url + "/api/ps").raise_for_status().json().get("models", [])

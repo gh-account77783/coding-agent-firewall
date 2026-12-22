@@ -2,6 +2,10 @@
 
 from ..contracts import loads
 
+# For every httpx client: HTTP_PROXY and similar settings do not apply to this computer, so a session checked by a
+# local model is never handed to a proxy. Online services still use the proxy the user configured.
+DIRECT = {"all://127.0.0.1": None, "all://localhost": None, "all://[::1]": None}
+
 
 async def read_json(client, method, url, *, limit, timeout, payload=None, headers=None):
     async with client.stream(

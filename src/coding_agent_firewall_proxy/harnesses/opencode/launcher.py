@@ -7,13 +7,13 @@ import json
 import os
 import re
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 import uuid
 
-from ... import model_memory
+from ... import isolated, model_memory
 from ...contracts import REVIEW_TIMEOUT_SECONDS, FirewallError, digest, loads
+from ...programs import find
 from ...rules import Policy
 from ..components.locking import run_lock
 
@@ -63,7 +63,7 @@ def command_for(path=None, *, state_dir=None):
                 )
         local = managed_executable(state_dir)
         if resolved is None:
-            resolved = local if local.is_file() else Path(shutil.which("opencode") or "__missing_opencode__")
+            resolved = local if local.is_file() else Path(find("opencode") or "__missing_opencode__")
     if not resolved.is_file():
         raise FirewallError(
             "OpenCode V2 was not found. Run opencode setup, or select your installed V2 CLI with --opencode-path."
@@ -129,6 +129,18 @@ def save(path, value):
     temporary.replace(path)
 
 
+def resumed_session(native):
+    """The conversation these native arguments resume, or None for a new one."""
+    for index, value in enumerate(native):
+        if value == "--":
+            break
+        if value == "--session" and index + 1 < len(native):
+            return native[index + 1]
+        if value.startswith("--session="):
+            return value.split("=", 1)[1]
+    return None
+
+
 def launch(command, native, args, env):
     validate_args(native)
     observed_version = verify_version(command, env)
@@ -139,8 +151,14 @@ def launch(command, native, args, env):
     previous = loads(path.read_bytes()) if path.exists() else {}
     from ..components.launching import resolve_settings, state_option
     from ...settings import load_settings
+    from .native import load_session_settings, save_session_settings, session_directory
 
-    if load_settings() and not any(value == "--session" or value.startswith("--session=") for value in native):
+    resumed = resumed_session(native)
+    if resumed is not None:
+        # The launch file has the settings of whichever conversation started last in this folder.
+        kept = load_session_settings({"directory": str(directory)}, resumed)
+        previous = previous if kept is None else kept
+    elif load_settings():
         previous = {}  # A fresh conversation uses the user's current guided configuration.
     resolve_settings(args, previous, env)
     from ...reviewers.factory import base_settings, create_reviewer, extra_settings
@@ -150,7 +168,7 @@ def launch(command, native, args, env):
         "directory": str(directory),
         "workspace": str(workspace),
         "path": str(path),
-        "python": sys.executable,
+        "bridge": isolated.command("harnesses.opencode.bridge"),
         **base_settings(args, previous, env),
         "rules": str(Path(args.rules).resolve()) if args.rules else previous.get("rules"),
         "policy": str(Path(args.policy).resolve()) if args.policy else previous.get("policy"),
@@ -177,6 +195,8 @@ def launch(command, native, args, env):
     }
     with run_lock(directory):
         save(path, config)
+        if resumed is not None and (session_directory(config, resumed) / "sessions.sqlite3").is_file():
+            save_session_settings(config, resumed)
         # Same isolated server configuration, no model inference. Detect disabled,
         # missing and incompatible plugins before starting a coding conversation.
         # plugin.list reports installed descriptors without initializing hooks;
@@ -255,14 +275,14 @@ def main(argv):
                 print(f"Registered OpenCode {observed_version}: {command[0]}")
                 return 0
             tool_dir = Path(args.state_dir).expanduser().resolve() / "tools"
-            npm = shutil.which("npm.cmd" if os.name == "nt" else "npm")
+            npm = find("npm.cmd" if os.name == "nt" else "npm")
             if not npm:
                 raise FirewallError("Install Node/npm first, or provide an already installed pinned executable.")
             installer = [npm]
             if os.name == "nt":
                 # Invoke npm's JS entry directly: .cmd shims can interpret shell
                 # metacharacters in a user-selected state path on Windows.
-                node = shutil.which("node")
+                node = find("node")
                 entry = Path(npm).parent / "node_modules" / "npm" / "bin" / "npm-cli.js"
                 if not node or not entry.is_file():
                     raise FirewallError(

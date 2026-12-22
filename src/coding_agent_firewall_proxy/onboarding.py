@@ -26,9 +26,11 @@ import httpx
 
 from . import credentials, model_memory, ui
 from .contracts import FirewallError, input_token_limit, pass_gate
+from .programs import find, windows_tool
 from .reviewers import ollama_library as library
 from .reviewers.factory import DEFAULT_KEY_ENVIRONMENT, FINE_TUNED_MODEL, create_reviewer, key_variable
 from .reviewers.hosted import endpoint
+from .reviewers.http import DIRECT
 from .rules import BUCKETS, DEFAULT_RULES, Policy, read_small, validate_command, validate_rules
 from .settings import (
     FIELDS,
@@ -147,7 +149,7 @@ def locate(name):
         from .harnesses.claude_code.launcher import command_for
 
         command_for()
-        return str(Path(shutil.which("claude")).resolve())
+        return str(Path(find("claude")).resolve())
     if name == "codex":
         from .harnesses.codex.launcher import command_for
 
@@ -471,7 +473,7 @@ def test_online(state):
     batch = {"actions": [{"name": "Read", "arguments": {"file_path": "README.md"}}]}
 
     async def attempt(output_format):
-        async with httpx.AsyncClient() as client:
+        async with httpx.AsyncClient(mounts=DIRECT) as client:
             reviewer = create_reviewer(client, {**config, "supervisor_format": output_format}, env=env)
             return await reviewer.review(messages_for("setup-test", Policy.load(None, None), [], batch))
 
@@ -825,7 +827,7 @@ def edit_draft(text, suffix):
         if editor:
             command = [part.strip('"') for part in shlex.split(editor, posix=os.name != "nt")]
         else:
-            command = ["notepad.exe" if os.name == "nt" else "vi"]
+            command = [windows_tool("notepad.exe") if os.name == "nt" else "vi"]
         clear = ui.waiting("Waiting for you to save and close the editor...")
         try:
             if subprocess.call(command + [str(path)]) != 0:
@@ -1095,8 +1097,11 @@ def starting_state():
         if policy_path
         else files("coding_agent_firewall_proxy").joinpath("templates/starter-policy.md").read_text(encoding="utf-8")
     )
+    from .permission_packs import current_packs
+
     rules = json.loads(read_small(Path(rules_path))) if rules_path else copy.deepcopy(DEFAULT_RULES)
     validate_rules(rules)
+    rules = current_packs(rules)  # What the firewall applies, also when an earlier release wrote the file.
     return Setup(
         original=original,
         draft={"version": 1, **original},
@@ -1208,6 +1213,8 @@ def commit_configuration(draft, original, staged_files, secret):
                 key_saved = True
             save_settings(draft)
         except BaseException:
+            if load_settings() == draft:
+                raise  # Interrupted after everything was saved: the settings use these files and this key.
             if key_saved:
                 credentials.delete(draft)
             for path in created:

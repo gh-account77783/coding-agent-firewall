@@ -148,7 +148,8 @@ class Action:
             raise FirewallError("Unsupported tool kind.")
         if not isinstance(self.arguments, dict if self.kind == "function" else str):
             raise FirewallError("Invalid tool arguments.")
-        if len(dumps(self.record()).encode()) > MAX_ARGUMENTS:
+        # Without ``original``: for some harnesses it repeats the arguments, which would halve the limit.
+        if len(dumps({**self.record(), "original": {}}).encode()) > MAX_ARGUMENTS:
             raise FirewallError("Tool payload exceeds the 256 KiB limit.")
 
 

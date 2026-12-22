@@ -21,15 +21,25 @@ class Store:
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.db = sqlite3.connect(path, timeout=timeout, isolation_level=None)
         self.db.row_factory = sqlite3.Row
-        if self.db.execute("PRAGMA user_version").fetchone()[0] not in (0, 1):
+        try:
+            version = self.db.execute("PRAGMA user_version").fetchone()[0]
+            if version not in (0, 1):
+                raise FirewallError("Unsupported journal schema version; no automatic downgrade is allowed.")
+            self.db.execute("PRAGMA foreign_keys=ON")
+            self.db.execute("PRAGMA synchronous=FULL")
+            if version == 0:  # Only a new journal: opening an existing one writes nothing and waits for nobody.
+                self._create(path)
+        except BaseException:
             self.db.close()
-            raise FirewallError("Unsupported journal schema version; no automatic downgrade is allowed.")
-        self.db.execute("PRAGMA foreign_keys=ON")
-        self.db.execute("PRAGMA synchronous=FULL")
-        self.db.executescript("""
+            raise
+
+    def _create(self, path: Path):
+        now = float(time.time())
+        self.db.executescript(f"""
+            BEGIN IMMEDIATE;
             CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS sessions (
-                id TEXT PRIMARY KEY, created REAL NOT NULL, projection TEXT NOT NULL DEFAULT '{}',
+                id TEXT PRIMARY KEY, created REAL NOT NULL, projection TEXT NOT NULL DEFAULT '{{}}',
                 pending TEXT, last_request TEXT);
             CREATE TABLE IF NOT EXISTS events (
                 seq INTEGER PRIMARY KEY, session TEXT NOT NULL REFERENCES sessions(id),
@@ -37,13 +47,13 @@ class Store:
             CREATE TABLE IF NOT EXISTS responses (
                 id TEXT PRIMARY KEY, session TEXT NOT NULL REFERENCES sessions(id), history TEXT NOT NULL);
             CREATE INDEX IF NOT EXISTS events_session ON events(session, seq);
+            INSERT OR IGNORE INTO sessions(id, created) VALUES ('default', {now!r});
+            INSERT OR IGNORE INTO settings VALUES ('selected', 'default');
             PRAGMA user_version=1;
+            COMMIT;
         """)
         if os.name != "nt":
             path.chmod(0o600)
-        with self.transaction():
-            self.db.execute("INSERT OR IGNORE INTO sessions(id, created) VALUES ('default', ?)", (time.time(),))
-            self.db.execute("INSERT OR IGNORE INTO settings VALUES ('selected', 'default')")
 
     def close(self):
         self.db.close()

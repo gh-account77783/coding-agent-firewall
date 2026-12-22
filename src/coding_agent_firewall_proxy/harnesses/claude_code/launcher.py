@@ -12,7 +12,6 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import sys
 import uuid
@@ -34,6 +33,7 @@ from ..components.native_hooks import CLAUDE, SERVER_NAME
 from ... import model_memory
 from ...contracts import REVIEW_TIMEOUT_SECONDS, FirewallError, loads
 from ...rules import Policy, read_small
+from ...programs import find
 from ...state import Store
 
 # Flags that would drop or replace the firewall's launch settings, or open a
@@ -88,13 +88,13 @@ def default_state_dir():
 
 
 def command_for(path=None):
-    resolved = str(Path(path).expanduser().resolve()) if path else shutil.which("claude")
+    resolved = str(Path(path).expanduser().resolve()) if path else find("claude")
     if not resolved or not Path(resolved).is_file():
         raise FirewallError("Claude Code was not found. Use --claude-path with your installed claude executable.")
     candidate = Path(resolved)
     if candidate.suffix.lower() in {".cmd", ".bat", ".ps1"}:
         script = candidate.parent / "node_modules" / "@anthropic-ai" / "claude-code" / "cli.js"
-        runtime = shutil.which("node")
+        runtime = find("node")
         if not script.is_file() or not runtime:
             raise FirewallError("Cannot resolve the npm Claude Code shim. Pass the native claude executable.")
         return [runtime, str(script)]

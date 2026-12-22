@@ -183,8 +183,14 @@ async def review_event(config, event, ctx):
         if ctx.input_responses is None and ctx.request_state is None:
             result = await callback(config, "PreToolUse", event, two_step=True)
             if isinstance(result, InputRequired):
+                try:
+                    form = approval_form(result.saved, harness, option)
+                except Exception:
+                    # Nobody can answer a question that is never shown, and later actions would wait for it.
+                    await callback(config, "PreToolUse", event, answer=(result.saved["id"], "unavailable"))
+                    raise
                 return InputRequiredResult(
-                    input_requests={FORM_KEY: approval_form(result.saved, harness, option)},
+                    input_requests={FORM_KEY: form},
                     request_state=result.saved["id"],
                 )
             return result

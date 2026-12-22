@@ -10,6 +10,7 @@ import pytest
 from mcp import ClientSession, StdioServerParameters, types
 from mcp.client.stdio import stdio_client
 
+from coding_agent_firewall_proxy import isolated
 from coding_agent_firewall_proxy.contracts import FirewallError, Review
 from coding_agent_firewall_proxy.harnesses.codex.hook_adapter import HookAdapter
 from coding_agent_firewall_proxy.harnesses.codex.hook_launcher import approval_routing, validate_hook_args
@@ -320,7 +321,7 @@ def test_real_stdio_mcp_roundtrip_uses_shared_journal_and_elicitation(setup, tmp
         async with stdio_client(
             StdioServerParameters(
                 command=sys.executable,
-                args=["-m", "coding_agent_firewall_proxy.harnesses.codex.mcp_approval", "--config", str(config_path)],
+                args=isolated.command("harnesses.codex.mcp_approval", "--config", str(config_path))[1:],
             )
         ) as streams:
             async with ClientSession(*streams, elicitation_callback=answer) as client:

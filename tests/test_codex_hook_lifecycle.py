@@ -232,7 +232,7 @@ def test_native_http_activity_is_recorded_without_private_payloads(config, monke
     monkeypatch.setattr(
         hooks.httpx,
         "AsyncClient",
-        lambda: real_client(
+        lambda **_: real_client(
             transport=httpx.MockTransport(
                 lambda request: httpx.Response(503, headers={"authorization": "PRIVATE_HEADER_CANARY"}, json={})
             )

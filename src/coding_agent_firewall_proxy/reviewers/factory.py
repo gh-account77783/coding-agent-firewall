@@ -46,6 +46,7 @@ EXTRA_FIELDS = (
     "approval_mode",
     "pass_gate",
     "context_limit",
+    "calibration",
 )
 DEFAULT_KEY_ENVIRONMENT = "SUPERVISOR_API_KEY"
 
@@ -96,11 +97,11 @@ def extra_settings(args, previous=None, env=None):
         key = "supervisor_" + field
         value = getattr(args, key, None)
         if value is None:
-            if changed and field in ("env_file", "key_env", "format", "credential_ref"):
+            if changed and field in ("env_file", "key_env", "format", "credential_ref", "calibration"):
                 value = env.get("SUPERVISOR_" + field.upper(), "") if env.get("SUPERVISOR_PROVIDER") == provider else ""
             else:
                 value = previous.get(key, env.get("SUPERVISOR_" + field.upper(), ""))
-        if field == "env_file" and value:
+        if field in ("env_file", "calibration") and value:
             value = str(Path(value).expanduser().resolve())
         result[key] = value or ""
     return result
@@ -128,10 +129,7 @@ def base_settings(args, previous=None, env=None):
 
 def environment_settings(env=None):
     env = os.environ if env is None else env
-    return {
-        "supervisor_" + name: env.get("SUPERVISOR_" + name.upper(), "")
-        for name in (*EXTRA_FIELDS, "url", "model", "calibration")
-    }
+    return {"supervisor_" + name: env.get("SUPERVISOR_" + name.upper(), "") for name in (*EXTRA_FIELDS, "url", "model")}
 
 
 def key_variable(config):

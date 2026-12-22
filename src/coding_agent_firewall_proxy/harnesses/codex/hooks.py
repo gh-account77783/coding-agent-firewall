@@ -6,7 +6,6 @@ import json
 import os
 from pathlib import Path
 import shlex
-import sys
 
 import httpx as httpx  # noqa: F401 - tests patch hooks.httpx.AsyncClient
 
@@ -22,6 +21,7 @@ from ..components.native_hooks import (  # noqa: F401 - compatibility exports
     load_config as load_config,
     run_callback as run_callback,
 )
+from ... import isolated
 from ...contracts import FirewallError
 
 
@@ -74,16 +74,14 @@ def hook_overrides(config_path, key_variable=None):
                 }
             ]
             continue
-        parts = [
-            sys.executable,
-            "-m",
-            "coding_agent_firewall_proxy.harnesses.codex.hooks",
+        parts = isolated.command(
+            "harnesses.codex.hooks",
             "callback",
             # No --config: Codex trusts a hook by a hash of its definition, so a per-session
             # path here would make every launch ask for trust again. See hook_environment.
             "--event",
             event,
-        ]
+        )
         if os.name == "nt":
             # cmd expands percent/exclamation even inside quotes. Do not pretend
             # list2cmdline is arbitrary shell escaping for a hook command string.
@@ -108,14 +106,10 @@ def hook_overrides(config_path, key_variable=None):
         ]
         hooks[event] = groups
     # Use the complete source shape exercised by the native pilot.
+    program, *arguments = isolated.command("harnesses.codex.mcp_approval", "--config", str(Path(config_path).resolve()))
     server = {
-        "command": sys.executable,
-        "args": [
-            "-m",
-            "coding_agent_firewall_proxy.harnesses.codex.mcp_approval",
-            "--config",
-            str(Path(config_path).resolve()),
-        ],
+        "command": program,
+        "args": arguments,
         "required": True,
         "startup_timeout_sec": 20,
         "tool_timeout_sec": HOOK_TIMEOUT,

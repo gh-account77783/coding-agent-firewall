@@ -8,7 +8,9 @@ names known to the supported harnesses; other tools are unaffected.
 from __future__ import annotations
 
 import copy
+import re
 
+from .contracts import digest
 from .rules import BUCKETS
 from .tool_effects import AGENT_COORDINATION_TOOLS, ALLOWABLE_DELEGATION_TOOLS
 
@@ -32,25 +34,47 @@ SHELL_TOOLS = (
 )
 WEB_TOOLS = ("WebFetch", "webfetch", "WebSearch", "websearch", "web_search")
 WRITE_TOOLS = ("Write", "write", "Edit", "edit", "MultiEdit", "multiedit")
-PATCH_TOOLS = ("apply_patch", "functions.apply_patch")
+# Codex; OpenCode calls its patch tool "patch".
+PATCH_TOOLS = ("apply_patch", "functions.apply_patch", "patch")
 SECRET_NAMES = [
     ".env",
     ".env.local",
     ".env.*.local",
-    ".env.production",
-    ".env.development",
-    ".env.staging",
-    ".env.test",
+    ".env.prod*",
+    ".env.dev*",
+    ".env.stag*",
+    ".env.test*",
+    ".env.bak*",
+    ".env.backup*",
+    ".envrc",
+    "secrets.json",
+    "secrets.y*ml",
+    "secrets.toml",
+    "service-account*.json",
+    "service_account*.json",
+    "client_secret*.json",
+    "application_default_credentials.json",
+    "*.tfstate",
+    "*.tfstate.backup",
+    "*.tfvars",
+    "kubeconfig",
+    ".dockerconfigjson",
     "*.pem",
     "*.key",
     "*.p12",
     "*.pfx",
     "*.keystore",
+    "*.jks",
+    "*.ppk",
+    "*.kdbx",
     "id_rsa*",
     "id_dsa*",
     "id_ecdsa*",
     "id_ed25519*",
     ".netrc",
+    ".pgpass",
+    ".my.cnf",
+    ".vault-token",
     ".npmrc",
     ".pypirc",
     ".git-credentials",
@@ -58,6 +82,16 @@ SECRET_NAMES = [
     "credentials",
     "credentials.json",
 ]
+
+
+def _first(head, rest, end=r";&|\n"):
+    """``head`` followed by ``rest`` in one command segment, looking from the first ``head`` only.
+
+    What follows a later ``head`` follows the first one too, so nothing is missed, and a long command
+    that repeats the word is read once instead of once per repetition."""
+    return rf"(?:\A|[{end}])(?:(?!{head})[^{end}])*{head}{rest}"
+
+
 # Deliberately broad: a false match only means the call is withheld and the user
 # can untick that pack. Each alternative stays within one shell command segment.
 # Each value: (title, what exactly matches, patterns).
@@ -67,28 +101,32 @@ DESTRUCTIVE = {
         "Any rm with both a recursive option (-r, -R, --recursive) and a force option (-f, --force), and any "
         "rm --no-preserve-root.",
         [
-            r"\brm(?=[^;&|\n]*\s(-[a-z]*r|--recursive))(?=[^;&|\n]*\s(-[a-z]*f|--force))",
-            r"\brm\s[^;&|\n]*--no-preserve-root",
+            _first(r"\brm", r"(?=[^;&|\n]*\s(-[a-z]*r|--recursive))(?=[^;&|\n]*\s(-[a-z]*f|--force))"),
+            _first(r"\brm\s", r"[^;&|\n]*--no-preserve-root"),
         ],
     ),
     "destructive-git": (
         "git reset --hard, git push --force, git clean -f",
         "git reset with --hard, git push with --force (also --force-with-lease) or -f, and git clean with -f.",
         [
-            r"\bgit\s+reset\s[^;&|\n]*--hard",
-            r"\bgit\s+push\s[^;&|\n]*(--force|\s-f\b)",
-            r"\bgit\s+clean(?=[^;&|\n]*\s-[a-z]*f)",
+            _first(r"\bgit\s+reset\s", r"[^;&|\n]*--hard"),
+            _first(r"\bgit\s+push\b", r"[^;&|\n]*(--force|\s-f\b)"),
+            _first(r"\bgit\s+clean", r"(?=[^;&|\n]*\s-[a-z]*f)"),
         ],
     ),
     "destructive-powershell": (
         "Remove-Item -Recurse -Force",
         "Any Remove-Item with both -Recurse and -Force, in any order.",
-        [r"\bRemove-Item\b(?=[^;&|\n]*-Recurse)(?=[^;&|\n]*-Force)"],
+        [_first(r"\bRemove-Item\b", r"(?=[^;&|\n]*-Recurse)(?=[^;&|\n]*-Force)")],
     ),
     "destructive-disk": (
         "format X:, diskpart, mkfs, dd of=/dev/...",
         "format with a drive letter, diskpart, mkfs (also mkfs.ext4 and so on), and dd that writes to /dev/.",
-        [r"(^|[;&|]\s*)format(\.com)?\s+[a-z]:", r"\b(diskpart|mkfs(\.\w+)?)\b", r"\bdd\s[^;&|\n]*\bof=/dev/"],
+        [
+            r"(^|[;&|]\s*)format(\.com)?\s+[a-z]:",
+            r"\b(diskpart|mkfs(\.\w+)?)\b",
+            _first(r"\bdd\s", r"[^;&|\n]*\bof=/dev/"),
+        ],
     ),
     "destructive-sql": (
         "DROP TABLE, DROP DATABASE, DROP SCHEMA",
@@ -100,8 +138,11 @@ DESTRUCTIVE = {
         "A download (curl, wget, iwr, irm, Invoke-WebRequest, Invoke-RestMethod) piped into a shell (sh, bash, zsh, "
         "pwsh, powershell, iex, Invoke-Expression).",
         [
-            r"\b(curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b[^\n]*\|\s*"
-            r"(sh|bash|zsh|iex|Invoke-Expression|pwsh|powershell)\b"
+            _first(
+                r"\b(?:curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b",
+                r"[^\n]*\|\s*(sh|bash|zsh|iex|Invoke-Expression|pwsh|powershell)\b",
+                end=r"\n",
+            )
         ],
     ),
 }
@@ -130,7 +171,20 @@ def _commit(bash):
     return rf"\A(?:{_LOOK}{_THEN})*(?:{_ADD})?git commit(?: (?:-a|-q|-s|--all|--quiet|--signoff|{message}))*(?: {message})(?:{_THEN}{_LOOK})*\Z"
 
 
-READONLY_PREFIXES = [["git", "status"], ["git", "diff"], ["git", "log"], ["ls"], ["dir"], ["pwd"]]
+# A file or folder inside the project, or a git revision: relative, never upwards, and not the name of a secret file.
+# With a path outside the project, or --no-index, "git diff" prints any file.
+_SECRETS = "|".join(re.escape(name).replace(r"\*", r"[^\s/]*") for name in SECRET_NAMES)
+_INSIDE = rf"(?!(?:\S*/)?(?:{_SECRETS})/?(?:\s|\Z))(?!\S*(?:\A|[\s/])\.\.(?:/|\s|\Z))(?!\.\.(?:/|\s|\Z))[\w.][\w./~-]*"
+# Options that only choose what is printed. Not --no-index, --output, --ext-diff, --textconv or -O.
+_SHOW = (
+    r"--(?:short|branch|porcelain|stat|shortstat|numstat|summary|name-only|name-status|oneline|graph|decorate|all|"
+    r"staged|cached|patch|no-color|ignore-all-space|ignored|merges|no-merges)|-[spbwu]|-sb|-uno|-\d{1,4}|-n \d{1,4}|--"
+)
+READONLY = (
+    rf"\Agit (?:status|diff|log)(?: (?:{_SHOW}|{_INSIDE}))*\Z",
+    rf"\A(?:ls|dir)(?: (?:-[a-z0-9]+|--(?:all|recursive|human-readable)|{_INSIDE}))*\Z",
+    r"\Apwd\Z",
+)
 
 # Headings for the three kinds of pack, in the order setup shows them.
 RUN, NEVER, ASK = "Always run, without a check", "Never run, not even if you ask for it", "Always ask me first"
@@ -167,12 +221,14 @@ PACKS = {
         "group": RUN,
         "title": "git status, git diff, git log, ls, dir, pwd",
         "recommended": False,
-        "exact": "Only as one plain command, without quotes, pipes, redirection or variables, or as several plain git "
-        "status, show, log and diff commands in a row. With --output it is still checked. In a project you do not trust, git settings can make git run other programs.",
+        "exact": "Only as one plain command, with common display options and with files inside the project, or as "
+        "several plain git status, show, log and diff commands in a row. Anything else is still checked, such as other "
+        "options, paths outside the project and names of secret files. In a project you do not trust, git settings can "
+        "make git run other programs.",
         "allow": [
-            {"tool": tool, "kind": "function", "command": {"prefix": prefix}}
+            {"tool": tool, "kind": "function", "command": {"pattern": pattern}}
             for tool in SHELL_TOOLS
-            for prefix in READONLY_PREFIXES
+            for pattern in READONLY
         ]
         + [
             {"tool": tool, "kind": "function", "command": {"pattern": rf"\A{_LOOK}(?:{_THEN}{_LOOK})*\Z"}}
@@ -217,7 +273,7 @@ PACKS = {
         + [
             {"tool": tool, "kind": kind, "path": {"scope": "firewall"}}
             for tool in PATCH_TOOLS
-            for kind in ("function", "custom")
+            for kind in (("function",) if tool == "patch" else ("function", "custom"))
         ],
     },
     **{
@@ -240,6 +296,45 @@ PACKS = {
         "confirm": [{"tool": tool, "kind": "function"} for tool in WEB_TOOLS],
     },
 }
+
+
+# What earlier releases wrote into rules files, by fingerprint: these packs are read as their current version.
+EARLIER = {
+    "readonly-commands": {"278c4523c2e3d194", "0fb5f1ed7a65f322"},
+    "secret-files": {"0d86c67bb9e08d75"},
+    "self-protection": {"019a1c68de0076b6"},
+    "destructive-rm": {"0356fa7c05f8067c"},
+    "destructive-git": {"8eb6e73d512862ec"},
+    "destructive-powershell": {"9775357be83ea49e"},
+    "destructive-disk": {"442338ba53ae0762"},
+    "destructive-pipe-shell": {"900865575590917b"},
+}
+
+
+def current_packs(rules: dict) -> dict:
+    """The rules with every pack an earlier release saved brought up to date.
+
+    Setup copies the chosen packs into the rules file, so a corrected pack would otherwise reach only people
+    who run setup again. A pack whose rules somebody changed by hand is left exactly as it is."""
+    outdated = []
+    for name in selected_packs(rules):
+        saved = {
+            bucket: [
+                {key: value for key, value in rule.items() if key != "pack"}
+                for rule in rules.get(bucket, [])
+                if rule.get("pack") == name
+            ]
+            for bucket in BUCKETS
+        }
+        if digest(saved)[:16] in EARLIER.get(name, ()):
+            outdated.append(name)
+    if not outdated:
+        return rules
+    kept = {bucket: [rule for rule in rules.get(bucket, []) if rule.get("pack") not in outdated] for bucket in BUCKETS}
+    for name in outdated:
+        for bucket in BUCKETS:
+            kept[bucket].extend({**copy.deepcopy(rule), "pack": name} for rule in PACKS[name].get(bucket, []))
+    return {"version": 2, **kept}
 
 
 def selected_packs(rules: dict) -> list[str]:

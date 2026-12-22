@@ -14,6 +14,7 @@ import pytest
 from mcp import StdioServerParameters, types
 from mcp.client import Client
 
+from coding_agent_firewall_proxy import isolated
 from coding_agent_firewall_proxy.contracts import FirewallError, Review
 from coding_agent_firewall_proxy.harnesses.components import mcp_approval
 from coding_agent_firewall_proxy.harnesses.codex.hook_adapter import HookAdapter
@@ -218,7 +219,7 @@ def test_real_stdio_roundtrip_in_both_protocol_eras(setup, tmp_path, mode, respo
 
     server = StdioServerParameters(
         command=sys.executable,
-        args=["-m", "coding_agent_firewall_proxy.harnesses.codex.mcp_approval", "--config", str(config_path)],
+        args=isolated.command("harnesses.codex.mcp_approval", "--config", str(config_path))[1:],
     )
 
     async def run():

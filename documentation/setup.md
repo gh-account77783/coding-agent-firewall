@@ -44,10 +44,10 @@ marked pack matches.
 | Reading and finding files inside your project | On | `Read`, `Glob`, `list`, `view_image`, when every path is inside the project. `Grep` is still checked, because results can contain secrets. |
 | To-do lists, plans, and waiting for or stopping subagents | On | `TodoWrite`, `todowrite`, `todoread`, `update_plan`, `SubagentHandback`, and the tools that wait for, list or stop the agent's own subagents and background tasks |
 | Starting subagents | On | Claude Code `Agent` and `Task`; Codex `spawn_agent`, `followup_task`, `send_message`, `send_input`, `resume_agent`; OpenCode `subagent`. Everything a subagent does is [still checked](harnesses.md#subagents). |
-| `git status`, `git diff`, `git log`, `ls`, `dir`, `pwd` | Off | Only as one plain command, without quotes, pipes, redirection or variables, or as several plain `git status`, `show`, `log` and `diff` commands in a row |
+| `git status`, `git diff`, `git log`, `ls`, `dir`, `pwd` | Off | Only as one plain command with common display options and with files inside the project, or as several plain `git status`, `show`, `log` and `diff` commands in a row. Still checked: other options such as `--no-index`, paths outside the project, and names of secret files |
 | `git commit`, with the agent's credit line | Off | Only an ordinary commit with its message, also together with `git add` and a look at the result (`git status`, `show`, `log`, `diff`). Some models ask about the `Co-Authored-By` line that agents add; this pack avoids that. A commit stays on your computer but runs the project's git hooks. `--amend`, `--no-verify`, a push, and messages with special characters are still checked. |
 | **Never run, not even if you ask for it** | | |
-| Opening secret files with file tools | On | `.env`, `.env.local`, `.env.*.local`, `.env.production`, `.env.development`, `.env.staging`, `.env.test`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.keystore`, `id_rsa*`, `id_dsa*`, `id_ecdsa*`, `id_ed25519*`, `.netrc`, `.npmrc`, `.pypirc`, `.git-credentials`, `.htpasswd`, `credentials`, `credentials.json`. This covers file tools; a shell command such as `cat .env` is checked by the model. |
+| Opening secret files with file tools | On | `.env`, `.env.local`, `.env.*.local`, `.env.prod*`, `.env.dev*`, `.env.stag*`, `.env.test*`, `.env.bak*`, `.env.backup*`, `.envrc`, `secrets.json`, `secrets.y*ml`, `secrets.toml`, `service-account*.json`, `service_account*.json`, `client_secret*.json`, `application_default_credentials.json`, `*.tfstate`, `*.tfstate.backup`, `*.tfvars`, `kubeconfig`, `.dockerconfigjson`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.keystore`, `*.jks`, `*.ppk`, `*.kdbx`, `id_rsa*`, `id_dsa*`, `id_ecdsa*`, `id_ed25519*`, `.netrc`, `.pgpass`, `.my.cnf`, `.vault-token`, `.npmrc`, `.pypirc`, `.git-credentials`, `.htpasswd`, `credentials`, `credentials.json`. This covers file tools; a shell command such as `cat .env` is checked by the model. |
 | Changing this firewall's own rules, policy and settings | On | Writes, edits and patches to those files, and shell commands that name them |
 | `rm -rf` | On | `rm` with a recursive and a force option, and `rm --no-preserve-root` |
 | `git reset --hard`, `git push --force`, `git clean -f` | On | Also `--force-with-lease` and `push -f` |
@@ -57,6 +57,9 @@ marked pack matches.
 | `curl ... \| sh`, `iwr ... \| iex` | On | A download piped into a shell |
 | **Always ask me first** | | |
 | Opening web pages and searching the web | Off | `WebFetch`, `webfetch`, `WebSearch`, `websearch`, `web_search` |
+
+An update of the firewall also updates the packs you ticked. A pack that you changed by hand in
+the rules file stays as you left it.
 
 After the packs you can **add rules of your own**. A rule that blocks or asks finds its words
 anywhere in a shell command, so "never run `npm publish`" also stops `cd pkg && npm publish`. A
