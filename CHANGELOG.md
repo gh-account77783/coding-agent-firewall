@@ -4,6 +4,30 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.2.4] - 2026-12-22
+
+The firewall is faster and needs less memory. What it decides is unchanged. The times were measured on
+one laptop, through the same processes a coding agent starts; yours will differ.
+
+### Changed
+
+- **A check with Gatepost takes about 1 second instead of 4** in Claude Code and Codex. The checking
+  model's vocabulary is now loaded once per session and not for every action. The model itself is
+  still confirmed before every check.
+- **An action that your rules decide takes about 0.03 seconds instead of 0.4** after 100 actions, and
+  about 0.1 instead of 1 second after 1,000. The session's record is read once per action, and not
+  about ten times.
+- **Writing down a result or a message takes about a third of the time**. In OpenCode, an
+  action that your rules decide takes about a quarter of the time.
+- **The review process of a session needs about 200 MB instead of 1 GB** after a few checks with
+  Gatepost.
+- The key of an online service is read once per check, and its connection stays open for a minute.
+
+If the checking model is replaced or updated while a session is running, the firewall asks you about
+every action it would have checked, until you start the session again.
+
+OpenCode still loads the vocabulary for every check with Gatepost or another Gemma 4 model.
+
 ## [0.2.3] - 2026-12-22
 
 This release fixes a security problem. Please update, and do not use an earlier version in a project
