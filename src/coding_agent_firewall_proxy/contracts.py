@@ -11,6 +11,7 @@ from typing import Any
 MAX_BODY = 16 * 1024 * 1024
 MAX_ARGUMENTS = 256 * 1024
 MAX_CALLS = 32
+MAX_NESTING = 500  # levels of lists and objects in incoming JSON
 MAX_CONFIG = 64 * 1024
 # Default reviewer input limit, covering the entire rendered supervisor input. Operators
 # can choose another in setup (supervisor_context_limit). 48K fits the fine-tuned E4B
@@ -113,6 +114,21 @@ def fingerprint(value: Any) -> tuple[str, int]:
     return hashlib.sha256(encoded).hexdigest(), len(encoded)
 
 
+def check_nesting(value: Any) -> None:
+    """Refuse a value that later steps could not walk through. How deep Python itself goes depends on its version."""
+    level, depth = [value], 0
+    while level:
+        depth += 1
+        if depth > MAX_NESTING:
+            raise FirewallError("Invalid or excessively nested JSON.")
+        level = [
+            item
+            for parent in level
+            if isinstance(parent, (dict, list))
+            for item in (parent.values() if isinstance(parent, dict) else parent)
+        ]
+
+
 def loads(value: str | bytes) -> Any:
     def pairs(items):
         result = {}
@@ -130,7 +146,11 @@ def loads(value: str | bytes) -> Any:
         return found if math.isfinite(found) else constant(text)  # Also finite-looking literals such as 1e999.
 
     try:
-        return json.loads(value, object_pairs_hook=pairs, parse_constant=constant, parse_float=number)
+        result = json.loads(value, object_pairs_hook=pairs, parse_constant=constant, parse_float=number)
+        opened = (b"[", b"{") if isinstance(value, bytes) else ("[", "{")
+        if sum(map(value.count, opened)) > MAX_NESTING:  # Only then can it be nested too deeply.
+            check_nesting(result)
+        return result
     except (ValueError, TypeError, UnicodeError, RecursionError) as exc:
         raise FirewallError("Invalid or excessively nested JSON.") from exc
 
