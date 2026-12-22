@@ -4,10 +4,12 @@ from pathlib import Path
 import re
 import sys
 import shlex
+import time
 
 from .hooks import hook_environment, hook_overrides
 from ..components.messages import ended, kept_settings, started
 from ..components.native_hooks import CODEX
+from ..components.session_summary import summary
 from ... import model_memory
 from ...contracts import REVIEW_TIMEOUT_SECONDS, FirewallError
 from ...rules import Policy
@@ -162,8 +164,8 @@ def launch_hooks(command, args, native_args, env):
             "workspace": manifest["workspace"],
             "rules": settings["FIREWALL_RULES"],
             "policy": settings["FIREWALL_POLICY"],
-            "supervisor_url": settings["SUPERVISOR_URL"] or "http://127.0.0.1:11434",
-            "supervisor_model": settings["SUPERVISOR_MODEL"] or "gemma4:e4b",
+            "supervisor_url": settings["SUPERVISOR_URL"],
+            "supervisor_model": settings["SUPERVISOR_MODEL"],
             "review_timeout": REVIEW_TIMEOUT_SECONDS,
             "approval_timeout": None,
             **reviewer_settings,
@@ -194,6 +196,7 @@ def launch_hooks(command, args, native_args, env):
             untrusted="Before you ask for any work, type /hooks in Codex and make sure all of the firewall's hooks are trusted. "
             "Until then Codex runs everything without a check. It remembers this until an update of the firewall.",
         )
+        began = time.time()
         try:
             # No model-provider/base-URL/authentication override. Native login,
             # network transport and sandbox stay owned by the installed CLI.
@@ -217,4 +220,5 @@ def launch_hooks(command, args, native_args, env):
                     extra += " --state-dir " + quote(str(directory.parent))
                 resume = f"coding-agent-firewall codex{extra} resume {quote(manifest['native_session'])}"
             unseen = "It saw no message from you. If you did work in it, its hooks were not trusted: check /hooks."
-            ended(directory, resume, *([] if observed else [unseen]))
+            counts = summary([directory / "sessions.sqlite3"], began)
+            ended(directory, resume, *([] if observed else [unseen]), *([counts] if counts else []))
