@@ -46,9 +46,17 @@ def test_a_first_setup_asks_five_things_and_saves_them(monkeypatch, tmp_path):
 
 
 def test_nothing_is_chosen_for_the_user_except_the_protection_packs(monkeypatch):
-    answers = [*LOCAL, *RULES, REST[0], ("When should", "auto"), ("How sure", "0.92"), *REST[2:]]
+    answers = [*LOCAL, *RULES, REST[0], ("When should", "auto"), ("How sure", "0.92"), ("MCP tools", "ask"), *REST[2:]]
     _, seen = run_setup(monkeypatch, answers)
-    for title in ("Who should check", "Which model", "pay attention", "When should", "How sure", "How long"):
+    for title in (
+        "Who should check",
+        "Which model",
+        "pay attention",
+        "When should",
+        "How sure",
+        "MCP tools",
+        "How long",
+    ):
         assert seen.last(title)["current"] is None, title
     assert seen.last("What may always run")["current"] == recommended_packs()
     shown = " ".join(option.title + option.note for item in seen.screens for option in item.get("options", []))
@@ -72,8 +80,11 @@ def test_every_page_after_the_first_can_go_back_and_keeps_its_answer(monkeypatch
         ("How sure", BACK),
         ("When should", DEFAULT),
         ("How sure", "0.85"),
-        ("How long", BACK),
+        ("MCP tools", BACK),
         ("How sure", DEFAULT),
+        ("MCP tools", "model"),
+        ("How long", BACK),
+        ("MCP tools", DEFAULT),
         ("How long", 32_768),
         ("Your choices", BACK),
         ("How long", DEFAULT),
@@ -131,7 +142,8 @@ def test_an_installed_model_is_never_offered_for_download(monkeypatch):
     name = factory.FINE_TUNED_MODEL
     monkeypatch.setattr(ollama_library, "installed_models", lambda url: installed(name + ":latest"))
     monkeypatch.setattr(ollama_library, "download", lambda *a: pytest.fail("Already installed"))
-    settings.save_settings({"version": 1, "supervisor_provider": "ollama", "supervisor_model": name})
+    chosen = {"supervisor_approval_mode": "ask", "supervisor_context_limit": "49152"}
+    settings.save_settings({"version": 1, "supervisor_provider": "ollama", "supervisor_model": name, **chosen})
     answers = [
         ("Your choices", "where"),
         ("Who should check", DEFAULT),
@@ -239,10 +251,28 @@ def test_an_online_service_needs_only_address_model_and_key(monkeypatch):
     assert saved["supervisor_key_env"] == saved["supervisor_credential_ref"] == saved["supervisor_format"] == ""
 
 
-def test_anthropic_is_refused_with_the_reason(monkeypatch):
-    script(monkeypatch, [*ONLINE[:2], ("address of the online", "https://api.anthropic.com/v1")])
-    with pytest.raises(AssertionError, match="Claude models cannot be the reviewer yet"):
-        onboarding.wizard()
+KEY = [("get your API key", "variable"), ("Which environment variable", "MY_KEY"), ("Test the service", "skip")]
+
+
+@pytest.mark.parametrize("typed", [False, True])
+def test_a_claude_model_asks_whether_its_yes_is_enough(monkeypatch, typed):
+    service = [("Which online service", "Anthropic")]
+    if typed:  # Its address leads to the same place.
+        service = [("Which online service", "other"), ("address of the online", "https://api.anthropic.com/v1/")]
+    model = [("Which Claude model", "claude-sonnet-5-6")]
+    when = [REST[0], ("Is its yes enough", "trust"), ("MCP tools", "ask"), *REST[2:]]
+    saved, seen = run_setup(monkeypatch, [ONLINE[0], *service, *model, *KEY, *RULES, *when])
+    assert seen.last("Which Claude model")["current"] is None and seen.last("Is its yes enough")["current"] is None
+    assert saved["supervisor_provider"] == "anthropic" and settings.trusts_unscored(saved)
+    assert "Its yes is enough" in seen.last("Your choices")["text"]
+
+    # Another model is another decision, asked at once.
+    change = [("Your choices", "where"), ONLINE[0], ("Which online service", DEFAULT)]
+    change += [("Which Claude model", "claude-haiku-5-5"), ("get your API key", "keep"), KEY[2]]
+    change += [("Is its yes enough", "ask"), ("Your choices", "save")]
+    saved, seen = run_setup(monkeypatch, change, review=True)
+    assert seen.last("Which online service")["current"] == "Anthropic"
+    assert saved["supervisor_trust_unscored"] == "" and saved["supervisor_approval_mode"] == "ask"
 
 
 @pytest.mark.parametrize(
@@ -312,10 +342,12 @@ def test_the_online_test_finds_a_working_format_and_tells_whether_scores_come_ba
             self.config, self.env = config, env
 
         async def review(self, messages):
-            tried.append(self.config["supervisor_format"])
+            tried.append((self.config["supervisor_format"], self.config["supervisor_approval_mode"]))
             assert self.env[self.config["supervisor_key_env"]] == "private-key"
             if self.config["supervisor_format"] == "json_schema":
                 return Review(None, "Hosted review failed (HTTP 400).")
+            if score is None and self.config["supervisor_approval_mode"] == "auto":
+                return Review(None, "Hosted review failed (HTTP 400).")  # It refuses to be asked for scores.
             return Review("PASS", "ok", score)
 
     real = onboarding.create_reviewer
@@ -327,12 +359,14 @@ def test_the_online_test_finds_a_working_format_and_tells_whether_scores_come_ba
     monkeypatch.setattr(credentials, "backend", lambda: object())
     monkeypatch.setattr(credentials, "write", lambda *args: None)
     test = [("Test the service", "test"), ("The service works", True)]
-    # Without scores there is nothing to choose: no question about confident actions and no score limit.
-    rest = REST if score else [REST[0], ("will ask you every time", True), *REST[2:]]
+    # Without scores there is no limit to set, but the user can decide that its yes is enough.
+    rest = REST if score else [REST[0], ("Is its yes enough", "ask"), *REST[2:]]
     saved, seen = run_setup(monkeypatch, [*ONLINE, *TYPED_KEY, *test, *RULES, *rest])
     assert saved["supervisor_approval_mode"] == "ask" and "every action" in seen.last("Your choices")["text"]
-    assert tried == ["json_schema", "json_object"] and saved["supervisor_format"] == "json_object"
-    assert ("does not return scores" in seen.last("The service works")["text"]) == (score is None)
+    formats = ["json_schema", "json_object", "text"]
+    without = [*((name, "auto") for name in formats), *((name, "ask") for name in formats[:2])]
+    assert tried == (without[:2] if score else without) and saved["supervisor_format"] == "json_object"
+    assert ("returns no score" in seen.last("The service works")["text"]) == (score is None)
 
 
 def test_settings_of_the_removed_mistral_and_bedrock_options_are_converted():

@@ -18,9 +18,13 @@ from ..contracts import (
     pass_gate,
 )
 from ..rules import read_small
+from ..settings import is_online, trusts_unscored
 from ..supervisor import OllamaSupervisor
 from .hosted import HostedSupervisor, PROVIDERS
 from .advisory import CompatibilityError
+from .anthropic import AnthropicSupervisor
+from .rules_only import RulesOnly
+from .scoring import MISSING_SCORE
 
 
 # The fine-tuned firewall reviewer, published on ollama.com and huggingface.co/Gaurav77783/gatepost-e4b.
@@ -47,6 +51,8 @@ EXTRA_FIELDS = (
     "pass_gate",
     "context_limit",
     "calibration",
+    "trust_unscored",
+    "mcp_tools",
 )
 DEFAULT_KEY_ENVIRONMENT = "SUPERVISOR_API_KEY"
 
@@ -55,7 +61,8 @@ def add_arguments(parser):
     parser.add_argument(
         "--supervisor-provider",
         choices=PROVIDERS,
-        help="ollama: a model on this computer; openai-compatible: an online service, which receives the session",
+        help="ollama: a model on this computer; openai-compatible: an online service, which receives the session; "
+        "anthropic: Claude models, an online service too; none: no model, you decide about everything your rules leave open",
     )
     parser.add_argument(
         "--supervisor-env-file",
@@ -81,6 +88,16 @@ def add_arguments(parser):
         "--supervisor-context-limit",
         help="session size in tokens, from 8k to 128k (48k if not set)",
     )
+    parser.add_argument(
+        "--supervisor-trust-unscored",
+        metavar="'ADDRESS MODEL'",
+        help="run what this one model says yes to, although it returns no scores; setup writes this value for you",
+    )
+    parser.add_argument(
+        "--supervisor-mcp-tools",
+        choices=("ask", "model"),
+        help="tools of MCP servers: ask you about each use, or let the model check them",
+    )
 
 
 def extra_settings(args, previous=None, env=None):
@@ -97,7 +114,14 @@ def extra_settings(args, previous=None, env=None):
         key = "supervisor_" + field
         value = getattr(args, key, None)
         if value is None:
-            if changed and field in ("env_file", "key_env", "format", "credential_ref", "calibration"):
+            if changed and field in (
+                "env_file",
+                "key_env",
+                "format",
+                "credential_ref",
+                "calibration",
+                "trust_unscored",
+            ):
                 value = env.get("SUPERVISOR_" + field.upper(), "") if env.get("SUPERVISOR_PROVIDER") == provider else ""
             else:
                 value = previous.get(key, env.get("SUPERVISOR_" + field.upper(), ""))
@@ -122,7 +146,13 @@ def base_settings(args, previous=None, env=None):
             else:
                 value = previous.get(key) or env.get("SUPERVISOR_" + field.upper(), "")
         result[key] = value or (
-            "http://127.0.0.1:11434" if field == "url" else "gemma4:e4b" if provider == "ollama" else ""
+            ""
+            if provider == "none"
+            else "http://127.0.0.1:11434"
+            if field == "url"
+            else "gemma4:e4b"
+            if provider == "ollama"
+            else ""
         )
     return result
 
@@ -134,7 +164,7 @@ def environment_settings(env=None):
 
 def key_variable(config):
     """The environment variable an online service's key is read from, or None when no variable is used."""
-    if (config.get("supervisor_provider") or "ollama") == "ollama" or config.get("supervisor_credential_ref"):
+    if not is_online(config) or config.get("supervisor_credential_ref"):
         return None
     return config.get("supervisor_key_env") or DEFAULT_KEY_ENVIRONMENT
 
@@ -213,9 +243,33 @@ class GatedReviewer:
         return replace(await self.reviewer.review(messages), threshold=self.gate)
 
 
+class TrustingReviewer:
+    """The user accepts a yes of this one model without a score. A no, or no clear answer, still asks."""
+
+    def __init__(self, reviewer):
+        self.reviewer = reviewer
+
+    def __getattr__(self, name):
+        return getattr(self.reviewer, name)
+
+    @property
+    def deployment(self):
+        return {**self.reviewer.deployment, "trusts_unscored": True}
+
+    async def review(self, messages):
+        from dataclasses import replace
+
+        result = await self.reviewer.review(messages)
+        if result.recommendation != "PASS" or result.approval_note != MISSING_SCORE:
+            return result
+        return replace(result, auto_approval_eligible=True, approval_note=None, trusted_unscored=True)
+
+
 def create_reviewer(client, config=None, *, env=None):
     env = os.environ if env is None else env
     config = environment_settings(env) if config is None else config
+    if config.get("supervisor_provider") == "none":
+        return RulesOnly()
     mode = config.get("supervisor_approval_mode") or "auto"
     if mode not in ("ask", "auto"):
         raise CompatibilityError("Reviewer approval mode must be ask or auto.")
@@ -228,6 +282,8 @@ def create_reviewer(client, config=None, *, env=None):
             f"A calibration profile is bound to the {PASS_THRESHOLD} gate; clear the calibration or the custom gate."
         )
     reviewer = _create_reviewer(client, config, env=env)
+    if trusts_unscored(config):
+        reviewer = TrustingReviewer(reviewer)
     if gate != PASS_THRESHOLD:
         reviewer = GatedReviewer(reviewer, gate)
     return ConfirmedReviewer(reviewer) if mode == "ask" else reviewer
@@ -252,6 +308,7 @@ def _create_reviewer(client, config=None, *, env=None):
     except FirewallError as exc:
         raise CompatibilityError(str(exc)) from None
     if provider == "ollama":
+        automatic = (config.get("supervisor_approval_mode") or "auto") == "auto"
         return OllamaSupervisor(
             client,
             config.get("supervisor_url") or "http://127.0.0.1:11434",
@@ -259,10 +316,12 @@ def _create_reviewer(client, config=None, *, env=None):
             timeout,
             calibration_path=Path(calibration) if calibration else None,
             input_token_limit=limit,
+            first_word_gate=pass_gate(config.get("supervisor_pass_gate")) if automatic else None,
         )
     if calibration:
         raise CompatibilityError("Hosted reviewers cannot use a local Gemma calibration profile.")
-    return HostedSupervisor(
+    hosted = AnthropicSupervisor if provider == "anthropic" else HostedSupervisor
+    return hosted(
         client,
         provider=provider,
         model=model,
@@ -271,5 +330,6 @@ def _create_reviewer(client, config=None, *, env=None):
         key_reader=key_reader(config, env),
         output_format=config.get("supervisor_format"),
         input_token_limit=limit,
-        request_scores=(config.get("supervisor_approval_mode") or "auto") == "auto",
+        # Scores are not asked for when nothing would use them: some models refuse a request that wants them.
+        request_scores=(config.get("supervisor_approval_mode") or "auto") == "auto" and not trusts_unscored(config),
     )

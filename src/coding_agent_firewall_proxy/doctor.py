@@ -18,7 +18,7 @@ from .onboarding import AGENTS
 from .reviewers.factory import add_arguments, create_reviewer
 from .reviewers.http import DIRECT
 from .rules import Policy
-from .settings import FIELDS, config_directory, launch_defaults, load_settings, when_it_asks
+from .settings import FIELDS, config_directory, launch_defaults, load_settings, is_online, when_it_asks
 from .ui import mark
 
 
@@ -81,8 +81,10 @@ def check_rules(config):
 
 
 def check_reviewer(config, live):
+    if config.get("supervisor_provider") == "none":
+        return line(True, "No model is used: your rules decide, and you decide about everything else")
     model = config.get("supervisor_model") or "gemma4:e4b"
-    online = (config.get("supervisor_provider") or "ollama") != "ollama"
+    online = is_online(config)
 
     async def run():
         async with httpx.AsyncClient(mounts=DIRECT) as client:
@@ -124,8 +126,9 @@ def check_reviewer(config, live):
 def show_choices(config):
     print("\n  Your choices")
     print("      Asks you " + when_it_asks(config))
-    size = input_token_limit(config.get("supervisor_context_limit"))
-    print(f"      Sessions up to {size // 1024}K tokens")
+    if config.get("supervisor_provider") != "none":  # Only what a model has to read limits a session.
+        size = input_token_limit(config.get("supervisor_context_limit"))
+        print(f"      Sessions up to {size // 1024}K tokens")
     print("      Saved in " + str(config_directory() / "settings.json"))
     for variable in FIELDS.values():
         if variable in os.environ:

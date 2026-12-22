@@ -39,7 +39,7 @@ def safe_route(path):
     return next(
         (
             route
-            for route in ("/api/version", "/api/tags", "/api/show", "/api/chat", "/chat/completions")
+            for route in ("/api/version", "/api/tags", "/api/show", "/api/chat", "/chat/completions", "/v1/messages")
             if path.endswith(route)
         ),
         "other",

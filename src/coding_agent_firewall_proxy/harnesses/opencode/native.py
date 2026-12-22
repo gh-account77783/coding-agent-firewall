@@ -15,7 +15,7 @@ from ...contracts import REVIEW_TIMEOUT_SECONDS, Action, CancelReason, FirewallE
 from ...rules import Policy, read_small
 from ...settings import FIELDS, atomic_write
 from ...state import Store
-from ...tool_effects import contract_for, delegation_contract, delegation_names
+from ...tool_effects import contract_for, delegation_contract, delegation_names, with_added_tools
 
 # The subagent tool starts a subagent in a child session; the plugin reports that session's
 # prompt and tool calls under the root conversation, so each is checked like any other.
@@ -347,7 +347,9 @@ class NativeAdapter:
                     "name": action.name,
                     "kind": action.kind,
                     "arguments": action.arguments,
-                    "effect_contract": effect_for(action),
+                    "effect_contract": with_added_tools(
+                        effect_for(action), action, "opencode", self.config.get("supervisor_mcp_tools")
+                    ),
                     "working_directory": self.config["workspace"],
                 }
             ],

@@ -17,7 +17,7 @@ from prompt_toolkit.formatted_text import FormattedText
 
 from .approval_text import action_summary, clip, printable
 from .messages import SUBAGENT_STALE, SUBAGENT_UNDELEGATED, SUBAGENT_UNKNOWN, UNGUARDED_AGENT_DENIAL
-from ...contracts import FirewallError
+from ...contracts import NO_MODEL_NOTE, FirewallError
 from ...state import Store
 from ...ui import STYLE
 
@@ -43,9 +43,16 @@ REASONS = {
 def verdict(review):
     answer = {"PASS": "model: yes", "BLOCK": "model: no"}.get(review.get("recommendation"))
     if answer is None:
-        return "your rules" if "rules require" in (review.get("approval_note") or "") else "not checked by the model"
+        note = review.get("approval_note") or ""
+        return (
+            "your rules"
+            if "rules require" in note
+            else "no rule"
+            if note == NO_MODEL_NOTE
+            else "not checked by the model"
+        )
     score = review.get("approval_score")
-    return answer + (f", score {score:.2f}" if isinstance(score, (int, float)) else "")
+    return answer + (f", score {score:.2f}" if isinstance(score, (int, float)) else ", no score")
 
 
 class Session:

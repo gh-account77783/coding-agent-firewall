@@ -38,7 +38,7 @@ from ...contracts import (
 )
 from ...rules import Policy, read_small
 from ...state import Store
-from ...tool_effects import delegation_contract, delegation_names, review_batch, runs_elsewhere
+from ...tool_effects import delegation_contract, delegation_names, review_batch, runs_elsewhere, with_added_tools
 
 # asyncio, the reviewer and its HTTP client take most of the time a process needs to start. Most events are only
 # written down by a short-lived process, so these modules are imported where an action is checked.
@@ -572,7 +572,11 @@ class HookAdapter:
                 contract = delegation_contract(action, self.profile.name, started)
                 if contract is not None:
                     reviewed["actions"][0]["effect_contract"] = contract
-            reviewed["actions"][0]["working_directory"] = data["cwd"]
+            proposed = reviewed["actions"][0]
+            proposed["effect_contract"] = with_added_tools(
+                proposed["effect_contract"], action, self.profile.name, self.config.get("supervisor_mcp_tools")
+            )
+            proposed["working_directory"] = data["cwd"]
         review = await self.reviewer.judge(
             self.session,
             outcome,
@@ -758,7 +762,12 @@ def load_config(path):
         or config.get("version") != 1
         or any(
             not isinstance(config.get(k), str) or not config[k]
-            for k in ("directory", "session", "workspace", "supervisor_url", "supervisor_model")
+            for k in (
+                "directory",
+                "session",
+                "workspace",
+                *(() if config.get("supervisor_provider") == "none" else ("supervisor_url", "supervisor_model")),
+            )
         )
         or config.get("harness", "codex") not in PROFILES
     ):
@@ -820,6 +829,10 @@ _CHECKING = ContextVar("the adapter whose action is being checked")
 
 
 def session_reviewer(config):
+    if config.get("supervisor_provider") == "none":
+        from ...reviewers.rules_only import RulesOnly
+
+        return RulesOnly()
     import asyncio
 
     import httpx

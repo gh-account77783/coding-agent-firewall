@@ -2,8 +2,7 @@
 
 import asyncio
 
-from .contracts import ASK_MODE_NOTE, FirewallError, Review
-from .supervisor import messages_for
+from .contracts import ASK_MODE_NOTE, NO_MODEL_NOTE, FirewallError, Review
 
 
 RULE_CONFIRMATION_NOTE = "Operator rules require confirmation for this tool."
@@ -24,6 +23,8 @@ def approval_feedback(review):
     score = review.approval_score
     if review.approval_note == RULE_CONFIRMATION_NOTE:
         cause = "Your rules say to always ask you about this."
+    elif review.approval_note == NO_MODEL_NOTE:
+        cause = "Your rules leave this to you."
     elif review.recommendation is None:
         cause = "The model could not check this."
     elif review.recommendation == "BLOCK":
@@ -41,6 +42,8 @@ def approval_feedback(review):
     recommendation = (
         "NOT REVIEWED (your rule)"
         if review.approval_note == RULE_CONFIRMATION_NOTE
+        else "NOT REVIEWED (no model)"
+        if review.approval_note == NO_MODEL_NOTE
         else (review.recommendation or "UNAVAILABLE")
     )
     summary = f"Supervisor recommendation: {recommendation}\n" + score_text + "\nConfirmation required: " + cause
@@ -64,6 +67,10 @@ class ReviewService:
             return review
         if outcome != "REVIEW":
             return None
+        if getattr(self.supervisor, "rules_only", False):
+            review = self.supervisor.leave_to_user()
+            self.record_review(session, batch_id, review, source="rules_only")
+            return review
         if reviewed is None:  # Never let a missing review input read as a rules release.
             raise FirewallError("Review input missing; no action released.")
         if reviewed["actions"][0]["effect_contract"]["capability"] == "unknown":
@@ -83,6 +90,8 @@ class ReviewService:
         return review
 
     async def context_messages(self, session, policy, history, batch):
+        from .supervisor import messages_for  # It loads the HTTP client, which deciding by rules never needs.
+
         prepare = getattr(self.supervisor, "context_counter", None)
         counter = await prepare() if prepare is not None else None
         return messages_for(session, policy, history, batch, counter=counter)

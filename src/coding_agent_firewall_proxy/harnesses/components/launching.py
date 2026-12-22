@@ -140,7 +140,7 @@ def check_configuration(args, env):
     """
     import asyncio
 
-    from ...reviewers.factory import create_reviewer, extra_settings
+    from ...reviewers.factory import base_settings, create_reviewer, extra_settings
     from ...reviewers.http import DIRECT
     from ...rules import Policy
     from ...settings import launch_defaults
@@ -151,24 +151,30 @@ def check_configuration(args, env):
         Path(args.policy).expanduser().resolve() if args.policy else None,
     )
 
+    rules_only = extra_settings(args, env=env)["supervisor_provider"] == "none"
+
     async def check_reviewer():
         async with httpx.AsyncClient(mounts=DIRECT) as client:
             reviewer = create_reviewer(
                 client,
                 {
                     **extra_settings(args, env=env),
-                    "supervisor_url": args.supervisor_url or env.get("SUPERVISOR_URL", "http://127.0.0.1:11434"),
-                    "supervisor_model": args.supervisor_model or env.get("SUPERVISOR_MODEL", "gemma4:e4b"),
+                    **base_settings(args, env=env),
                     "review_timeout": 30,
                 },
             )
-            if await reviewer.context_counter() is None:
+            if await reviewer.context_counter() is None and not rules_only:
                 raise FirewallError("The model cannot be used. " + reviewer.deployment.get("status_reason", ""))
 
     asyncio.run(check_reviewer())
     return [
-        "Rules and policy: " + ("valid" if args.rules or args.policy else "none chosen; the model checks everything"),
-        f"Model: {args.supervisor_model or 'gemma4:e4b'} can be used",
+        "Rules and policy: "
+        + (
+            "valid"
+            if args.rules or args.policy
+            else f"none chosen; {'you decide about' if rules_only else 'the model checks'} everything"
+        ),
+        "Model: none" if rules_only else f"Model: {args.supervisor_model or 'gemma4:e4b'} can be used",
         "Nothing was started and the model did not run.",
     ]
 

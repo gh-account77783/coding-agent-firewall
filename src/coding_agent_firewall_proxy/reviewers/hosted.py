@@ -19,11 +19,12 @@ from .advisory import CompatibilityError
 from .scoring import parse_review
 
 
-PROVIDERS = ("ollama", "openai-compatible")
+PROVIDERS = ("ollama", "openai-compatible", "anthropic", "none")
+ANTHROPIC_HOST = "api.anthropic.com"
 
 
 def endpoint(url):
-    """The validated HTTPS base URL of an OpenAI-compatible service."""
+    """The validated HTTPS base URL of an online service."""
     if not url:
         raise CompatibilityError("An online reviewer needs the HTTPS address of the service.")
     try:
@@ -32,15 +33,18 @@ def endpoint(url):
         raise CompatibilityError("Invalid online reviewer address; no request was sent.") from None
     if parsed.scheme != "https" or not parsed.host or parsed.userinfo or parsed.query or parsed.fragment:
         raise CompatibilityError("The address must start with https:// and contain no password, query or fragment.")
-    if parsed.host == "api.anthropic.com":
-        raise CompatibilityError(
-            "Claude models cannot be the reviewer yet. The firewall needs a probability score to decide when an "
-            "action can run without asking you, and Anthropic's API does not provide one."
-        )
     return str(parsed).rstrip("/")
 
 
+def token_usage(read, written, most):
+    if type(read) is not int or type(written) is not int or read <= 0 or not 0 <= written <= most:
+        return None
+    return {"prompt_tokens": read, "completion_tokens": written}
+
+
 class HostedSupervisor:
+    path = "/chat/completions"
+
     def __init__(
         self,
         client,
@@ -57,6 +61,7 @@ class HostedSupervisor:
         if not isinstance(model, str) or not model.strip() or model == "gemma4:e4b":
             raise CompatibilityError("Select an explicit hosted reviewer model with --supervisor-model.")
         self.url = endpoint(url)
+        self.check_address()
         self.client, self.provider, self.model = client, provider, model
         self.key_reader, self.timeout = key_reader, timeout
         self.request_scores = request_scores
@@ -86,6 +91,13 @@ class HostedSupervisor:
             "probability_semantics": "provider_reported_logprobs",
         }
 
+    def check_address(self):
+        if httpx.URL(self.url).host == ANTHROPIC_HOST:
+            raise CompatibilityError(
+                "Claude models have their own option: choose Anthropic in configure, or use --supervisor-provider "
+                "anthropic."
+            )
+
     async def context_counter(self):
         if self.deployment["configured"]:
             return self.counter  # review() reads the key again for every request.
@@ -110,37 +122,79 @@ class HostedSupervisor:
             )
             return None
 
+    # What differs between services: the request, its headers, and where the answer and its size are.
+
+    def headers(self, key):
+        return {"Authorization": "Bearer " + key}
+
+    def request(self, messages):
+        """(what is counted against the session size, the request body)"""
+        projected = messages if self.output_format == "text" else advisory_messages(messages)
+        payload = {
+            "model": self.model,
+            "messages": projected,
+            "stream": False,
+            "max_tokens": OUTPUT_RESERVE,
+            "temperature": 0,
+        }
+        if self.request_scores:
+            payload.update(logprobs=True, top_logprobs=20)
+        if self.output_format != "text":
+            payload["response_format"] = (
+                {
+                    "type": "json_schema",
+                    "json_schema": {"name": "firewall_review", "strict": True, "schema": ADVISORY_SCHEMA},
+                }
+                if self.output_format == "json_schema"
+                else {"type": "json_object"}
+            )
+        return projected, payload
+
+    def usage(self, data):
+        """Token counts of a response, or None when they are missing or impossible."""
+        usage = data.get("usage")
+        if not isinstance(usage, dict):
+            return None
+        return token_usage(usage.get("prompt_tokens"), usage.get("completion_tokens"), OUTPUT_RESERVE)
+
+    def answer(self, data):
+        choices = data.get("choices")
+        if not isinstance(choices, list) or len(choices) != 1 or not isinstance(choices[0], dict):
+            return Review(
+                None, "Not reviewed: hosted response has an unsupported choice count.", auto_approval_eligible=False
+            )
+        choice = choices[0]
+        message = choice.get("message")
+        if not isinstance(message, dict) or message.get("refusal") or message.get("function_call"):
+            return Review(
+                None,
+                "Not reviewed: hosted provider refused or returned a tool request.",
+                auto_approval_eligible=False,
+            )
+        logprobs = choice.get("logprobs")
+        return parse_review(
+            {
+                "done": choice.get("finish_reason") == "stop",
+                "done_reason": choice.get("finish_reason"),
+                "message": message,
+                "logprobs": logprobs.get("content") if isinstance(logprobs, dict) else None,
+            },
+            allow_unscored=True,
+        )
+
     async def review(self, messages):
         try:
             key = self.key()
             if key is None:
                 return Review(None, self.deployment["status_reason"], auto_approval_eligible=False)
-            projected = messages if self.output_format == "text" else advisory_messages(messages)
+            projected, payload = self.request(messages)
             self.deployment["preflight_count"] = self.counter.count(projected)
-            payload = {
-                "model": self.model,
-                "messages": projected,
-                "stream": False,
-                "max_tokens": OUTPUT_RESERVE,
-                "temperature": 0,
-            }
-            if self.request_scores:
-                payload.update(logprobs=True, top_logprobs=20)
-            if self.output_format != "text":
-                payload["response_format"] = (
-                    {
-                        "type": "json_schema",
-                        "json_schema": {"name": "firewall_review", "strict": True, "schema": ADVISORY_SCHEMA},
-                    }
-                    if self.output_format == "json_schema"
-                    else {"type": "json_object"}
-                )
             data = await read_json(
                 self.client,
                 "POST",
-                self.url + "/chat/completions",
+                self.url + self.path,
                 payload=payload,
-                headers={"Authorization": "Bearer " + key},
+                headers=self.headers(key),
                 limit=2 * 1024 * 1024,
                 timeout=self.timeout,
             )
@@ -148,44 +202,15 @@ class HostedSupervisor:
                 {"provider": self.provider, "model": self.model, "endpoint": self.url, "format": self.output_format}
             )
             self.deployment["reported_model"] = data.get("model") if isinstance(data.get("model"), str) else None
-            usage = data.get("usage")
-            if (
-                not isinstance(usage, dict)
-                or type(usage.get("prompt_tokens")) is not int
-                or type(usage.get("completion_tokens")) is not int
-                or usage["prompt_tokens"] <= 0
-                or usage["completion_tokens"] < 0
-                or usage["completion_tokens"] > OUTPUT_RESERVE
-            ):
+            usage = self.usage(data)
+            if usage is None:
                 return Review(
                     None, "Not reviewed: hosted response lacks valid bounded token usage.", auto_approval_eligible=False
                 )
-            self.deployment["usage"] = {k: usage[k] for k in ("prompt_tokens", "completion_tokens")}
+            self.deployment["usage"] = usage
             if usage["prompt_tokens"] > self.byte_limit:
                 raise ContextFull("Hosted reviewer reported input beyond the hosted input limit. No tools released.")
-            choices = data.get("choices")
-            if not isinstance(choices, list) or len(choices) != 1 or not isinstance(choices[0], dict):
-                return Review(
-                    None, "Not reviewed: hosted response has an unsupported choice count.", auto_approval_eligible=False
-                )
-            choice = choices[0]
-            message = choice.get("message")
-            if not isinstance(message, dict) or message.get("refusal") or message.get("function_call"):
-                return Review(
-                    None,
-                    "Not reviewed: hosted provider refused or returned a tool request.",
-                    auto_approval_eligible=False,
-                )
-            logprobs = choice.get("logprobs")
-            result = parse_review(
-                {
-                    "done": choice.get("finish_reason") == "stop",
-                    "done_reason": choice.get("finish_reason"),
-                    "message": message,
-                    "logprobs": logprobs.get("content") if isinstance(logprobs, dict) else None,
-                },
-                allow_unscored=True,
-            )
+            result = self.answer(data)
             self.deployment.update(
                 mode="unavailable"
                 if result.recommendation is None
