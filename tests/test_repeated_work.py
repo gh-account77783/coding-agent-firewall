@@ -195,10 +195,17 @@ def test_one_serialization_gives_the_same_digest_and_size(value):
 
 @pytest.mark.parametrize("text", ["1e999", "-1e999", "[NaN]", '{"a": Infinity}', '{"a": 1, "a": 2}', "deeply nested"])
 def test_strict_json_still_refuses(text):
-    text = "[" * 100_000 + "]" * 100_000 if text == "deeply nested" else text
+    text = "[" * 600 + "]" * 600 if text == "deeply nested" else text
     with pytest.raises(FirewallError):
         loads(text)
     assert math.isclose(loads("[1.5e10]")[0], 1.5e10)
+
+
+def test_many_brackets_are_not_deep_nesting():
+    assert loads(b"[" + b"[],{}," * 2000 + b'"[[[["]')[-1] == "[[[["
+    assert loads("[" * 400 + "]" * 400)
+    with pytest.raises(FirewallError):
+        loads('{"a":' * 600 + "1" + "}" * 600)
 
 
 def test_parallel_actions_share_the_reviewer_one_after_the_other(setup, model):  # noqa: F811
