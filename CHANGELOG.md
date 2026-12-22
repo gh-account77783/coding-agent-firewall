@@ -23,7 +23,9 @@ More choice in who checks your agent's actions, fewer questions, and faster chec
 
 ### Changed
 
-- **Checks with Gatepost and other Gemma 4 models are faster.** The model first answers with one word.
+- **Checks with Gatepost and other Gemma 4 models are faster:** about 0.5 instead of 0.9 seconds in
+  Claude Code and Codex, and about 1 instead of 6 seconds in OpenCode, measured on one laptop. The model
+  first answers with one word.
   A sure yes needs no more, so the record then has the score but no written reason. When you have to
   decide, the model still gives its reason.
 - **OpenCode uses one lasting firewall process** instead of starting one for every action, so the
