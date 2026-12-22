@@ -21,7 +21,7 @@ from .contracts import (
 )
 from .token_count import GemmaCounter, conservative_count
 from .calibration import TemperatureCalibration
-from .reviewers.scoring import parse_review
+from .reviewers.scoring import parse_first_word, parse_review
 from .contracts import FirewallError
 from .reviewers.ollama_profiles import CompatibilityError, TEXT_OUTPUT, advisory_profile, is_remote_model
 
@@ -149,6 +149,7 @@ class OllamaSupervisor:
         timeout: float = REVIEW_TIMEOUT_SECONDS,
         calibration_path: Path | None = None,
         input_token_limit: int = INPUT_TOKEN_LIMIT,
+        first_word_gate: float | None = None,
     ):
         parsed = httpx.URL(url)
         if (
@@ -165,6 +166,8 @@ class OllamaSupervisor:
         self._identity = None
         self.calibration_path = calibration_path
         self.input_token_limit = input_token_limit
+        # Above this score a yes releases the action, and nobody has to read a reason: one word is enough then.
+        self.first_word_gate = first_word_gate if calibration_path is None else None
         if calibration_path is not None:
             TemperatureCalibration.load(calibration_path)  # Explicit invalid configuration fails startup.
 
@@ -296,6 +299,28 @@ class OllamaSupervisor:
             )
             return None
 
+    async def generate(self, payload, tokens):
+        """One answer of the model, cut off after this many tokens."""
+        payload = {**payload, "options": {**payload["options"], "num_predict": tokens}}
+        return await self.read_json("POST", "/api/chat", payload=payload, limit=REVIEW_BODY_LIMIT, timeout=self.timeout)
+
+    def input_problem(self, data, exact, expected_count):
+        """Why an answer cannot count because of what the model read, or None when it read exactly what was sent."""
+        count = data.get("prompt_eval_count")
+        self.deployment["reported_input_tokens"] = count if type(count) is int else None
+        if not exact:
+            if type(count) is not int or count <= 0:
+                return "native supervisor did not report a usable input token count."
+            if count > self.deployment["input_token_limit"]:
+                raise ContextFull(
+                    "Supervisor context budget reached: native reported input exceeds the selected model's input limit. No tools released."
+                )
+        elif type(count) is not int or count != expected_count:
+            return "supervisor token count did not match exact preflight accounting."
+        if data.get("truncated") is True:
+            return "runtime reported truncated supervisor input."
+        return None
+
     async def review(self, messages: list[dict]) -> Review:
         try:
             # Check identity for each review: a replaced local tag is not an invisible deployment change.
@@ -329,28 +354,33 @@ class OllamaSupervisor:
                 "truncate": False,
                 "shift": False,
                 "keep_alive": OLLAMA_KEEP_ALIVE,
-                "options": {"num_ctx": self.deployment["num_ctx"], "num_predict": OUTPUT_RESERVE, "temperature": 0},
+                "options": {"num_ctx": self.deployment["num_ctx"], "temperature": 0},
             }
             if self.deployment.get("think", False) is not None:
                 payload["think"] = self.deployment.get("think", False)
             payload.update(logprobs=True, top_logprobs=20)
-            data = await self.read_json(
-                "POST", "/api/chat", payload=payload, limit=REVIEW_BODY_LIMIT, timeout=self.timeout
-            )
-            count = data.get("prompt_eval_count") if isinstance(data, dict) else None
-            self.deployment["reported_input_tokens"] = count if type(count) is int else None
-            if not exact:
-                if type(count) is not int or count <= 0:
-                    return Review(None, "Not reviewed: native supervisor did not report a usable input token count.")
-                if count > self.deployment["input_token_limit"]:
-                    raise ContextFull(
-                        "Supervisor context budget reached: native reported input exceeds the selected model's input limit. No tools released."
+            first = None
+            if exact and self.first_word_gate is not None:
+                data = await self.generate(payload, 1)
+                if self.input_problem(data, exact, expected_count) is None:
+                    first = parse_first_word(data)
+                if first is not None and first.recommendation == "PASS" and first.pass_score > self.first_word_gate:
+                    self.deployment.update(
+                        auto_approval_eligible=True,
+                        mode="automatic",
+                        status_reason="Actual response supplied the fixed PASS/BLOCK score.",
                     )
-            elif type(count) is not int or count != expected_count:
-                return Review(None, "Not reviewed: supervisor token count did not match exact preflight accounting.")
-            if data.get("truncated") is True:
-                return Review(None, "Not reviewed: runtime reported truncated supervisor input.")
+                    return first
+                # The user will be asked, so now the reason matters. The model has just read everything.
+            data = await self.generate(payload, OUTPUT_RESERVE)
+            problem = self.input_problem(data, exact, expected_count)
+            if problem is not None:
+                return Review(None, "Not reviewed: " + problem)
             review = parse_review(data, allow_unscored=True)
+            if first is not None and replace(review, threshold=self.first_word_gate).auto_pass:
+                review = replace(
+                    review, auto_approval_eligible=False, approval_note="The model gave two different answers."
+                )
             self.deployment.update(
                 auto_approval_eligible=review.auto_approval_eligible,
                 mode="unavailable"
