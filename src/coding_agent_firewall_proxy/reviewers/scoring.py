@@ -119,6 +119,19 @@ def label_score(content, label, span, entries):
     return None
 
 
+def parse_first_word(data):
+    """The scored label of a response that was cut after one token, or None. It has no reason."""
+    if not isinstance(data, dict) or data.get("done") is not True or data.get("done_reason") not in ("length", "stop"):
+        return None
+    message = data.get("message")
+    if not isinstance(message, dict) or message.get("role", "assistant") != "assistant" or message.get("tool_calls"):
+        return None
+    content = message.get("content")
+    match = re.fullmatch(r"\s*(PASS|BLOCK)\s*", content) if isinstance(content, str) else None
+    scored = label_score(content, match[1], match.span(1), data.get("logprobs")) if match else None
+    return Review(match[1], "", *scored) if scored is not None else None
+
+
 def parse_review(data, *, allow_unscored=False):
     parsed = decision_content(data)
     if parsed:

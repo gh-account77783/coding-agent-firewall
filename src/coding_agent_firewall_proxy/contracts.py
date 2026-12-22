@@ -36,6 +36,8 @@ PASS_GATE_MINIMUM = 0.5  # below this a PASS label could never be the model's pr
 
 # Added to a review's explanation when the user chose to approve every checked action.
 ASK_MODE_NOTE = "Operator settings require confirmation after model review."
+# Added when the user chose to work without a model.
+NO_MODEL_NOTE = "No model is used, so you decide."
 
 
 class FirewallError(ValueError):
@@ -203,6 +205,8 @@ class Review:
     auto_approval_eligible: bool = True
     approval_note: str | None = None
     threshold: float = PASS_THRESHOLD  # the operator gate in force for this review
+    # The user decided that a yes of this model is enough although it returns no scores.
+    trusted_unscored: bool = False
 
     @property
     def approval_score(self) -> float | None:
@@ -213,6 +217,14 @@ class Review:
     @property
     def auto_pass(self) -> bool:
         score = self.approval_score
+        if self.trusted_unscored:
+            return (
+                self.trusted_unscored is True
+                and self.auto_approval_eligible is True
+                and self.recommendation == "PASS"
+                and self.pass_score is None
+                and score is None
+            )
         return (
             self.auto_approval_eligible is True
             and self.recommendation == "PASS"
@@ -232,7 +244,7 @@ class Review:
 
     def record(self) -> dict:
         return {
-            **asdict(self),
+            **{key: value for key, value in asdict(self).items() if key != "reason" or value},
             "threshold": self.threshold,
             "approval_score": self.approval_score,
             "score_kind": "temperature_calibrated" if self.calibration_id is not None else "raw_normalized_labels",
