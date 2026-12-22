@@ -14,7 +14,8 @@ from .contracts import digest
 from .rules import BUCKETS
 from .tool_effects import AGENT_COORDINATION_TOOLS, ALLOWABLE_DELEGATION_TOOLS
 
-AGENT_BOOKKEEPING_TOOLS = ("TodoWrite", "todowrite", "todoread", "update_plan", "SubagentHandback")
+# ToolSearch loads the descriptions of tools; each use of such a tool is then checked on its own.
+AGENT_BOOKKEEPING_TOOLS = ("TodoWrite", "todowrite", "todoread", "update_plan", "SubagentHandback", "ToolSearch")
 # Waiting for, listing and stopping the session's own subagents and background tasks.
 AGENT_STATE_TOOLS = AGENT_BOOKKEEPING_TOOLS + AGENT_COORDINATION_TOOLS
 # Grep/grep search file contents, so their output can include secret-file lines
@@ -300,6 +301,7 @@ PACKS = {
 
 # What earlier releases wrote into rules files, by fingerprint: these packs are read as their current version.
 EARLIER = {
+    "agent-state": {"bd3e517228d595c9", "12f30bc78869625b"},
     "readonly-commands": {"278c4523c2e3d194", "0fb5f1ed7a65f322"},
     "secret-files": {"0d86c67bb9e08d75"},
     "self-protection": {"019a1c68de0076b6"},

@@ -31,8 +31,8 @@ AGENT_COORDINATION_TOOLS = AGENT_WAITING_TOOLS + AGENT_STOPPING_TOOLS
 
 CONTRACTS = {
     "agent_state": (
-        "Update the agent's own task list or plan, ask the user a question, return a subagent's report to "
-        "its parent agent, or wait for, list or stop subagents and background tasks of this session. "
+        "Update the agent's own task list or plan, ask the user a question, look up which tools exist, return a "
+        "subagent's report to its parent agent, or wait for, list or stop subagents and background tasks of this session. "
         "No file or network effect.",
         (
             "TodoWrite",
@@ -42,6 +42,7 @@ CONTRACTS = {
             "AskUserQuestion",
             "question",
             "SubagentHandback",
+            "ToolSearch",
             *AGENT_COORDINATION_TOOLS,
         ),
     ),

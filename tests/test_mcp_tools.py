@@ -10,8 +10,9 @@ from coding_agent_firewall_proxy.contracts import Action, Review
 from coding_agent_firewall_proxy.harnesses.codex.hook_adapter import HookAdapter
 from coding_agent_firewall_proxy.harnesses.components.native_hooks import CLAUDE, CODEX, REVIEW_TOOL_ID
 from coding_agent_firewall_proxy.harnesses.opencode.native import NativeAdapter
+from coding_agent_firewall_proxy.permission_packs import current_packs
 from coding_agent_firewall_proxy.rules import Policy, validate_rules
-from coding_agent_firewall_proxy.tool_effects import added_tool, names_tool, server_patterns
+from coding_agent_firewall_proxy.tool_effects import AGENT_COORDINATION_TOOLS, added_tool, names_tool, server_patterns
 from setup_helpers import LOCAL, REST, RULES, isolate, run_setup
 from test_codex_hooks import Reviewer, event, setup  # noqa: F401 - pytest fixture
 
@@ -91,6 +92,12 @@ def test_the_model_judges_mcp_tools_only_when_the_user_chose_it(setup, profile, 
     if not asked:
         sent = json.loads(reviewer.messages[1]["content"])["CURRENT_BATCH"]["actions"][0]
         assert sent["effect_contract"]["capability"] == "service_call"
+
+
+def test_looking_up_an_mcp_tool_runs_also_with_a_pack_saved_earlier():
+    names = ("TodoWrite", "todowrite", "todoread", "update_plan", "SubagentHandback", *AGENT_COORDINATION_TOOLS)
+    saved = rules(allow=[{"tool": name, "kind": "function", "pack": "agent-state"} for name in names])
+    assert decide(saved, "ToolSearch") == "REVIEW" and decide(current_packs(saved), "ToolSearch") == "ALLOW"
 
 
 def test_a_no_about_an_mcp_tool_asks(tmp_path):
