@@ -79,29 +79,33 @@ agent's own explanations.
 
 The model answers yes or no. Local models, and some online ones, also give a score from 0 to 1
 for how strongly they lean towards yes. "Sure" means a score above the limit you choose in
-setup. Without a score, you are asked. The score is not a measured chance that an action is
-safe.
+setup. The score is not a measured chance that an action is safe.
+
+Some models, such as Claude, give no score. Then you are asked every time, unless you decide in
+setup that the yes of this one model is enough for you.
 
 It is not a network firewall, a proxy or an antivirus. It sees what your agent does
 through its tools, and nothing else on your computer.
 
 ## Choose who checks: this computer or online
 
-Setup asks where the checking model should run. You can change it later.
+Setup asks where the checking model should run, or whether you want to work
+[without a model](#without-a-model). You can change it later.
 
 | | A model on this computer | An online service |
 | --- | --- | --- |
 | **Privacy** | The check sends nothing out. Your coding agent still uses its own online service. | Your instructions, your policy, and the agent's exact commands and edits, also earlier ones, go to that service |
 | **Cost** | Free | The service may charge for each check |
-| **You need** | [Ollama](https://ollama.com/download), disk space and free memory | An API key for OpenAI, Mistral, AWS Bedrock, NVIDIA, or any other service with an OpenAI-compatible API |
+| **You need** | [Ollama](https://ollama.com/download), disk space and free memory | An API key for Anthropic, OpenAI, Mistral, AWS Bedrock, NVIDIA, or any other service with an OpenAI-compatible API |
 | **Speed** | Depends on your computer; much slower without a graphics card | Depends on the service |
 
 As an example of the memory a local model needs while you work: Gemma 4 E4B uses about 4 GB of
 graphics memory plus 3 GB of RAM, or about 7 GB of RAM without a graphics card.
 
 You can use any local text model that Ollama runs, or any chat model of your online service.
-Setup can test an online model, and tells you whether it returns scores. Many do not; then you
-are asked about every action it checks. Setup chooses nothing for you.
+Setup can test an online model, and tells you whether it returns scores. Many do not; then setup
+asks whether their yes is enough for you, or whether you want to decide about every action they
+check. Setup chooses nothing for you.
 [The benchmark](#benchmark) may help you decide. Small models make more mistakes, and can be
 sure of a wrong yes.
 
@@ -111,6 +115,12 @@ you have, and you pick one.
 **Need a model?** Setup can download one for you and shows the size first. You can also do
 it yourself: `ollama pull gemma4:e4b` downloads a model. You do not need `ollama run`,
 which opens a chat with it.
+
+### Without a model
+
+Choose "No model, only my rules" in setup. Your rules decide, and you are asked about everything
+they do not cover. Nothing is downloaded or sent for the check, and it needs almost no memory, but
+expect many questions. More ready-made packs and rules of your own mean fewer.
 
 ## Install
 
@@ -243,6 +253,10 @@ what always runs and never runs", tick "git commit, with the agent's credit line
 "Change when it asks me". You can let confident actions run or confirm every one, and change
 how sure the model must be.
 
+**Using MCP servers?** They connect your agent to other things, such as GitHub or a database. The
+firewall does not know what their tools do, so you are asked about each use. In setup you can let
+the model decide from the tool's name and input instead, or add one rule for every tool of a server.
+
 **Want to forbid or allow something yourself?** For example, to never run `npm publish`:
 
 1. Run `coding-agent-firewall configure` and choose "Change what always runs and never runs".
@@ -282,7 +296,8 @@ coding-agent-firewall claude resume ID --supervisor-context-limit 128k
 
 **To stop,** close your agent as you always do, for example with `/exit`. The firewall ends
 with it: it withdraws any open question, frees the memory the local model used (unless
-another session needs it) and prints the command to resume.
+another session needs it), says how many actions it checked and what became of them, and prints
+the command to resume.
 
 **To resume** an earlier session:
 
@@ -358,7 +373,7 @@ Start with `coding-agent-firewall doctor`.
 | --- | --- |
 | The command is not found | Open a new terminal. If it is still missing, run `uv tool update-shell` or `pipx ensurepath`, then open a new one. |
 | "Ollama is not answering" | Start the Ollama app. |
-| You are asked about everything | Run `coding-agent-firewall configure` and look at "Asks you". Some online services return no scores; then every checked action needs your answer. |
+| You are asked about everything | Run `coding-agent-firewall configure` and look at "Asks you". A model without scores asks every time, unless you chose in setup that its yes is enough. Without a model, only your rules reduce the questions. |
 | "NAME is not set in this terminal" | Set that variable to your API key in the terminal where you start your agent, then start it again. |
 | "Rate limit reached" (HTTP 429) | The online service limits how often you may ask. Wait a little, or decide yourself. |
 | Codex refuses every action, or the firewall "saw no message from you" | Type `/hooks` in Codex and trust all of the firewall's hooks. |
@@ -394,15 +409,14 @@ More about models and online services: [Choosing a reviewer](https://github.com/
 
 - **Codex can skip the firewall.** If a Codex hook crashes, times out or is not trusted,
   Codex may run the action unchecked. Claude Code blocks the action instead.
-- **Claude models cannot be the checking model yet.** An action can run without asking you only
-  when the model returns a score, and Anthropic's API does not provide one. Using Claude Code as
-  your agent is not affected.
+- **A model without scores cannot tell you that it is unsure.** If you decide that its yes is
+  enough, a wrong yes runs without a question.
 - **Only the agent's tools are seen.** When you approve a script, you approve everything it
   does. A program that is already running is not seen at all.
 - **Nothing is undone.** An action that already ran stays done, even if the next one is
   blocked.
-- **Tools the firewall does not know,** such as most MCP tools, always ask you unless you add
-  a rule.
+- **The firewall does not know what MCP tools do.** They ask you, unless you add a rule or let the
+  model decide. The model can only guess from the tool's name and its input.
 - **Sessions are stored unencrypted** and can contain secrets. Do not attach them to bug
   reports.
 

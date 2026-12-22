@@ -51,7 +51,10 @@ Every tool call before it runs, also from [subagents](harnesses.md#subagents). U
 tool names in your rules, such as `shell`, `read` and `edit`. Actions are checked one at a time:
 an earlier action may already have run when a later one is blocked.
 
-- Tools the firewall does not know always ask you, unless you have a rule for them.
+- Tools the firewall does not know ask you, unless you have a rule for them. For tools from MCP
+  servers you can [let the model decide](reviewers.md#tools-from-mcp-servers). OpenCode runs many of
+  them inside its own `execute` tool, which always asks you unless you set `"codemode": false` for
+  the server in OpenCode or add a rule.
 - The tools `opencode`, `schedule`, `schedule_*` and `task` are always blocked. They start work
   the firewall cannot follow.
 - Other OpenCode plugins run with the same rights as the firewall's. Install only plugins you
@@ -59,6 +62,9 @@ an earlier action may already have run when a later one is blocked.
 
 Before your session starts, the firewall checks that its plugin is really loaded. If not,
 OpenCode does not start.
+
+One firewall process answers all events of an OpenCode server. If it ends, the action that is waiting
+for it is blocked, and the next event starts a new one.
 
 ## Resuming
 

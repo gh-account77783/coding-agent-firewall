@@ -29,13 +29,19 @@ before a later one is denied; there is no atomic approval of a whole response.
 2. **CONFIRM** ("always ask me"): no model review; you are always asked.
 3. **ALLOW**: released with no model call.
 4. Everything else (`ask` and unmatched calls) goes to **review**:
-   - Tools outside the known effect contracts (unknown names, arbitrary MCP tools)
-     always ask you; the model cannot release them.
+   - Tools outside the known effect contracts (unknown names, MCP tools) ask you; the
+     model cannot release them. For tools that MCP servers or plugins added, you can
+     choose in setup that the reviewer judges them like other calls
+     (`supervisor_mcp_tools`: `ask` or `model`).
    - Otherwise the reviewer judges the call against your task, the session so far
      and your policy. It is released automatically **only** for PASS with a
      normalized score `P(PASS)/(P(PASS)+P(BLOCK))` strictly above the **automatic
      approval gate** (default 0.92; choose another from 0.5 up to 1 in setup), taken
      from the model's token probabilities.
+   - A reviewer without probabilities can release a PASS only if you chose in setup
+     that its yes is enough. The choice names one address and model and has no effect
+     for any other. A score that is present must still be above the gate.
+   - Without a reviewer ("No model, only my rules") every such call asks you.
    - BLOCK, a lower score, missing or unusable probabilities, a timeout, a
      malformed answer or operator `ask` mode open an approval form. You can
      approve that exact call once. Model BLOCK is a recommendation, not DENY.
@@ -80,6 +86,18 @@ the trusted harness implements the named tool; they do not verify implementation
 or filesystem effects. An explicit ALLOW still grants standing permission for an
 unfamiliar tool.
 
+### Every tool of one MCP server
+
+A tool name that ends in `_*` stands for every tool whose name starts that way:
+
+```json
+{"tool": "mcp__github__*", "kind": "function"}
+```
+
+Claude Code and Codex name MCP tools `mcp__SERVER__TOOL`; OpenCode names them `SERVER_TOOL`, so its
+pattern is `github_*`. Such a pattern never matches the agent's own tools, such as `web_search`. A
+`*` anywhere else has no meaning. An ALLOW for a server also covers tools it adds later.
+
 ### Version 1 rules: exact tools and arguments
 
 ```json
@@ -93,7 +111,7 @@ unfamiliar tool.
 }
 ```
 
-Names are exact and case-sensitive, including namespaces. Tool aliases do not
+Names are case-sensitive and exact, except for the server pattern above. Tool aliases do not
 share permissions: Claude Code's `Bash` and OpenCode's `shell` need separate rules.
 `kind` is `function` (JSON object) or `custom` (raw string). `arguments` matches
 the **whole** object or string; extra fields prevent a match. Alternatively,
@@ -225,6 +243,11 @@ is never truncated or summarized. To continue, start a new conversation, or resu
 this one with a larger limit: `coding-agent-firewall claude resume ID
 --supervisor-context-limit 128k` (also `codex`, `opencode`). The default fits a 6 GB GPU; it is not a
 quality-tuned optimum. Reviewers may ask more often in very long sessions.
+
+With exact token counts, a review first asks for a single output token. PASS above the
+gate releases the call; its journal entry has the score and no reason. Anything else is
+followed by a second request for the full answer, whose reason you see. If only the second
+one would release the call, you are asked.
 
 Each local review asks Ollama to keep the model loaded for an hour (its own default
 is 5 minutes). While loaded, Ollama reuses the session it has already read, so a

@@ -13,7 +13,9 @@ isolation, least-privilege credentials, backups, and network controls appropriat
 the environment.
 
 MCP-specific validation is deferred. MCP tools are outside the known effect
-contracts, so review always asks you unless an explicit rule matches. Tools that a
+contracts, so review asks you unless an explicit rule matches or you chose in setup
+that the reviewer judges them. It then sees only the tool's name and exact input,
+and is told that the effect is unknown. Tools that a
 model provider executes on its own servers never reach the coding agent's hooks
 and are not covered.
 
@@ -68,12 +70,14 @@ Compatible local and explicitly selected hosted reviewers may supply automatic
 PASS under the raw two-label score strictly above the operator's automatic approval
 gate (default 0.92; a lower gate releases more without asking). Models are not
 restricted by an evaluation allowlist. Missing/invalid probabilities require human
-confirmation; model-written confidence never substitutes for them. Deterministic
+confirmation, unless you chose in setup that a PASS of one named model at one address
+is enough without a score; an uncertain PASS then releases like a certain one.
+Model-written confidence never substitutes for them. Deterministic
 ALLOW/DENY retain their usual meaning. Transport compatibility does not establish
 guard accuracy. Startup/doctor do not run model-quality tests or synthetic inference.
 Remote-backed Ollama tags are refused. Explicit hosted reviewer selection permits
 sending policy/history/exact arguments to an operator-selected HTTPS Chat Completions
-endpoint. Separate per-request Bearer credentials, no
+endpoint or Anthropic's Messages API. Separate per-request credentials, no
 redirects/retries and bounded strict responses do not establish provider trust or
 guard accuracy. Saved secret-file paths and key-variable names are references,
 not key values; protect settings and referenced files. See
@@ -117,7 +121,8 @@ the saved question and batch, but the firewall does not authenticate a human.
 Native effect contracts also rely on that trusted-harness assumption. They are
 capability descriptions, not independently verified implementations or OS controls.
 Unknown REVIEW tools require human approval; a tool description or a high model
-score cannot enable their automatic release. Explicit ALLOW rules still grant
+score cannot enable their automatic release, except for tools of MCP servers and plugins
+when you chose that the reviewer judges them. Explicit ALLOW rules still grant
 standing permission, including for unknown tools. A malicious harness can lie
 about a familiar tool's implementation. Current-instruction selection clarifies
 recency for the model but does not deterministically prove natural-language scope.

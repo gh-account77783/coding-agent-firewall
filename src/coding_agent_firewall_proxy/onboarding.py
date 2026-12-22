@@ -226,7 +226,7 @@ def where_page(state):
             1,
             "Who should check what your coding agent does?",
             "Before your agent runs a command or changes a file, an AI model compares that action with what you asked "
-            "for. Choose where this model runs.",
+            "for. Choose where this model runs, or work without one.",
             *([f"Found on this computer: {found}."] if found else []),
         ),
         [
