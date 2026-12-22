@@ -6,6 +6,7 @@ vault. Do not place it in a shared/synced directory or expose it to untrusted co
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import sqlite3
@@ -19,6 +20,7 @@ from .contracts import CancelReason, FirewallError, digest, dumps, loads
 class Store:
     def __init__(self, path: Path, *, timeout: float = 0):
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self._read: dict[str, list[dict]] = {}  # session -> its events so far; the journal is only ever added to
         self.db = sqlite3.connect(path, timeout=timeout, isolation_level=None)
         self.db.row_factory = sqlite3.Row
         try:
@@ -68,6 +70,7 @@ class Store:
             yield
             self.db.execute("COMMIT")
         except BaseException:
+            self._read.clear()  # It can hold events that are now undone and whose numbers will be used again.
             self.db.execute("ROLLBACK")
             raise
 
@@ -118,10 +121,18 @@ class Store:
         ]
 
     def history(self, session: str) -> list[dict]:
-        return [
-            {"seq": row["seq"], "kind": row["kind"], "data": loads(row["data"])}
-            for row in self.db.execute("SELECT * FROM events WHERE session=? ORDER BY seq", (session,))
-        ]
+        """Every event of a session, oldest first. Callers do not change the events."""
+        events = self._read.setdefault(session, [])
+        for row in self.db.execute(
+            "SELECT seq, kind, data FROM events WHERE session=? AND seq>? ORDER BY seq",
+            (session, events[-1]["seq"] if events else 0),
+        ):
+            try:
+                data = json.loads(row["data"])  # Written by event() below, after the strict checks.
+            except ValueError as exc:
+                raise FirewallError("The session record is damaged.") from exc
+            events.append({"seq": row["seq"], "kind": row["kind"], "data": data})
+        return list(events)
 
     def pending(self, session: str) -> dict | None:
         value = self.db.execute("SELECT pending FROM sessions WHERE id=?", (session,)).fetchone()[0]
@@ -186,6 +197,13 @@ class Store:
                 event = {**event, "data": {**event["data"], "text": view["text"]}}
             result.append(event)
         return result
+
+    def has_instruction(self, session: str) -> bool:
+        """Whether the user has asked for anything yet; a lone Y or N is an answer, not a task."""
+        return any(
+            event["kind"] == "user" and event["data"].get("text", "").strip().upper() not in ("", "Y", "N")
+            for event in self.supervisor_history(session)
+        )
 
     @staticmethod
     def _supervisor_action(action: dict) -> dict:

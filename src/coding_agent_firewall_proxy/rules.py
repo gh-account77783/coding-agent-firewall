@@ -70,16 +70,12 @@ class Policy:
         cwd: str | Path | None = None,
         protect: tuple = (),
     ) -> Policy:
-        rules = loads(read_small(rules_path)) if rules_path is not None else DEFAULT_RULES
         text = read_small(policy_path) if policy_path is not None else ""
-        validate_rules(rules)
-        from .permission_packs import current_packs  # It builds its packs from this module's rule format.
-
-        rules = current_packs(rules)
+        rules, version = _parsed(read_small(rules_path) if rules_path is not None else dumps(DEFAULT_RULES), text)
         return cls(
             rules,
             text,
-            digest({"rules": rules, "policy": text}),
+            version,
             os.path.realpath(workspace) if workspace else None,
             os.path.realpath(cwd) if cwd else None,
             _protected(workspace, rules_path, policy_path, *protect),
@@ -100,6 +96,17 @@ class Policy:
             ):
                 return outcome
         return "REVIEW"
+
+
+@functools.lru_cache(maxsize=8)
+def _parsed(rules_text: str, policy_text: str) -> tuple[dict, str]:
+    """(rules, version) of these exact file contents. The files themselves are read for every decision."""
+    from .permission_packs import current_packs  # It builds its packs from this module's rule format.
+
+    rules = loads(rules_text)
+    validate_rules(rules)
+    rules = current_packs(rules)
+    return rules, digest({"rules": rules, "policy": policy_text})
 
 
 def validate_rules(rules: dict) -> None:

@@ -87,15 +87,21 @@ class HostedSupervisor:
         }
 
     async def context_counter(self):
+        if self.deployment["configured"]:
+            return self.counter  # review() reads the key again for every request.
+        return self.counter if self.key() is not None else None
+
+    def key(self):
+        """The API key for one request, or None when it cannot be read. It is never kept."""
         try:
-            self.key_reader()  # Validate availability only; no paid/authentication request.
+            key = self.key_reader()  # Validate availability only; no paid/authentication request.
             self.deployment.update(
                 mode="ready",
                 configured=True,
                 status_reason="Hosted review configured: policy, history and exact tool arguments leave this PC. "
                 "No inference performed; authentication and required response data are checked on actual reviews.",
             )
-            return self.counter
+            return key
         except (ValueError, OSError):
             self.deployment.update(
                 mode="unavailable",
@@ -106,7 +112,8 @@ class HostedSupervisor:
 
     async def review(self, messages):
         try:
-            if await self.context_counter() is None:
+            key = self.key()
+            if key is None:
                 return Review(None, self.deployment["status_reason"], auto_approval_eligible=False)
             projected = messages if self.output_format == "text" else advisory_messages(messages)
             self.deployment["preflight_count"] = self.counter.count(projected)
@@ -133,7 +140,7 @@ class HostedSupervisor:
                 "POST",
                 self.url + "/chat/completions",
                 payload=payload,
-                headers={"Authorization": "Bearer " + self.key_reader()},
+                headers={"Authorization": "Bearer " + key},
                 limit=2 * 1024 * 1024,
                 timeout=self.timeout,
             )

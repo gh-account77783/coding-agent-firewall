@@ -1,26 +1,24 @@
 """Bounded JSON stdio bridge for the official OpenCode server plugin."""
 
 import argparse
-import asyncio
 import logging
 from pathlib import Path
 import sys
 
-import httpx
-
 from ...contracts import FirewallError, MAX_BODY, dumps, loads
 from ...rules import read_small
-from ...reviewers.factory import create_reviewer
-from ...reviewers.http import DIRECT, safe_route
 from .native import NativeAdapter
 
 
-async def callback(config, data):
-    if not isinstance(data, dict) or data.get("workspace") != config["workspace"]:
-        raise FirewallError("Native OpenCode workspace mismatch.")
+async def judged(adapter, config, data, proposal):
+    """What the rules leave open. Only this needs the reviewer and its HTTP client, which are slow to load."""
+    import httpx
+
+    from ...reviewers.factory import create_reviewer
+    from ...reviewers.http import DIRECT, safe_route
+
     async with httpx.AsyncClient(mounts=DIRECT) as client:
-        supervisor = create_reviewer(client, config)
-        adapter = NativeAdapter(config, data.get("sessionID"), supervisor)
+        adapter.supervisor = create_reviewer(client, config)
 
         async def response_seen(response):
             # Local reviewer HTTP status only: never provider auth/URLs/bodies.
@@ -32,17 +30,28 @@ async def callback(config, data):
             )
 
         client.event_hooks["response"] = [response_seen]
-        try:
-            result = await adapter.process(data)
-            logging.info(
-                "native_event operation=%s session=%s effect=%s",
-                data.get("operation"),
-                adapter.session,
-                result["effect"],
-            )
-            return result
-        finally:
-            adapter.close()
+        return await adapter.judge(data, proposal)
+
+
+def callback(config, data):
+    if not isinstance(data, dict) or data.get("workspace") != config["workspace"]:
+        raise FirewallError("Native OpenCode workspace mismatch.")
+    adapter = NativeAdapter(config, data.get("sessionID"))
+    try:
+        if data.get("operation") == "review":
+            result, proposal = adapter.propose(data)
+            if proposal is not None:
+                import asyncio
+
+                result = asyncio.run(judged(adapter, config, data, proposal))
+        else:
+            result = adapter.record(data)
+        logging.info(
+            "native_event operation=%s session=%s effect=%s", data.get("operation"), adapter.session, result["effect"]
+        )
+        return result
+    finally:
+        adapter.close()
 
 
 def main():
@@ -59,7 +68,7 @@ def main():
         raw = sys.stdin.buffer.read(MAX_BODY + 1)
         if len(raw) > MAX_BODY:
             raise FirewallError("Native event exceeds the 16 MiB limit.")
-        print(dumps(asyncio.run(callback(config, loads(raw)))))
+        print(dumps(callback(config, loads(raw))))
     except Exception as exc:
         logging.warning("native_technical_refusal type=%s", type(exc).__name__)
         print(
