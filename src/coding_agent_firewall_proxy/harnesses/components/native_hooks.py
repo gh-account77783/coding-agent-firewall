@@ -752,13 +752,13 @@ def load_config(path):
 
 async def callback(config, expected_event, data, *, confirm=None, two_step=False, answer=None):
     from ...reviewers.factory import create_reviewer
-    from ...reviewers.http import safe_route
+    from ...reviewers.http import DIRECT, safe_route
 
     profile = profile_for(config)
     data = normalize(profile, data)
     if not isinstance(data, dict) or data.get("hook_event_name") != expected_event:
         raise FirewallError("Native hook event differs from the configured callback.")
-    async with httpx.AsyncClient() as client:
+    async with httpx.AsyncClient(mounts=DIRECT) as client:
         reviewer = create_reviewer(client, config)
         adapter = HookAdapter(config, reviewer, confirm, profile, two_step=two_step)
 

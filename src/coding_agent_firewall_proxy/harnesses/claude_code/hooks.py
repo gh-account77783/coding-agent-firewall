@@ -9,8 +9,8 @@ same hook. Human decisions use a one-step MCP form (Accept / Decline).
 from __future__ import annotations
 
 from pathlib import Path
-import sys
 
+from ... import isolated
 from ..components import hook_cli
 from ..components.native_hooks import CLAUDE, HOOK_TIMEOUT, REVIEW_TOOL, REVIEW_TOOL_ID, SERVER_NAME
 
@@ -21,20 +21,18 @@ EVENTS = CLAUDE.events
 HOOK_FIELDS = ("session_id", "cwd", "tool_name", "tool_use_id", "tool_input", "agent_id", "agent_type")
 
 
+def _process(module, *arguments):
+    program, *rest = isolated.command(module, *arguments)
+    return {"command": program, "args": rest}
+
+
 def _callback(config_path, event, *, block):
     hook = {
         "type": "command",
         # Exec form: no shell parses these arguments.
-        "command": sys.executable,
-        "args": [
-            "-m",
-            "coding_agent_firewall_proxy.harnesses.claude_code.hooks",
-            "callback",
-            "--config",
-            str(Path(config_path).resolve()),
-            "--event",
-            event,
-        ],
+        **_process(
+            "harnesses.claude_code.hooks", "callback", "--config", str(Path(config_path).resolve()), "--event", event
+        ),
         "timeout": 240,
         "statusMessage": "Firewall: recording",
     }
@@ -84,15 +82,7 @@ def launch_settings(config_path):
 def mcp_config(config_path):
     return {
         "mcpServers": {
-            SERVER_NAME: {
-                "command": sys.executable,
-                "args": [
-                    "-m",
-                    "coding_agent_firewall_proxy.harnesses.components.mcp_approval",
-                    "--config",
-                    str(Path(config_path).resolve()),
-                ],
-            }
+            SERVER_NAME: _process("harnesses.components.mcp_approval", "--config", str(Path(config_path).resolve()))
         }
     }
 

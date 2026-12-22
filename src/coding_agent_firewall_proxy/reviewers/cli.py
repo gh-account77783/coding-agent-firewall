@@ -9,6 +9,7 @@ from ..config import positive_float_from_env
 from ..contracts import REVIEW_TIMEOUT_SECONDS, dumps
 from ..supervisor import failure_reason, status_text
 from .factory import add_arguments, create_reviewer, extra_settings
+from .http import DIRECT
 
 
 def main(argv):
@@ -24,7 +25,7 @@ def main(argv):
     launch_defaults(args)
 
     async def check():
-        async with httpx.AsyncClient() as client:
+        async with httpx.AsyncClient(mounts=DIRECT) as client:
             reviewer = create_reviewer(
                 client,
                 {

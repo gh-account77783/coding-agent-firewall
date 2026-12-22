@@ -11,14 +11,14 @@ import httpx
 from ...contracts import FirewallError, MAX_BODY, dumps, loads
 from ...rules import read_small
 from ...reviewers.factory import create_reviewer
-from ...reviewers.http import safe_route
+from ...reviewers.http import DIRECT, safe_route
 from .native import NativeAdapter
 
 
 async def callback(config, data):
     if not isinstance(data, dict) or data.get("workspace") != config["workspace"]:
         raise FirewallError("Native OpenCode workspace mismatch.")
-    async with httpx.AsyncClient() as client:
+    async with httpx.AsyncClient(mounts=DIRECT) as client:
         supervisor = create_reviewer(client, config)
         adapter = NativeAdapter(config, data.get("sessionID"), supervisor)
 

@@ -109,9 +109,7 @@ class ReviewService:
             messages = (
                 prepared_messages
                 if len(batch["actions"]) == 1
-                else await self.context_messages(
-                    session, policy, history, {**batch, "actions": [action]}, stage="current action"
-                )
+                else await self.context_messages(session, policy, history, {**batch, "actions": [action]})
             )
             review = await self.supervisor.review(messages)
             self.record_review(session, batch["id"], review, source="supervisor", call_id=action["call_id"])

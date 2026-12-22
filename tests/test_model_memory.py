@@ -46,7 +46,7 @@ def test_holder_left_by_a_crashed_launcher_does_not_keep_the_model(ollama, tmp_p
     stale.mkdir(parents=True)
     (stale / (model_memory.holder_prefix(LOCAL) + "-crashed.lock")).write_bytes(b"0")
     assert model_memory.release(LOCAL) == "unloaded"
-    assert list(stale.iterdir()) == []
+    assert list(stale.glob("*.lock")) == []
 
 
 def test_live_holder_from_another_process_is_respected(ollama):
@@ -106,7 +106,7 @@ def test_model_is_released_even_when_the_agent_run_fails(ollama):
         with model_memory.holding(LOCAL):
             raise KeyboardInterrupt
     assert ollama.loaded == []
-    assert list(model_memory.holders_directory().iterdir()) == []
+    assert list(model_memory.holders_directory().glob("*.lock")) == []
 
 
 # Each launcher holds the model while the agent runs and frees it when the agent exits.

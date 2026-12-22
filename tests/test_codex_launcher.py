@@ -80,7 +80,7 @@ def test_official_npm_shim_uses_node_argument_array(tmp_path, monkeypatch):
     script = tmp_path / "node_modules" / "@openai" / "codex" / "bin" / "codex.js"
     script.parent.mkdir(parents=True)
     script.touch()
-    monkeypatch.setattr(launcher.shutil, "which", lambda _: "node-executable")
+    monkeypatch.setattr(launcher, "find", lambda _: "node-executable")
     assert launcher.command_for(str(shim)) == ["node-executable", str(script)]
 
 

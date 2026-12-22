@@ -14,7 +14,7 @@ const MAX_SUBAGENT_DEPTH = 8;
 
 export function bridge(config, data) {
   return new Promise((resolve, reject) => {
-    const child = spawn(config.python, ["-m", "coding_agent_firewall_proxy.harnesses.opencode.bridge",
+    const child = spawn(config.bridge[0], [...config.bridge.slice(1),
       "--config", config.path], { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
     let output = "", bytes = 0;
     const timer = setTimeout(() => { child.kill(); reject(new Error("Firewall bridge deadline exceeded")); }, 195000);  // review 180 s + margin

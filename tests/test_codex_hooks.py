@@ -5,10 +5,10 @@ import json
 import os
 from pathlib import Path
 import subprocess
-import sys
 
 import pytest
 
+from coding_agent_firewall_proxy import isolated
 from coding_agent_firewall_proxy.contracts import FirewallError, Review
 from coding_agent_firewall_proxy.harnesses.codex.hook_adapter import HookAdapter
 from codex_approval_helpers import Dialog
@@ -256,16 +256,9 @@ def test_patch_has_existing_shared_effect_contract(setup):
 
 def test_handled_callback_error_is_supported_denial(tmp_path):
     result = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "coding_agent_firewall_proxy.harnesses.codex.hooks",
-            "callback",
-            "--config",
-            str(tmp_path / "missing.json"),
-            "--event",
-            "PreToolUse",
-        ],
+        isolated.command(
+            "harnesses.codex.hooks", "callback", "--config", str(tmp_path / "missing.json"), "--event", "PreToolUse"
+        ),
         input="{malformed",
         capture_output=True,
         text=True,
@@ -302,8 +295,7 @@ def test_a_callback_reads_its_config_from_the_launch_environment(setup, tmp_path
     path.write_text(json.dumps(setup))
     env = {k: v for k, v in os.environ.items() if k != "CODING_AGENT_FIREWALL_HOOK_CONFIG"}
     result = subprocess.run(
-        [sys.executable, "-m", "coding_agent_firewall_proxy.harnesses.codex.hooks"]
-        + ["callback", "--event", "UserPromptSubmit"],
+        isolated.command("harnesses.codex.hooks", "callback", "--event", "UserPromptSubmit"),
         input=json.dumps(event(setup, "UserPromptSubmit", prompt="Say hello")),
         capture_output=True,
         text=True,

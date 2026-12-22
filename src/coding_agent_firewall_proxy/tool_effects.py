@@ -244,7 +244,7 @@ def action_paths(action: Action) -> list[tuple[str, str | None]] | None:
 
 
 _WRITE_TOOLS = ("Write", "write", "Edit", "edit", "MultiEdit", "multiedit")
-_PATCH_TOOLS = ("apply_patch", "functions.apply_patch")
+_PATCH_TOOLS = ("apply_patch", "functions.apply_patch", "patch")
 _PATCH_TARGET = re.compile(r"^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+?)\s*$", re.MULTILINE)
 
 

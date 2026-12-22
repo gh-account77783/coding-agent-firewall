@@ -266,7 +266,7 @@ def test_metadata_check_is_read_only_and_describes_advisory_mode(capsys):
     real = httpx.AsyncClient
     with patch(
         "coding_agent_firewall_proxy.reviewers.cli.httpx.AsyncClient",
-        side_effect=lambda: real(transport=httpx.MockTransport(fixture)),
+        side_effect=lambda **_: real(transport=httpx.MockTransport(fixture)),
     ):
         assert main(["check", "--supervisor-model", "llama3.2:1b"]) == 0
     assert "ready" in capsys.readouterr().out

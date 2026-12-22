@@ -135,7 +135,7 @@ rule:
   CONFIRM and ASK match if any of these names does, ALLOW only if all do. It covers
   file tools only; a shell `cat .env` is judged by review.
 - `path.scope: "firewall"` matches writes, edits and patches (`Write`, `Edit`,
-  `MultiEdit`, OpenCode `write`/`edit`, Codex `apply_patch`) whose target is the
+  `MultiEdit`, OpenCode `write`/`edit`/`patch`, Codex `apply_patch`) whose target is the
   selected rules or policy file, the firewall's settings folder or this
   conversation's firewall state, and shell commands whose text names one of those
   paths. A command that reaches them indirectly (a variable, a relative path from

@@ -10,9 +10,10 @@ from pathlib import Path
 from ..components import subagents
 from ..components.approval_text import form_details, headline
 from ..components.messages import UNGUARDED_AGENT_DENIAL
-from ...contracts import REVIEW_TIMEOUT_SECONDS, Action, CancelReason, FirewallError, digest, dumps
+from ...contracts import REVIEW_TIMEOUT_SECONDS, Action, CancelReason, FirewallError, digest, dumps, loads
 from ...reviewing import ReviewService, approval_feedback
-from ...rules import Policy
+from ...rules import Policy, read_small
+from ...settings import FIELDS, atomic_write
 from ...state import Store
 from ...tool_effects import contract_for, delegation_contract, delegation_names
 
@@ -24,10 +25,34 @@ DELEGATION = delegation_names("opencode")
 UNGUARDED = re.compile(r"opencode|task|schedule(_\w+)?")
 
 
+SETTINGS = "settings.json"
+
+
 def session_directory(config, native_id):
     if not isinstance(native_id, str) or not native_id or len(native_id) > 256:
         raise FirewallError("Missing native OpenCode session identity.")
     return Path(config["directory"]) / "sessions" / digest(native_id)[:32]
+
+
+def session_settings(config):
+    """The operator settings of one launch, without what only concerns the launch itself."""
+    return {key: config[key] for key in FIELDS if key in config}
+
+
+def save_session_settings(config, native_id):
+    """Every conversation keeps the settings it was started with; the workspace's launch file holds the last ones."""
+    atomic_write(session_directory(config, native_id) / SETTINGS, dumps(session_settings(config)))
+
+
+def load_session_settings(config, native_id):
+    """The settings this conversation was last started with, or None for one from before 0.2.3."""
+    path = session_directory(config, native_id) / SETTINGS
+    if not path.is_file():
+        return None
+    data = loads(read_small(path, label="saved session settings"))
+    if not isinstance(data, dict) or set(data) - set(FIELDS):
+        raise FirewallError("The saved settings of this conversation are damaged. Start a new conversation.")
+    return data
 
 
 def action_for(event):
@@ -82,6 +107,7 @@ class NativeAdapter:
         self.session = "oc_" + digest(native_id)[:32]
         self.store = Store(self.directory / "sessions.sqlite3", timeout=2)
         if self.store.selected != self.session:
+            save_session_settings(config, native_id)
             self.store.select(self.session, create=True)
         self.store.bind_harness(self.session, "opencode-native", native_id)
         self.reviewer = ReviewService(supervisor, self.store, self.policy)

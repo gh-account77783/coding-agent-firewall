@@ -73,6 +73,9 @@ class Policy:
         rules = loads(read_small(rules_path)) if rules_path is not None else DEFAULT_RULES
         text = read_small(policy_path) if policy_path is not None else ""
         validate_rules(rules)
+        from .permission_packs import current_packs  # It builds its packs from this module's rule format.
+
+        rules = current_packs(rules)
         return cls(
             rules,
             text,
@@ -255,7 +258,10 @@ def _protected(workspace, *paths) -> tuple[str, ...]:
 
 
 def _patch_rule(rule: dict) -> bool:
-    return rule["tool"] in ("apply_patch", "functions.apply_patch") and rule.get("path", {}).get("scope") == "firewall"
+    return (
+        rule["tool"] in ("apply_patch", "functions.apply_patch", "patch")
+        and rule.get("path", {}).get("scope") == "firewall"
+    )
 
 
 def _norm(text: str) -> str:

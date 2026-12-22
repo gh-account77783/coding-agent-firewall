@@ -7,7 +7,6 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import sys
 import uuid
@@ -15,6 +14,7 @@ import uuid
 import httpx
 
 from ...contracts import FirewallError
+from ...programs import find
 from ..components.launching import (  # noqa: F401 - compatibility exports
     save_manifest as save_manifest,
     settings_for as settings_for,
@@ -32,21 +32,21 @@ def default_state_dir():
 
 def command_for(path=None):
     """Resolve exe/shebang or the official npm shim without shell interpolation."""
-    resolved = str(Path(path).expanduser().resolve()) if path else shutil.which("codex")
+    resolved = str(Path(path).expanduser().resolve()) if path else find("codex")
     if not resolved or not Path(resolved).is_file():
         raise FirewallError("Codex CLI was not found. Use --codex-path with your installed CLI path.")
     candidate = Path(resolved)
     if candidate.suffix.lower() in {".cmd", ".bat", ".ps1"}:
         script = candidate.parent / "node_modules" / "@openai" / "codex" / "bin" / "codex.js"
         node = candidate.parent / "node.exe"
-        runtime = str(node) if node.is_file() else shutil.which("node")
+        runtime = str(node) if node.is_file() else find("node")
         if not script.is_file() or not runtime:
             raise FirewallError(
                 "Cannot resolve the official npm Codex shim. Supply a native Codex executable or install Node on PATH."
             )
         return [runtime, str(script)]
     if candidate.suffix.lower() == ".js":
-        runtime = shutil.which("node")
+        runtime = find("node")
         if not runtime:
             raise FirewallError("The Codex JavaScript entry point requires Node on PATH.")
         return [runtime, resolved]

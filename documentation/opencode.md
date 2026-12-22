@@ -63,7 +63,8 @@ OpenCode does not start.
 ## Resuming
 
 OpenCode shows the session ID when you close it. Run
-`coding-agent-firewall opencode resume ID` in the same project folder.
+`coding-agent-firewall opencode resume ID` in the same project folder. It keeps the settings it was
+last started with, also when you used others for another session in this folder.
 
 You can also continue a session that was started without the firewall. The firewall knows nothing
 about its earlier actions, so send a new instruction first.
