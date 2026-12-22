@@ -15,7 +15,7 @@ the environment.
 MCP-specific validation is deferred. MCP tools are outside the known effect
 contracts, so review asks you unless an explicit rule matches or you chose in setup
 that the reviewer judges them. It then sees only the tool's name and exact input,
-and is told that the effect is unknown. Tools that a
+not what the tool really does. Tools that a
 model provider executes on its own servers never reach the coding agent's hooks
 and are not covered.
 

@@ -67,8 +67,8 @@ sees the name and the exact input of each use, but does not know what the tool d
 choose who decides:
 
 - **Ask me about each use.** This also applies if you have chosen nothing.
-- **Let the model decide, as for other actions.** The model is told that the effect is unknown and to
-  say no when it is unclear.
+- **Let the model decide, as for other actions.** The model compares the tool's name and input with
+  your request.
 
 A rule for a whole server comes before both; see
 [Rules and policy](../RUNTIME.md#every-tool-of-one-mcp-server). OpenCode does not mark which tools
