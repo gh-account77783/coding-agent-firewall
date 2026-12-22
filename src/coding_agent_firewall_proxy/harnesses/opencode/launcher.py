@@ -9,6 +9,7 @@ import re
 from pathlib import Path
 import subprocess
 import sys
+import time
 import uuid
 
 from ... import isolated, model_memory
@@ -16,6 +17,7 @@ from ...contracts import REVIEW_TIMEOUT_SECONDS, FirewallError, digest, loads
 from ...programs import find
 from ...rules import Policy
 from ..components.locking import run_lock
+from ..components.session_summary import summary
 
 VERSION = "2.2.5"  # Optional managed reference installation, not a launch allowlist.
 
@@ -218,6 +220,7 @@ def launch(command, native, args, env):
 
         option = state_option(args.state_dir, "opencode")
         started(config, "opencode status --watch" + option, *kept_settings(args))
+        began = time.time()
         with model_memory.holding(config):
             child = subprocess.Popen(command + ["--standalone"] + native, env=child_env, cwd=workspace)
             try:
@@ -232,7 +235,12 @@ def launch(command, native, args, env):
                     except subprocess.TimeoutExpired:
                         child.kill()
                         child.wait()
-                ended(directory, f"coding-agent-firewall opencode resume SESSION_ID{option} (OpenCode lists the IDs)")
+                counts = summary(directory.glob("sessions/*/sessions.sqlite3"), began)
+                ended(
+                    directory,
+                    f"coding-agent-firewall opencode resume SESSION_ID{option} (OpenCode lists the IDs)",
+                    *([counts] if counts else []),
+                )
 
 
 def main(argv):

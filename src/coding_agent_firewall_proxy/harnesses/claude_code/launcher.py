@@ -14,6 +14,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import time
 import uuid
 
 import httpx
@@ -30,6 +31,7 @@ from ..components.launching import (
 )
 from ..components.messages import ended, kept_settings, started
 from ..components.native_hooks import CLAUDE, SERVER_NAME
+from ..components.session_summary import summary
 from ... import model_memory
 from ...contracts import REVIEW_TIMEOUT_SECONDS, FirewallError, loads
 from ...rules import Policy, read_small
@@ -211,8 +213,8 @@ def run(command, args, native_args, env, name, directory, workspace, manifest):
         "workspace": workspace,
         "rules": settings["FIREWALL_RULES"],
         "policy": settings["FIREWALL_POLICY"],
-        "supervisor_url": settings["SUPERVISOR_URL"] or "http://127.0.0.1:11434",
-        "supervisor_model": settings["SUPERVISOR_MODEL"] or "gemma4:e4b",
+        "supervisor_url": settings["SUPERVISOR_URL"],
+        "supervisor_model": settings["SUPERVISOR_MODEL"],
         "review_timeout": REVIEW_TIMEOUT_SECONDS,
         "approval_timeout": None,
         **reviewer_settings,
@@ -230,13 +232,17 @@ def run(command, args, native_args, env, name, directory, workspace, manifest):
     save_manifest(directory, manifest)
     option = state_option(directory.parent, "claude")
     started(config, CLAUDE.status_hint + option, *kept_settings(args))
+    began = time.time()
     try:
         with model_memory.holding(config):
             return run_native(command + launch_arguments(settings_path, mcp_path) + native_args, env=env, cwd=workspace)
     finally:
         finish_session(directory, name, manifest)
         native = manifest.get("native_session")
-        ended(directory, native and f"coding-agent-firewall claude resume {native}{option}")
+        counts = summary([directory / "sessions.sqlite3"], began)
+        ended(
+            directory, native and f"coding-agent-firewall claude resume {native}{option}", *([counts] if counts else [])
+        )
 
 
 def main(argv):
