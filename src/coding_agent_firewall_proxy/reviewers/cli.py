@@ -47,7 +47,8 @@ def main(argv):
     if args.json:
         print(dumps(deployment))
     else:
-        print(f"Model: {args.supervisor_model or 'gemma4:e4b'}")
+        if args.supervisor_provider != "none":
+            print(f"Model: {args.supervisor_model or 'gemma4:e4b'}")
         if deployment.get("endpoint"):
             print(f"Address: {deployment['endpoint']}")
         print(status_text(deployment))

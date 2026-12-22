@@ -5,7 +5,7 @@ import shutil
 import sys
 import textwrap
 
-from ...settings import when_it_asks
+from ...settings import is_online, when_it_asks
 
 
 def show(line):
@@ -49,6 +49,8 @@ FLAG_LABELS = {
     "supervisor_credential_ref": "the API key",
     "supervisor_key_env": "the API key",
     "supervisor_env_file": "the API key",
+    "supervisor_trust_unscored": "whether a yes without a score is enough",
+    "supervisor_mcp_tools": "who decides about MCP tools",
     "rules": "the rules file",
     "policy": "the policy file",
 }
@@ -74,15 +76,19 @@ def kept_settings(args):
 def started(config, watch, *extra, untrusted=""):
     """What every launcher says before the agent opens: first what is missing, then who checks, when it asks and how
     to watch. ``untrusted`` says what the user must do before the agent calls the firewall at all."""
-    online = config.get("supervisor_provider") not in ("", "ollama", None)
-    problem = key_problem(config) if online else model_problem(config)
+    online, rules_only = is_online(config), config.get("supervisor_provider") == "none"
+    problem = None if rules_only else key_problem(config) if online else model_problem(config)
     where = f"at {config.get('supervisor_url')}" if online else "on this computer"
+    who = (
+        "your rules decide, without a model"
+        if rules_only
+        else f"{config.get('supervisor_model')} {where} checks the actions"
+    )
     for line in (
         "",
         *([untrusted, ""] if untrusted else []),
         *([problem, ""] if problem else []),
-        f"{'Once they are trusted' if untrusted else 'The firewall is on'}: {config.get('supervisor_model')} {where} "
-        "checks the actions.",
+        f"{'Once they are trusted' if untrusted else 'The firewall is on'}: {who}.",
         *(["Your instructions and the agent's exact actions are sent there."] if online else []),
         f"It asks you {when_it_asks(config)}. The question opens here, in this terminal.",
         *extra,

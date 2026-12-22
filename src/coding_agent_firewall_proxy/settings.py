@@ -24,9 +24,16 @@ REVIEW_FIELDS = (
     "pass_gate",
     "context_limit",
     "calibration",
+    "trust_unscored",
+    "mcp_tools",
 )
 # Operator choices that do not depend on the reviewer destination survive a provider switch.
-KEPT_ON_PROVIDER_CHANGE = ("supervisor_approval_mode", "supervisor_pass_gate", "supervisor_context_limit")
+KEPT_ON_PROVIDER_CHANGE = (
+    "supervisor_approval_mode",
+    "supervisor_pass_gate",
+    "supervisor_context_limit",
+    "supervisor_mcp_tools",
+)
 FIELDS = {
     "rules": "FIREWALL_RULES",
     "policy": "FIREWALL_POLICY",
@@ -94,6 +101,8 @@ def validate_settings(data):
             raise FirewallError("Saved file paths must be absolute.")
     if data.get("supervisor_approval_mode", "auto") not in ("ask", "auto"):
         raise FirewallError("Approval mode must be ask or auto.")
+    if data.get("supervisor_mcp_tools", "") not in ("", "ask", "model"):
+        raise FirewallError("The choice for MCP tools must be ask or model.")
     input_token_limit(data.get("supervisor_context_limit"))
     pass_gate(data.get("supervisor_pass_gate"))
 
@@ -117,10 +126,30 @@ def save_settings(data):
     atomic_write(config_directory() / "settings.json", json.dumps(data, indent=2) + "\n")
 
 
+def is_online(config):
+    """Whether an online service checks the actions, so that the session leaves this computer."""
+    return (config.get("supervisor_provider") or "ollama") not in ("ollama", "none")
+
+
+def trust_binding(config):
+    """The one address and model that a decision to trust answers without a score is about."""
+    return f"{(config.get('supervisor_url') or '').rstrip('/')} {config.get('supervisor_model') or ''}"
+
+
+def trusts_unscored(config):
+    """Whether a yes without a score is enough. The decision ends when the model or its address changes."""
+    chosen = config.get("supervisor_trust_unscored")
+    return bool(chosen) and is_online(config) and chosen == trust_binding(config)
+
+
 def when_it_asks(config):
     """When the user is asked, in the same words on every screen."""
+    if config.get("supervisor_provider") == "none":
+        return "about everything your rules do not decide"
     if config.get("supervisor_approval_mode") == "ask":
         return "about every action the model checks"
+    if trusts_unscored(config):
+        return "when the model says no or gives no clear answer. Its yes is enough, without a score"
     return f"when the model says no, gives no score, or its score is {pass_gate(config.get('supervisor_pass_gate')):g} or lower"
 
 

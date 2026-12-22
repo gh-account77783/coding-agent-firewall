@@ -28,18 +28,23 @@ from . import credentials, model_memory, ui
 from .contracts import FirewallError, input_token_limit, pass_gate
 from .programs import find, windows_tool
 from .reviewers import ollama_library as library
+from .reviewers.anthropic import ADDRESS as ANTHROPIC
 from .reviewers.factory import DEFAULT_KEY_ENVIRONMENT, FINE_TUNED_MODEL, create_reviewer, key_variable
-from .reviewers.hosted import endpoint
+from .reviewers.hosted import ANTHROPIC_HOST, endpoint
 from .reviewers.http import DIRECT
+from .tool_effects import server_pattern, server_patterns
 from .rules import BUCKETS, DEFAULT_RULES, Policy, read_small, validate_command, validate_rules
 from .settings import (
     FIELDS,
     atomic_write,
     config_directory,
     gpu_gigabytes,
+    is_online,
     load_settings,
     save_settings,
     tool_calls_for,
+    trust_binding,
+    trusts_unscored,
     when_it_asks,
 )
 from .ui import Option, Screen
@@ -51,11 +56,14 @@ STEPS = 5
 BEDROCK = "https://bedrock-mantle.{}.api.aws/v1"
 # Services offered by name; any other one with an OpenAI-compatible API works too.
 SERVICES = {
+    "Anthropic": ANTHROPIC,
     "OpenAI": "https://api.openai.com/v1",
     "Mistral": "https://api.mistral.ai/v1",
     "AWS Bedrock": BEDROCK,
     "NVIDIA": "https://integrate.api.nvidia.com/v1",
 }
+# Offered for the Anthropic API; any other Claude model can be typed.
+CLAUDE_MODELS = ("claude-haiku-5-5", "claude-opus-5-6", "claude-sonnet-5-6")
 INSTALLED, OTHER = "Installed on this computer", "Something else"
 # Offered for download next to "another model"; sizes are looked up when one is chosen.
 DOWNLOADS = tuple(sorted(("gemma4:e2b", "gemma4:e4b", "qwen3:8b", FINE_TUNED_MODEL)))
@@ -82,6 +90,7 @@ PARTS = {
     "packs": "packs",
     "own_rules": "your rules",
     "mode": "when",
+    "mcp": "MCP tools",
     "gate": "limit",
 }
 
@@ -134,10 +143,19 @@ class Setup:
 
     def then(self, page):
         """The next section, or back to the last page when only one section is being changed."""
-        return "save" if self.overview else page
+        if not self.overview:
+            return page
+        if self.model_used():  # Someone who worked without a model has not answered these yet.
+            for name, needed in (("supervisor_approval_mode", "mode"), ("supervisor_context_limit", "size")):
+                if not self.draft.get(name):
+                    return needed
+        return "save"
 
     def online(self):
-        return self.draft.get("supervisor_provider") == "openai-compatible"
+        return is_online(self.draft)
+
+    def model_used(self):
+        return self.draft.get("supervisor_provider") != "none"
 
 
 # Coding agents -----------------------------------------------------------------------------------
@@ -219,15 +237,27 @@ def where_page(state):
                 "Nothing about your work is sent out for the check.",
             ),
             Option(
-                "openai-compatible",
+                "openai-compatible",  # Or Anthropic: the next page asks which service.
                 "An online service",
                 "Nothing to download and no memory needed. Your instructions, your policy, and the exact commands and "
                 "file edits are sent to that service, and it may charge you.",
             ),
+            Option(
+                "none",
+                "No model, only my rules",
+                "Nothing is sent and no model is needed. Your rules decide, and you are asked about everything they "
+                "do not cover, so expect many questions.",
+            ),
         ],
-        state.place or state.draft.get("supervisor_provider"),
+        state.place or ("openai-compatible" if state.online() else state.draft.get("supervisor_provider")),
     )
     state.place = choice
+    if choice == "none":
+        for name in ("url", "model", "env_file", "key_env", "credential_ref", "format", "calibration"):
+            state.draft["supervisor_" + name] = ""
+        state.draft.update(supervisor_provider="none", supervisor_trust_unscored="")
+        state.scores = None
+        return state.then("packs")
     return "model" if choice == "ollama" else "address"
 
 
@@ -397,19 +427,41 @@ def address_page(state):
         )
     else:
         url = endpoint(SERVICES[choice])
+    provider = "anthropic" if httpx.URL(url).host == ANTHROPIC_HOST else "openai-compatible"
+    if provider == "anthropic":
+        url = ANTHROPIC
     if not state.online() or url != current:
         # A key belongs to one address, so it is never carried over to another one.
         for name in ("model", "env_file", "key_env", "credential_ref", "format"):
             state.draft["supervisor_" + name] = ""
-    state.draft.update(supervisor_provider="openai-compatible", supervisor_url=url, supervisor_calibration="")
+    state.draft.update(supervisor_provider=provider, supervisor_url=url, supervisor_calibration="")
     state.scores = None
     return "online_model"
 
 
 def online_model_page(state):
+    saved = state.draft.get("supervisor_model", "")
+    if state.draft.get("supervisor_provider") == "anthropic":
+        choice = ui.menu(
+            state.screen(
+                1,
+                "Which Claude model should check the actions?",
+                "You need an API key from the Claude Console (platform.claude.com). A Claude subscription does not "
+                "include it, and every check costs a little. Prices: claude.com/pricing",
+                "Claude models return no scores. A later page asks whether their yes is enough for you.",
+            ),
+            [
+                *(Option(name, name) for name in CLAUDE_MODELS),
+                Option(":type", "Another Claude model", "type its name", OTHER),
+            ],
+            ":type" if saved and saved not in CLAUDE_MODELS else saved or None,
+        )
+        if choice != ":type":
+            state.draft["supervisor_model"] = choice
+            return "key"
     state.draft["supervisor_model"] = ui.text(
         state.screen(1, "Which model should check the actions?", "Type its name exactly as the service lists it."),
-        state.draft.get("supervisor_model", ""),
+        saved,
     )
     return "key"
 
@@ -462,29 +514,33 @@ def key_page(state):
 
 
 def test_online(state):
-    """Ask the service for one review in each answer format until one works.
+    """Ask the service for one review in each answer format until one works, first with scores and then without.
     Returns (format, whether it returned usable scores) or raises with the reason."""
     from .supervisor import messages_for
 
-    config, env = {**state.draft, "supervisor_approval_mode": "auto"}, dict(os.environ)
+    config, env = dict(state.draft), dict(os.environ)
     if config.get("supervisor_credential_ref") in state.secrets:
         env["SETUP_REVIEWER_KEY"] = state.secrets[config["supervisor_credential_ref"]]
         config.update(supervisor_credential_ref="", supervisor_key_env="SETUP_REVIEWER_KEY")
     batch = {"actions": [{"name": "Read", "arguments": {"file_path": "README.md"}}]}
 
-    async def attempt(output_format):
+    async def attempt(output_format, mode):
         async with httpx.AsyncClient(mounts=DIRECT) as client:
-            reviewer = create_reviewer(client, {**config, "supervisor_format": output_format}, env=env)
+            # Mode auto asks the service for scores, mode ask does not. The trust of an earlier test does not count.
+            tried = {"supervisor_format": output_format, "supervisor_approval_mode": mode}
+            reviewer = create_reviewer(client, {**config, **tried, "supervisor_trust_unscored": ""}, env=env)
             return await reviewer.review(messages_for("setup-test", Policy.load(None, None), [], batch))
 
     reason = ""
-    for output_format in ("json_schema", "json_object", "text"):
-        result = asyncio.run(attempt(output_format))
+    formats = ("json_schema", "json_object", "text")
+    attempts = [(output_format, mode) for mode in ("auto", "ask") for output_format in formats]
+    for output_format, mode in attempts if config["supervisor_provider"] != "anthropic" else [("text", "ask")]:
+        result = asyncio.run(attempt(output_format, mode))
         if result.recommendation is not None:
             return output_format, result.pass_score is not None
         reason = result.reason
         if "HTTP 400" not in reason and "HTTP 422" not in reason:
-            break  # Only a rejected request can be caused by the answer format.
+            break  # Only a rejected request can be caused by the answer format or by asking for scores.
     raise FirewallError("The test did not work. " + reason)
 
 
@@ -513,15 +569,25 @@ def test_page(state):
                 if missing
                 else []
             ),
-            "The test sends a tiny made-up example, at most three times. It shows whether your key and model work, and "
-            "whether the service returns the scores that let confident actions run without asking you.",
+            "The test sends a tiny made-up example, usually once and at most six times. It shows whether your key and "
+            "model work"
+            + (
+                "."
+                if state.draft.get("supervisor_provider") == "anthropic"
+                else ", and whether the service returns scores that say how sure the model is."
+            ),
         ),
         [
             Option("test", "Send the test", "The service may charge a tiny amount."),
             Option(
                 "skip",
                 "Skip it",
-                "You will find out when you start working. Without scores, you are asked about every action.",
+                "You will find out when you start working."
+                + (
+                    ""
+                    if state.draft.get("supervisor_provider") == "anthropic"
+                    else " Without scores, you are asked about every action."
+                ),
             ),
         ],
     )
@@ -539,12 +605,16 @@ def test_page(state):
                 (
                     "It returns scores, so actions the model is confident about can run without asking you."
                     if state.scores
-                    else "It does not return scores, so the firewall will ask you about every action this model checks."
+                    else "It says yes or no, but returns no score for how sure it is. "
+                    + ("The next page asks" if state.overview else "A later page asks")
+                    + " whether its yes is enough for you."
                 ),
             ),
             [Option(True, "Continue")],
             True,
         )
+    if state.overview and unscored(state) and not trusts_unscored(state.draft):
+        return "mode"  # The model is new, so an earlier answer about when to ask does not fit it.
     return state.then("packs")
 
 
@@ -560,7 +630,9 @@ def packs_page(state):
         state.screen(
             2,
             "What may always run, and what must never run?",
-            "Rules come first; the model checks everything else. What the marked pack covers is shown below the list.",
+            "Rules come first; "
+            + ("the model checks" if state.model_used() else "you are asked about")
+            + " everything else. What the marked pack covers is shown below the list.",
         ),
         [Option(name, pack["title"], group=pack["group"], detail=pack["exact"]) for name, pack in PACKS.items()],
         recommended_packs() if first else current,
@@ -613,6 +685,8 @@ def describe_rule(shape, tools):
         return f"{where} on files named: {', '.join(path['names'])}"
     if path:
         return f"{where} inside the project"
+    if len(tools) == 2 and tools[0].startswith("mcp__") and server_pattern(tools[0]):
+        return f"every tool of the MCP server {tools[0][5:-3]}"
     for key in ("arguments", "constraints"):
         if key in shape:
             return f"{where} with {json.dumps(shape[key])}"
@@ -641,7 +715,7 @@ def own_rules_page(state):
         "done",
     )
     if choice == "done":
-        return state.then("policy")
+        return state.then("policy") if state.model_used() else "save"
     {"add": add_rule, "remove": remove_rule, "try": try_action, "file": use_rules_file}[choice](state)
     return "own_rules"
 
@@ -669,8 +743,8 @@ def add_rule(state):
         follow_up(2, "What should the rule do?"),
         [
             Option("allow", EFFECTS["allow"], "without asking you or the model"),
-            Option("ask", EFFECTS["ask"], "even if another rule would run it"),
-            Option("confirm", EFFECTS["confirm"], "the model is not used"),
+            *([Option("ask", EFFECTS["ask"], "even if another rule would run it")] if state.model_used() else []),
+            Option("confirm", EFFECTS["confirm"], "the model is not used" if state.model_used() else ""),
             Option("deny", EFFECTS["deny"], "not even if you ask for it"),
         ],
     )
@@ -683,6 +757,7 @@ def add_rule(state):
             Option("pattern", "Shell commands that match a pattern", "regular expression"),
             Option("names", "Reading files with certain names", "*.sqlite, notes.txt"),
             Option("tool", "Every use of one tool, by its exact name", "WebFetch"),
+            Option("server", "Every tool of one MCP server", "github"),
             Option("json", "One tool with exact arguments, as JSON", "for experts"),
         ],
     )
@@ -724,6 +799,14 @@ def add_rule(state):
         names = inner(ui.text, follow_up(2, "Which file names?", "Separate them with commas. * matches anything."))
         tools = (*READ_TOOLS, "Grep", "grep")
         shape["path"] = {"names": [name.strip() for name in names.split(",") if name.strip()]}
+    elif kind == "server":
+        tools = server_patterns(
+            inner(
+                ui.text,
+                follow_up(2, "What is the MCP server called?", "The name you gave it in your agent, such as github."),
+                check=lambda value: None if re.search(r"[A-Za-z0-9]", value) else "Type the name of the server.",
+            )
+        )
     else:
         tools = (
             inner(
@@ -782,7 +865,7 @@ def try_action(state):
     meaning = {
         "DENY": "It would be blocked.",
         "CONFIRM": "You would be asked.",
-        "REVIEW": "The model would check it.",
+        "REVIEW": "The model would check it." if state.model_used() else "No rule covers it, so you would be asked.",
         "ALLOW": "It would run without a check.",
     }[outcome]
     inner(ui.menu, follow_up(2, meaning, "   " + command), [Option(True, "Continue")], True)
@@ -880,22 +963,79 @@ def policy_page(state):
 # 4. When to ask ----------------------------------------------------------------------------------
 
 
-def mode_page(state):
-    if state.online() and state.scores is False:
-        # Both answers would do the same, so there is nothing to choose and no score limit to set.
-        ui.menu(
-            state.screen(
-                4,
-                "The firewall will ask you every time",
-                "Confident actions can run on their own only when the model returns a score. The one you tested returns "
-                "none, so you decide about every action it checks, with its opinion in front of you.",
-                "To change this later, choose another model and test it, then change when the firewall asks you.",
+def unscored(state):
+    """Whether the chosen model is known to return no scores."""
+    return state.online() and (
+        state.draft.get("supervisor_provider") == "anthropic"
+        or state.scores is False
+        or (state.scores is None and trusts_unscored(state.draft))
+    )
+
+
+def unscored_page(state):
+    """For a model that only says yes or no: whether its yes is enough. There is no score limit to set."""
+    draft = state.draft
+    choice = ui.menu(
+        state.screen(
+            4,
+            "This model only says yes or no. Is its yes enough?",
+            f"{draft.get('supervisor_model')} does not say how sure it is, so an unsure yes looks the same as a sure "
+            "one. When it says no, or gives no clear answer, you are always asked.",
+            "This answer counts only for this model at this address. If you change either, you are asked again.",
+        ),
+        [
+            Option(
+                "trust",
+                "Yes, run what it says yes to",
+                "Fewer interruptions. When the model is wrong, something you would have refused runs without a "
+                "question. Choose this only for a model you trust.",
             ),
-            [Option(True, "Continue")],
-            True,
-        )
-        state.draft["supervisor_approval_mode"] = "ask"
-        return state.then("size")
+            Option(
+                "ask",
+                "No, ask me about every action it checks",
+                "You decide each time, with the model's opinion in front of you. Expect many questions.",
+            ),
+        ],
+        "trust" if trusts_unscored(draft) else "ask" if draft.get("supervisor_approval_mode") == "ask" else None,
+    )
+    draft["supervisor_approval_mode"] = "auto" if choice == "trust" else "ask"
+    draft["supervisor_trust_unscored"] = trust_binding(draft) if choice == "trust" else ""
+    return after_mode(state)
+
+
+def after_mode(state):
+    """Whether the model may judge MCP tools matters only when some of its answers are enough."""
+    if state.draft.get("supervisor_approval_mode") == "auto":
+        return "mcp"
+    return state.then("size")
+
+
+def mcp_page(state):
+    state.draft["supervisor_mcp_tools"] = ui.menu(
+        state.screen(
+            4,
+            "Who should decide about MCP tools?",
+            "MCP servers connect your agent to other things, such as GitHub, a browser or a database. The firewall "
+            "does not know what their tools do; it sees only the name and the exact input of each use.",
+            "Rules come first here too: you can always run, always ask about or never run all tools of one server. "
+            "If you use no MCP servers, either answer is fine.",
+        ),
+        [
+            Option("ask", "Ask me about each use", "You decide every time, unless a rule decides."),
+            Option(
+                "model",
+                "Let the model decide, as for other actions",
+                "Fewer questions. The model can only guess from the name and the input what a tool will do.",
+            ),
+        ],
+        state.draft.get("supervisor_mcp_tools") or None,
+    )
+    return state.then("size")
+
+
+def mode_page(state):
+    if unscored(state):
+        return unscored_page(state)
     mode = ui.menu(
         state.screen(
             4,
@@ -918,6 +1058,7 @@ def mode_page(state):
         state.draft.get("supervisor_approval_mode"),
     )
     state.draft["supervisor_approval_mode"] = mode
+    state.draft["supervisor_trust_unscored"] = ""
     return "gate" if mode == "auto" else state.then("size")
 
 
@@ -958,7 +1099,7 @@ def gate_page(state):
 
         choice = inner(ui.text, follow_up(4, "Which limit?", "A number from 0.5 up to 1, such as 0.9."), check=check)
     state.draft["supervisor_pass_gate"] = str(pass_gate(choice))
-    return state.then("size")
+    return after_mode(state)
 
 
 # 5. Session size ---------------------------------------------------------------------------------
@@ -1024,17 +1165,36 @@ def overview(state):
         label: sum(PACKS[name]["group"].startswith(label) for name in packs)
         for label in ("Always run", "Never run", "Always ask")
     }
+    if not state.model_used():
+        place = ""
     size = input_token_limit(draft.get("supervisor_context_limit"))
     own = f"rules of your own: {len(own_rules(state.rules))}"
     tested = {None: "not now", True: "works, returns scores", False: "works, returns no scores"}[state.scores]
     return [
         ("Agents", ", ".join(AGENTS[name] for name in state.agents) or "none found yet"),
-        ("Checked by", f"{draft.get('supervisor_model') or 'not chosen'}, {place}"),
+        (
+            "Checked by",
+            f"{draft.get('supervisor_model') or 'not chosen'}, {place}"
+            if state.model_used()
+            else "no model, only your rules",
+        ),
         *([("API key", key_source(state)), ("Tested", tested)] if state.online() else []),
         ("Packs", ", ".join([*(f"{label.lower()}: {count}" for label, count in counts.items() if count), own])),
-        ("Policy", (state.policy.strip().splitlines() or ["empty"])[0].lstrip("# ") + " ..."),
+        *(
+            [("Policy", (state.policy.strip().splitlines() or ["empty"])[0].lstrip("# ") + " ...")]
+            if state.model_used()
+            else []
+        ),
         ("Asks you", when_it_asks(draft)),
-        ("Session", f"{size // 1024}K tokens. Recorded on this computer, unencrypted."),
+        *(
+            [("MCP tools", "the model decides" if draft.get("supervisor_mcp_tools") == "model" else "it asks you")]
+            if state.model_used() and draft.get("supervisor_approval_mode") == "auto"
+            else []
+        ),
+        (
+            "Session",
+            (f"{size // 1024}K tokens. " if state.model_used() else "") + "Recorded on this computer, unencrypted.",
+        ),
     ]
 
 
@@ -1051,9 +1211,15 @@ def save_page(state):
             Option("save", "Save"),
             Option("where", "Change who checks the actions"),
             Option("packs", "Change what always runs and never runs"),
-            Option("policy", "Change the policy"),
-            Option("mode", "Change when it asks me"),
-            Option("size", "Change the session size"),
+            *(
+                [
+                    Option("policy", "Change the policy"),
+                    Option("mode", "Change when it asks me"),
+                    Option("size", "Change the session size"),
+                ]
+                if state.model_used()
+                else []
+            ),
             Option("quit", "Quit without saving"),
         ],
         "save",
@@ -1061,7 +1227,7 @@ def save_page(state):
     if choice == "quit":
         raise KeyboardInterrupt
     if choice == "save":
-        if not state.draft.get("supervisor_model"):
+        if state.model_used() and not state.draft.get("supervisor_model"):
             raise FirewallError("Choose who checks the actions first.")
         return None
     state.overview = True
@@ -1084,6 +1250,7 @@ PAGES = {
     "policy": policy_page,
     "mode": mode_page,
     "gate": gate_page,
+    "mcp": mcp_page,
     "size": size_page,
     "save": save_page,
 }
@@ -1159,6 +1326,8 @@ def wizard(*, review=False):
 
 def save(state):
     draft, original = state.draft, state.original
+    if not trusts_unscored(draft):
+        draft["supervisor_trust_unscored"] = ""  # It was about another model.
     draft.pop("harnesses", None)  # 0.1.0 stored a choice of agents that had no effect.
     for name in AGENTS:
         draft[name + "_path"] = state.agents.get(name, "")
@@ -1272,8 +1441,12 @@ def resume_choice(kept, newer):
         (label, describe(kept), describe(newer))
         for label, describe in (
             ("Asks you", when_it_asks),
-            ("Model", lambda config: str(config.get("supervisor_model") or "")),
-            ("Address", lambda config: str(config.get("supervisor_url") or "")),
+            (
+                "MCP tools",
+                lambda config: "the model decides" if config.get("supervisor_mcp_tools") == "model" else "ask you",
+            ),
+            ("Model", lambda config: str(config.get("supervisor_model") or "none")),
+            ("Address", lambda config: str(config.get("supervisor_url") or "none")),
             ("API key", key),
             ("Session", size),
             ("Rules", lambda config: str(config.get("rules") or "none")),

@@ -118,7 +118,7 @@ def choices(monkeypatch, picks):
 
 def test_setup_asks_for_the_limit_only_when_confident_actions_may_run(monkeypatch, tmp_path):
     isolate(monkeypatch, tmp_path)
-    auto = [("When should", "auto"), ("How sure", ":other"), ("Which limit", "0.88")]
+    auto = [("When should", "auto"), ("How sure", ":other"), ("Which limit", "0.88"), ("MCP tools", "ask")]
     saved, seen = run_setup(monkeypatch, [*LOCAL, *RULES, REST[0], *auto, *REST[2:]])
     assert saved["supervisor_approval_mode"] == "auto" and saved["supervisor_pass_gate"] == "0.88"
     notes = {option.value: option.note for option in seen.last("How sure")["options"]}

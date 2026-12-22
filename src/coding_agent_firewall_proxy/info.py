@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from . import __version__
 from .contracts import FirewallError, input_token_limit
 from .reviewers.factory import DEFAULT_KEY_ENVIRONMENT, base_settings, create_reviewer, extra_settings
-from .settings import FIELDS, config_directory, launch_defaults, load_settings, when_it_asks
+from .settings import FIELDS, config_directory, launch_defaults, load_settings, is_online, when_it_asks
 
 
 def row(label, value):
@@ -23,7 +23,7 @@ def location(value):
 
 
 def key_source(config):
-    if config["supervisor_provider"] == "ollama":
+    if not is_online(config):
         return "not needed for a model on this computer"
     if config.get("supervisor_credential_ref"):
         return "your operating system's password store"
@@ -49,12 +49,15 @@ def main(argv):
         row("Rules", location(getattr(args, "rules", None)))
         row("Policy", location(getattr(args, "policy", None)))
         print()
-        row("Model", config["supervisor_model"])
-        row("Address", config["supervisor_url"])
-        row("API key", key_source(config))
+        if config["supervisor_provider"] == "none":
+            row("Model", "none, your rules decide")
+        else:
+            row("Model", config["supervisor_model"])
+            row("Address", config["supervisor_url"])
+            row("API key", key_source(config))
+            size = input_token_limit(config.get("supervisor_context_limit"))
+            row("Session size", f"{size // 1024}K tokens")
         row("Asks you", when_it_asks(config))
-        size = input_token_limit(config.get("supervisor_context_limit"))
-        row("Session size", f"{size // 1024}K tokens")
         for variable in FIELDS.values():
             if variable in os.environ:
                 print(f"  {variable} in your environment overrides the saved value")
