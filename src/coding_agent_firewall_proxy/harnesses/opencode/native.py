@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from functools import cached_property
 import re
 import time
 import uuid
@@ -10,8 +11,7 @@ from pathlib import Path
 from ..components import subagents
 from ..components.approval_text import form_details, headline
 from ..components.messages import UNGUARDED_AGENT_DENIAL
-from ...contracts import REVIEW_TIMEOUT_SECONDS, Action, CancelReason, FirewallError, digest, dumps, loads
-from ...reviewing import ReviewService, approval_feedback
+from ...contracts import REVIEW_TIMEOUT_SECONDS, Action, CancelReason, FirewallError, digest, dumps, fingerprint, loads
 from ...rules import Policy, read_small
 from ...settings import FIELDS, atomic_write
 from ...state import Store
@@ -101,8 +101,8 @@ def agent_of(event):
 
 
 class NativeAdapter:
-    def __init__(self, config, native_id, supervisor):
-        self.config = config
+    def __init__(self, config, native_id, supervisor=None):
+        self.config, self.supervisor = config, supervisor
         self.directory = session_directory(config, native_id)
         self.session = "oc_" + digest(native_id)[:32]
         self.store = Store(self.directory / "sessions.sqlite3", timeout=2)
@@ -110,7 +110,12 @@ class NativeAdapter:
             save_session_settings(config, native_id)
             self.store.select(self.session, create=True)
         self.store.bind_harness(self.session, "opencode-native", native_id)
-        self.reviewer = ReviewService(supervisor, self.store, self.policy)
+
+    @cached_property
+    def reviewer(self):
+        from ...reviewing import ReviewService  # Slow to load, and most events need no reviewer.
+
+        return ReviewService(self.supervisor, self.store, self.policy)
 
     def close(self):
         self.store.close()
@@ -168,6 +173,10 @@ class NativeAdapter:
         self.store.check_storage(self.session)
 
     async def process(self, event):
+        return await self.review(event) if event.get("operation") == "review" else self.record(event)
+
+    def record(self, event):
+        """Every operation except a review: without a model and without waiting."""
         operation = event.get("operation")
         agent = agent_of(event)
         if operation == "subagent":
@@ -266,24 +275,33 @@ class NativeAdapter:
         if operation == "result":
             action = action_for(event)
             released = action.record() in self.store.released(self.session, action.call_id)
+            content_hash, size = fingerprint(event.get("result"))
             self.store.event(
                 self.session,
                 "result" if released else "unmatched_result",
                 {
                     "call_id": action.call_id,
-                    "content_hash": digest(event.get("result")),
+                    "content_hash": content_hash,
                     "metadata": {
                         "reported_by": "opencode_execute_after",
                         "execution": event.get("status"),
                         "success": "unknown",
-                        "bytes": len(dumps(event.get("result")).encode()),
+                        "bytes": size,
                     },
                 },
             )
             self.store.check_storage(self.session)
             return {"effect": "allow"}
-        if operation != "review":
-            raise FirewallError("Unsupported native OpenCode event.")
+        raise FirewallError("Unsupported native OpenCode event.")
+
+    async def review(self, event):
+        """Check a proposed action: rules first, then, when they do not decide, the model or the user."""
+        result, proposal = self.propose(event)
+        return result if proposal is None else await self.judge(event, proposal)
+
+    def propose(self, event):
+        """Record the action and let the rules decide it: (result, None), or (None, what judge() needs)."""
+        agent = agent_of(event)
         action = action_for(event)
         with self.store.transaction():
             user = self.latest()
@@ -317,7 +335,9 @@ class NativeAdapter:
                 reason = subagents.check_call(self.store, self.session, agent["id"], user["seq"], "opencode")
             if reason:
                 self.store.event(self.session, "denied", {"batch": batch["id"], "reason": reason})
-                return {"effect": "deny", "reason": reason}
+                return {"effect": "deny", "reason": reason}, None
+        if outcome == "ALLOW":
+            return self.conclude(event, action, batch, None), None
         reviewed = {
             # Who proposed the action is for the journal and the form; the reviewer's input is unchanged.
             **{key: value for key, value in batch.items() if key not in ("agent_id", "agent_type")},
@@ -333,9 +353,14 @@ class NativeAdapter:
             ],
             "fixed_allow_call_ids": [],
         }
-        history = self.store.supervisor_compact_history(self.session)
+        # What the model reads about the session; a rule decides without it.
+        history = self.store.supervisor_compact_history(self.session) if outcome == "REVIEW" else []
         # The current proposal already has its explicit CURRENT_BATCH slot.
         history = [e for e in history if not (e.get("kind") == "action" and e.get("batch") == batch["id"])]
+        return None, (action, batch, outcome, policy, history, reviewed)
+
+    async def judge(self, event, proposal):
+        action, batch, outcome, policy, history, reviewed = proposal
         review = await self.reviewer.judge(
             self.session,
             outcome,
@@ -345,14 +370,20 @@ class NativeAdapter:
             reviewed,
             timeout=self.config.get("review_timeout", REVIEW_TIMEOUT_SECONDS),
         )
+        return self.conclude(event, action, batch, review)
+
+    def conclude(self, event, action, batch, review):
+        """Release the action or save the question for the user. ``review`` is None when a rule allowed it."""
         with self.store.transaction():
-            if self.latest()["seq"] != user["seq"] or self.policy().version != policy.version:
+            if self.latest()["seq"] != batch["submission"] or self.policy().version != batch["policy"]:
                 raise FirewallError("User instruction or policy changed during review; no action released.")
             if review is None or review.auto_pass:
                 self.release(batch, "rules" if review is None else "supervisor")
                 return {"effect": "allow"}
             # OpenCode withholds the tool if its hook throws, so an unlimited
             # wait (approval_timeout None) cannot release a tool by timing out.
+            from ...reviewing import approval_feedback
+
             timeout = self.config.get("approval_timeout")
             pending = {
                 **batch,

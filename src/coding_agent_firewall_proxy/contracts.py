@@ -107,6 +107,12 @@ def digest(value: Any) -> str:
     return hashlib.sha256(dumps(value).encode()).hexdigest()
 
 
+def fingerprint(value: Any) -> tuple[str, int]:
+    """The digest of a value and its size in bytes, from one serialization."""
+    encoded = dumps(value).encode()
+    return hashlib.sha256(encoded).hexdigest(), len(encoded)
+
+
 def loads(value: str | bytes) -> Any:
     def pairs(items):
         result = {}
@@ -119,11 +125,12 @@ def loads(value: str | bytes) -> Any:
     def constant(_):
         raise FirewallError("Non-finite JSON numbers are not supported.")
 
+    def number(text):
+        found = float(text)
+        return found if math.isfinite(found) else constant(text)  # Also finite-looking literals such as 1e999.
+
     try:
-        result = json.loads(value, object_pairs_hook=pairs, parse_constant=constant)
-        # Also catches finite-looking literals such as 1e999 which overflow.
-        dumps(result)
-        return result
+        return json.loads(value, object_pairs_hook=pairs, parse_constant=constant, parse_float=number)
     except (ValueError, TypeError, UnicodeError, RecursionError) as exc:
         raise FirewallError("Invalid or excessively nested JSON.") from exc
 

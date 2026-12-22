@@ -228,9 +228,9 @@ def test_native_http_activity_is_recorded_without_private_payloads(config, monke
     adapter = HookAdapter(config, Reviewer())
     asyncio.run(prompt(adapter, config, "PRIVATE_PROMPT_CANARY"))
     adapter.close()
-    real_client = hooks.httpx.AsyncClient
+    real_client = httpx.AsyncClient
     monkeypatch.setattr(
-        hooks.httpx,
+        httpx,
         "AsyncClient",
         lambda **_: real_client(
             transport=httpx.MockTransport(

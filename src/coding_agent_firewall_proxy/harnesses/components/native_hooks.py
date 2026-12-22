@@ -10,17 +10,17 @@ No subscription HTTP, credentials, transcript scraping or tool execution lives h
 
 from __future__ import annotations
 
-import asyncio
 from contextlib import ExitStack, asynccontextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
+from functools import cached_property
 import math
 import os
 from pathlib import Path
 import sys
 import time
 import uuid
-
-import httpx
+import weakref
 
 from . import subagents
 from .messages import MIXED_AGENT_PROMPT, UNGUARDED_AGENT_DENIAL
@@ -33,13 +33,15 @@ from ...contracts import (
     MAX_BODY,
     digest,
     dumps,
+    fingerprint,
     loads,
 )
-from ...reviewing import ReviewService, approval_feedback
 from ...rules import Policy, read_small
 from ...state import Store
-from ...supervisor import current_instruction
 from ...tool_effects import delegation_contract, delegation_names, review_batch, runs_elsewhere
+
+# asyncio, the reviewer and its HTTP client take most of the time a process needs to start. Most events are only
+# written down by a short-lived process, so these modules are imported where an action is checked.
 
 # A timed-out Codex PreToolUse hook lets the tool run, so every firewall wait
 # ends with an explicit decision BEFORE the native timeout: the review callback
@@ -245,7 +247,7 @@ def binding_for(data):
 
 
 class HookAdapter:
-    def __init__(self, config, supervisor, confirm=None, profile=None, *, two_step=False):
+    def __init__(self, config, supervisor=None, confirm=None, profile=None, *, two_step=False):
         self.config, self.supervisor = config, supervisor
         self.profile = profile or profile_for(config)
         self.confirm = confirm
@@ -257,7 +259,12 @@ class HookAdapter:
         if self.store.selected != self.session:
             self.store.close()
             raise FirewallError("Hook journal selection does not match the operator launch.")
-        self.reviewer = ReviewService(supervisor, self.store, self.policy)
+
+    @cached_property
+    def reviewer(self):
+        from ...reviewing import ReviewService
+
+        return ReviewService(self.supervisor, self.store, self.policy)
 
     def close(self):
         self.store.close()
@@ -320,6 +327,8 @@ class HookAdapter:
 
     @asynccontextmanager
     async def tool_slot(self):
+        import asyncio
+
         from .locking import run_lock
 
         # Queued tools wait behind a pending approval; the callback limit still
@@ -366,6 +375,12 @@ class HookAdapter:
                             if pending and pending["id"] == expected["id"]:
                                 self.cancel_pending(CancelReason.CALLBACK_INTERRUPTED)
                     raise
+        return self.record(data)
+
+    def record(self, data):
+        """Every event except PreToolUse: only written to the journal, without a model and without waiting."""
+        data = normalize(self.profile, data)
+        event = data.get("hook_event_name")
         with self.store.transaction():
             agent = self.bind(data)
             self.expire_pending()
@@ -446,16 +461,16 @@ class HookAdapter:
                     a["arguments"] == action.arguments and a["name"] == action.name
                     for a in self.store.released(self.session, action.call_id)
                 )
-                output = data.get("tool_response")
+                content_hash, size = fingerprint(data.get("tool_response"))
                 self.store.event(
                     self.session,
                     "result" if released else "unmatched_result",
                     {
                         "call_id": action.call_id,
-                        "content_hash": digest(output),
+                        "content_hash": content_hash,
                         "metadata": {
                             "reported_by": "native_PostToolUse",
-                            "bytes": len(dumps(output).encode()),
+                            "bytes": size,
                             "execution": "reported_completed",
                             "success": "unknown",
                         },
@@ -487,7 +502,6 @@ class HookAdapter:
                 return self.decision(
                     "PreToolUse", False, "The firewall reviewer is an internal hook, not a coding-model tool."
                 )
-            history = self.store.supervisor_compact_history(self.session)
             user = self.last_submission()
             if user and user["seq"] != expected_submission:
                 return self.decision(
@@ -501,7 +515,7 @@ class HookAdapter:
                     and user["data"].get("turn_id") != data["turn_id"]
                     and not subagents.continues(self.store, self.session, data["turn_id"], user["seq"])
                 )
-                or current_instruction(history) is None
+                or not self.store.has_instruction(self.session)
             ):
                 raise FirewallError("No current native user instruction was recorded; no action approved.")
             journal = self.store.history(self.session)
@@ -534,6 +548,8 @@ class HookAdapter:
                 if isinstance(kind, str) and kind:
                     batch["agent_type"] = kind[:256]
             started = subagents.known(self.store, self.session)
+            # What the model reads about the session, without this proposal. A rule decides without it.
+            history = self.store.supervisor_compact_history(self.session) if outcome == "REVIEW" else []
             self.store.event(self.session, "proposed", batch)
             if outcome == "DENY":
                 self.store.event(self.session, "denied", {"batch": batch["id"], "reason": "deterministic DENY"})
@@ -582,6 +598,8 @@ class HookAdapter:
                 self.release(batch, "rules" if review is None else "supervisor")
                 self.store.check_storage(self.session)
                 return self.decision("PreToolUse", True, "Firewall approved this tool; native permissions still apply.")
+            from ...reviewing import approval_feedback
+
             pending = {
                 **batch,
                 "binding": binding_for(data),
@@ -618,6 +636,8 @@ class HookAdapter:
 
     async def wait_for_open_approval(self, data):
         """Another tool waits while a two-step approval is open; the same call again means it was abandoned."""
+        import asyncio
+
         while True:
             with self.store.transaction():
                 self.expire_pending()
@@ -683,6 +703,8 @@ class HookAdapter:
             return self.finish(pending, outcome)
 
     async def await_confirmation(self, expected):
+        import asyncio
+
         async def ask():
             if self.confirm is None:
                 raise FirewallError("Native confirmation transport is unavailable.")
@@ -750,53 +772,102 @@ def load_config(path):
     return config
 
 
-async def callback(config, expected_event, data, *, confirm=None, two_step=False, answer=None):
-    from ...reviewers.factory import create_reviewer
-    from ...reviewers.http import DIRECT, safe_route
-
+def _expected(config, expected_event, data):
+    """(profile, data) of an event that is the one this callback was configured for."""
     profile = profile_for(config)
     data = normalize(profile, data)
     if not isinstance(data, dict) or data.get("hook_event_name") != expected_event:
         raise FirewallError("Native hook event differs from the configured callback.")
-    async with httpx.AsyncClient(mounts=DIRECT) as client:
-        reviewer = create_reviewer(client, config)
-        adapter = HookAdapter(config, reviewer, confirm, profile, two_step=two_step)
+    return profile, data
 
-        async def response_seen(response):
+
+def _started(adapter, event, data):
+    metadata = {key: data[key] for key in ("turn_id", "tool_name", "tool_use_id", "agent_id") if key in data}
+    adapter.activity("started", event=event, **metadata)
+    return metadata
+
+
+def _finished(adapter, event, result, metadata):
+    native = result.get("hookSpecificOutput", {})
+    denied = (
+        result.get("decision") == "block"
+        or native.get("permissionDecision") == "deny"
+        or native.get("decision", {}).get("behavior") == "deny"
+    )
+    adapter.activity("denied" if denied else "completed", event=event, **metadata)
+    return result
+
+
+def record_event(config, event, data):
+    """One lifecycle event, from its arrival to its journal entries. No model, no network."""
+    profile, data = _expected(config, event, data)
+    adapter = HookAdapter(config, profile=profile)
+    try:
+        metadata = _started(adapter, event, data)
+        return _finished(adapter, event, adapter.record(data), metadata)
+    except Exception as exc:
+        adapter.activity("technical_refusal", event=event, error=type(exc).__name__)
+        raise
+    finally:
+        adapter.close()
+
+
+# event loop -> {configuration: reviewer}. The review server of a session checks every action in one loop, so the
+# reviewer, its tokenizer and its connection are made once per session. What it knows about the model is confirmed
+# again before every review; the session, the rules and the policy are read again for every action.
+_REVIEWERS = weakref.WeakKeyDictionary()
+_CHECKING = ContextVar("the adapter whose action is being checked")
+
+
+def session_reviewer(config):
+    import asyncio
+
+    import httpx
+
+    from ...reviewers.factory import create_reviewer
+    from ...reviewers.http import DIRECT, safe_route
+
+    async def response_seen(response):
+        adapter = _CHECKING.get(None)
+        if adapter is not None:
             route = safe_route(response.request.url.path)
             adapter.activity(
                 "supervisor_http", method=response.request.method, path=route, status_code=response.status_code
             )
 
+    reviewers = _REVIEWERS.setdefault(asyncio.get_running_loop(), {})
+    key = dumps(config)
+    if key not in reviewers:
+        # An online service is often asked again only after the agent has thought for a while.
+        client = httpx.AsyncClient(mounts=DIRECT, limits=httpx.Limits(keepalive_expiry=60))
         client.event_hooks["response"] = [response_seen]
-        try:
-            metadata = {key: data[key] for key in ("turn_id", "tool_name", "tool_use_id", "agent_id") if key in data}
-            adapter.activity("started", event=expected_event, **metadata)
-            # Lifecycle command hooks keep their short native timeouts; only the
-            # PreToolUse review (an MCP tool hook) can wait for the user.
-            limit = (
-                2
-                if expected_event in ("Interrupt", "PostModelRequest")
-                else CALLBACK_LIMIT
-                if expected_event == "PreToolUse"
-                else 220
-            )
-            result = await asyncio.wait_for(adapter.process(data, answer=answer), limit)
-            if isinstance(result, InputRequired):
-                adapter.activity("input_required", event=expected_event, **metadata)
-                return result
-            denied = (
-                result.get("decision") == "block"
-                or result.get("hookSpecificOutput", {}).get("permissionDecision") == "deny"
-                or result.get("hookSpecificOutput", {}).get("decision", {}).get("behavior") == "deny"
-            )
-            adapter.activity("denied" if denied else "completed", event=expected_event, **metadata)
+        reviewers[key] = create_reviewer(client, config)
+    return reviewers[key]
+
+
+async def callback(config, expected_event, data, *, confirm=None, two_step=False, answer=None):
+    if expected_event != "PreToolUse":
+        return record_event(config, expected_event, data)
+    import asyncio
+
+    profile, data = _expected(config, expected_event, data)
+    reviewer = session_reviewer(config) if answer is None else None  # An answer needs no model.
+    adapter = HookAdapter(config, reviewer, confirm, profile, two_step=two_step)
+    checking = _CHECKING.set(adapter)
+    try:
+        metadata = _started(adapter, expected_event, data)
+        # Only this review (an MCP tool hook) can wait for the user.
+        result = await asyncio.wait_for(adapter.process(data, answer=answer), CALLBACK_LIMIT)
+        if isinstance(result, InputRequired):
+            adapter.activity("input_required", event=expected_event, **metadata)
             return result
-        except Exception as exc:
-            adapter.activity("technical_refusal", event=expected_event, error=type(exc).__name__)
-            raise
-        finally:
-            adapter.close()
+        return _finished(adapter, expected_event, result, metadata)
+    except Exception as exc:
+        adapter.activity("technical_refusal", event=expected_event, error=type(exc).__name__)
+        raise
+    finally:
+        _CHECKING.reset(checking)
+        adapter.close()
 
 
 def run_callback(args):
@@ -809,7 +880,13 @@ def run_callback(args):
         raw = sys.stdin.buffer.read(MAX_BODY + 1)
         if len(raw) > MAX_BODY:
             raise FirewallError("Native hook input exceeded the body limit.")
-        result = asyncio.run(callback(config, args.event, loads(raw)))
+        data = loads(raw)
+        if args.event == "PreToolUse":
+            import asyncio
+
+            result = asyncio.run(callback(config, args.event, data))
+        else:
+            result = record_event(config, args.event, data)
     except Exception as exc:
         # A *handled* error is converted to a supported denial. An interpreter
         # crash/kill, missing executable, or native timeout is up to the

@@ -10,7 +10,6 @@ import time
 
 from .approval_text import form_details, headline, printable
 from .hook_sessions import list_sessions
-from .live_view import follow
 from .native_hooks import load_config, run_callback
 from ...contracts import FirewallError, dumps
 from ...state import Store
@@ -97,6 +96,8 @@ def status_command(args, *, default_root, harness="codex-hooks"):
                     if not args.firewall_session or row["session"] == args.firewall_session
                 ]
             return [(Path(directory) / "sessions.sqlite3", name, folder) for directory, name, folder in found]
+
+        from .live_view import follow  # The terminal library is slow to load, and hooks never draw anything.
 
         return follow(targets, watch=args.watch)
     seen, summaries = {}, {}

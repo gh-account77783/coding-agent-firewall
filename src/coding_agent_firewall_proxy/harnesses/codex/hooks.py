@@ -7,8 +7,6 @@ import os
 from pathlib import Path
 import shlex
 
-import httpx as httpx  # noqa: F401 - tests patch hooks.httpx.AsyncClient
-
 from .hook_adapter import EVENTS, HOOK_TIMEOUT
 from ..components import hook_cli
 from ..components.hook_cli import (  # noqa: F401 - compatibility exports
