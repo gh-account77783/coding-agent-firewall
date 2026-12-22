@@ -44,7 +44,7 @@ marked pack matches.
 | --- | --- | --- |
 | **Always run, without a check** | | |
 | Reading and finding files inside your project | On | `Read`, `Glob`, `list`, `view_image`, when every path is inside the project. `Grep` is still checked, because results can contain secrets. |
-| To-do lists, plans, and waiting for or stopping subagents | On | `TodoWrite`, `todowrite`, `todoread`, `update_plan`, `SubagentHandback`, and the tools that wait for, list or stop the agent's own subagents and background tasks |
+| To-do lists, plans, and waiting for or stopping subagents | On | `TodoWrite`, `todowrite`, `todoread`, `update_plan`, `SubagentHandback`, `ToolSearch`, and the tools that wait for, list or stop the agent's own subagents and background tasks |
 | Starting subagents | On | Claude Code `Agent` and `Task`; Codex `spawn_agent`, `followup_task`, `send_message`, `send_input`, `resume_agent`; OpenCode `subagent`. Everything a subagent does is [still checked](harnesses.md#subagents). |
 | `git status`, `git diff`, `git log`, `ls`, `dir`, `pwd` | Off | Only as one plain command with common display options and with files inside the project, or as several plain `git status`, `show`, `log` and `diff` commands in a row. Still checked: other options such as `--no-index`, paths outside the project, and names of secret files |
 | `git commit`, with the agent's credit line | Off | Only an ordinary commit with its message, also together with `git add` and a look at the result (`git status`, `show`, `log`, `diff`). Some models ask about the `Co-Authored-By` line that agents add; this pack avoids that. A commit stays on your computer but runs the project's git hooks. `--amend`, `--no-verify`, a push, and messages with special characters are still checked. |

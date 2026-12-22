@@ -28,6 +28,8 @@ More choice in who checks your agent's actions, fewer questions, and faster chec
   decide, the model still gives its reason.
 - **OpenCode uses one lasting firewall process** instead of starting one for every action, so the
   checking model's vocabulary is loaded once. If that process ends, the waiting action is blocked.
+- Claude Code's `ToolSearch`, which only looks up tool descriptions, no longer asks when the pack for
+  to-do lists and plans is ticked. Saved packs are updated.
 - The test in setup also tries requests without scores when a service refuses to give them.
 
 An earlier version cannot read settings saved by this one.
