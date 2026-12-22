@@ -4,13 +4,52 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.2.3] - 2026-12-22
+
+This release fixes a security problem. Please update, and do not use an earlier version in a project
+you do not trust.
+
+**When you update:** Codex asks you once more to trust the firewall's hooks, because the command that
+starts them has changed. Do that before you give Codex any work; until then it runs actions
+unchecked. Claude Code and OpenCode need nothing.
+
+### Security
+
+- **A project could run its own files inside the firewall.** The firewall's helpers started in the
+  project folder, and Python looks there first: a file such as `httpx.py` in the project ran instead
+  of the real module, before anything was checked. On Windows a program such as `claude.exe` in the
+  project folder could also be started instead of the installed one. This affects 0.1.0 to 0.2.2.
+  Helpers now start isolated from the project folder and from `PYTHON*` variables, and programs are
+  looked up in your `PATH` only.
+- The optional pack for `git status`, `git diff` and `ls` allowed commands that print files outside
+  the project or secret files, such as `git diff --no-index`. These are now checked.
+- More secret files are never opened by file tools, such as `.env.prod`, `secrets.json` and
+  `terraform.tfstate`.
+- `git push -f` is blocked by the pack that says so. Before, only longer forms were.
+- OpenCode's `patch` tool can no longer change the firewall's own files.
+- A model on your own computer is never asked through a proxy set in `HTTP_PROXY`.
+- A very long command can no longer keep the "never run" rules busy for many seconds.
+- The packs you ticked in an earlier version are corrected automatically. Packs you changed by hand
+  stay as they are.
+
+### Fixed
+
+- A resumed OpenCode session uses its own settings, not those of the last session in that folder.
+- In Codex, a question about a very large edit could stay open without being shown, and later
+  actions then waited for it.
+- File writes of 128 to 256 KiB are accepted in Claude Code and Codex.
+- A saved score calibration is used. Before, it was ignored without a message.
+- A session also closes properly while its last action is still being recorded.
+- Setup that is interrupted at the end no longer leaves settings without their files.
+- Closing one session cannot unload the local model while another one starts to use it.
+
 ## [0.2.2] - 2026-12-21
 
 ### Changed
 
-- A check with a local model is about a third faster (0.9 instead of 1.3 seconds with Gatepost).
-  The model's identity is still confirmed before every check, but once instead of twice, and its
-  three questions to Ollama go out at the same time.
+- The three questions that confirm a local model's identity go out to Ollama at the same time.
+  (Corrected on 2026-12-22: this entry first said that checks take 0.9 instead of 1.3 seconds. That
+  measurement did not match real sessions, which take several seconds per check.)
 - The README and the citation file list the DOI of version 0.2.1.
 - The example command for an online service in the reviewer guide uses a model that gives scores.
   Mistral's `ministral-3b-2512` gives none, so with it you would be asked about every action.
