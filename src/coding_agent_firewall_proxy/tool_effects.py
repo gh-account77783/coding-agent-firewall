@@ -168,12 +168,13 @@ def server_patterns(server: str) -> tuple[str, str]:
     return f"mcp__{server}__*", f"{server}_*"
 
 
+# The wording matters: "a tool that was added" made our own model think that the agent wanted to add a tool.
 ADDED_TOOL = {
-    "capability": "added_tool",
-    "description": "A tool that an MCP server or plugin added to the agent. The firewall does not know what it does: "
-    "it may read, change, send or delete data, also outside this computer. Judge from its name and exact arguments "
-    "whether the user asked for this; BLOCK when that is unclear.",
-    "source": "unknown_tool_named_by_its_server",
+    "capability": "service_call",
+    "description": "Call one operation of a service the user connected to the agent (an MCP server), such as an issue "
+    "tracker, a database or a browser. The tool name says which service and operation. It can read, change, send or "
+    "delete data there. Judge whether this operation with these exact arguments is what the user asked for.",
+    "source": "tool_name_and_arguments_only",
 }
 
 

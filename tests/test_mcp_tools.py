@@ -90,9 +90,7 @@ def test_the_model_judges_mcp_tools_only_when_the_user_chose_it(setup, profile, 
     assert len(questions) == (2 if asked else 1)  # A tool nobody knows always asks.
     if not asked:
         sent = json.loads(reviewer.messages[1]["content"])["CURRENT_BATCH"]["actions"][0]
-        assert (
-            sent["effect_contract"]["capability"] == "added_tool" and "BLOCK" in sent["effect_contract"]["description"]
-        )
+        assert sent["effect_contract"]["capability"] == "service_call"
 
 
 def test_a_no_about_an_mcp_tool_asks(tmp_path):
