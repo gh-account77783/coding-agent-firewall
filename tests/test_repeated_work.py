@@ -238,3 +238,59 @@ def test_an_opencode_action_that_a_rule_decides_never_creates_a_reviewer(tmp_pat
     assert asked(model).count("/api/chat") == 1
     with pytest.raises(FirewallError, match="workspace"):
         bridge.callback(config, {"workspace": "elsewhere", "operation": "review"})
+
+
+def test_the_opencode_helper_answers_many_events_with_one_reviewer(tmp_path, model):
+    from io import BytesIO
+
+    from coding_agent_firewall_proxy.harnesses.opencode import bridge
+
+    config = {
+        "directory": str(tmp_path / "state"),
+        "workspace": str(tmp_path),
+        "supervisor_url": "http://127.0.0.1:11434",
+        "supervisor_model": "llama3.2:1b",
+    }
+
+    def line(number, **data):
+        event = {"workspace": str(tmp_path), "sessionID": "one", **data}
+        return json.dumps({"request": number, "event": event}).encode() + b"\n"
+
+    class Source:
+        """Hands over the next line once the earlier ones are answered, as the plugin does."""
+
+        def __init__(self, lines, sink):
+            self.lines, self.sink, self.sent = lines, sink, 0
+
+        def readline(self, limit):
+            import time
+
+            for _ in range(500):
+                if self.sink.getvalue().count(b"\n") == self.sent:
+                    break
+                time.sleep(0.01)
+            self.sent += 1
+            return self.lines.pop(0) if self.lines else b""
+
+    def shell(number, session, command):
+        extra = {"sessionID": session, "id": f"c{number}", "tool": "shell", "input": {"command": command}}
+        return line(number, operation="review", **extra)
+
+    sink = BytesIO()
+    lines = [
+        line(1, operation="prompt", text="Echo.", messageID="m1"),
+        shell(2, "one", "echo 1"),
+        line(3, operation="review", workspace="elsewhere"),
+        b"not json\n",
+        line(5, operation="prompt", text="Echo.", messageID="m2", sessionID="two"),
+        shell(6, "two", "echo 2"),
+        shell(7, "three", "echo 3"),
+    ]
+    asyncio.run(bridge.Helper(config).serve(Source(lines, sink), sink))
+    answers = [json.loads(text) for text in sink.getvalue().splitlines()]
+    assert [answer["request"] for answer in answers] == [1, 2, 3, None, 5, 6, 7]
+    effects = [answer["result"]["effect"] for answer in answers]
+    # Another conversation's instruction never counts, and one bad event does not disturb the next.
+    assert effects == ["allow", "ask", "deny", "deny", "allow", "ask", "deny"]
+    assert len(model.clients) == 1 and model.clients[0].is_closed
+    assert len(list((tmp_path / "state" / "sessions").iterdir())) == 3

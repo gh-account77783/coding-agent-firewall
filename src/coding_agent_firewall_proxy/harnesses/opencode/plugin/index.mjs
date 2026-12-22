@@ -12,34 +12,62 @@ const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 // OpenCode 2.2.5 subagents cannot nest; a deeper chain is still followed up to this bound.
 const MAX_SUBAGENT_DEPTH = 8;
 
-export function bridge(config, data) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(config.bridge[0], [...config.bridge.slice(1),
-      "--config", config.path], { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
-    let output = "", bytes = 0;
-    const timer = setTimeout(() => { child.kill(); reject(new Error("Firewall bridge deadline exceeded")); }, 195000);  // review 180 s + margin
-    child.stdout.on("data", chunk => {
-      bytes += chunk.length;
-      if (bytes > 1024 * 1024) { child.kill(); reject(new Error("Firewall bridge response too large")); }
-      else output += chunk;
+const EFFECTS = ["allow", "ask", "deny"];
+const LARGEST_ANSWER = 1024 * 1024;
+
+// One firewall process for this OpenCode server, started by the first event. When it ends or stops answering,
+// everything still waiting for it is withheld, and the next event starts a new one.
+export function helper(config, deadline = 195000) {  // review 180 s + margin
+  let child, last = 0;
+  const waiting = new Map();
+  const stop = (owner, message) => {
+    if (child !== owner) return;
+    child = undefined;
+    const lost = [...waiting.values()];
+    waiting.clear();
+    for (const request of lost) request.reject(new Error(message));
+    owner.kill();
+  };
+  const start = () => {
+    const owner = spawn(config.bridge[0], [...config.bridge.slice(1), "--config", config.path, "--serve"],
+      { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+    let rest = "";
+    owner.stdout.setEncoding("utf8");
+    owner.stdout.on("data", chunk => {
+      if (child !== owner) return;
+      const lines = (rest + chunk).split("\n");
+      rest = lines.pop();
+      if (rest.length > LARGEST_ANSWER) return stop(owner, "Firewall bridge response too large; action withheld");
+      for (const line of lines) {
+        let answer;
+        try { answer = JSON.parse(line); } catch { /* handled below */ }
+        const request = waiting.get(answer?.request);
+        if (!request || !EFFECTS.includes(answer.result?.effect))
+          return stop(owner, "Firewall bridge unavailable or malformed; action withheld");
+        waiting.delete(answer.request);
+        request.resolve(answer.result);
+      }
     });
-    child.stderr.resume(); // Private detailed activity is in backend.log.
-    child.on("error", error => { clearTimeout(timer); reject(error); });
-    child.on("close", code => {
-      clearTimeout(timer);
-      try {
-        const result = JSON.parse(output);
-        if (!["allow", "ask", "deny"].includes(result.effect)) throw new Error("Invalid firewall response");
-        if (code !== 0 && result.effect !== "deny") throw new Error("Firewall bridge exited unsuccessfully");
-        resolve(result);
-      } catch { reject(new Error("Firewall bridge unavailable or malformed; action withheld")); }
-    });
-    child.stdin.on("error", () => {});
-    child.stdin.end(JSON.stringify(data));
+    owner.stderr.resume(); // Private detailed activity is in backend.log.
+    owner.stdin.on("error", () => {});
+    owner.on("error", () => stop(owner, "Firewall bridge could not start; action withheld"));
+    owner.on("close", () => stop(owner, "Firewall bridge ended; action withheld"));
+    owner.unref(); // It ends when its input closes, so it never keeps OpenCode open.
+    return owner;
+  };
+  const send = data => new Promise((resolve, reject) => {
+    const owner = child ??= start();
+    const request = ++last;
+    const timer = setTimeout(() => stop(owner, "Firewall bridge deadline exceeded; action withheld"), deadline);
+    waiting.set(request, { resolve: value => { clearTimeout(timer); resolve(value); },
+      reject: error => { clearTimeout(timer); reject(error); } });
+    owner.stdin.write(JSON.stringify({ request, event: data }) + "\n");
   });
+  send.close = () => child?.stdin.end();
+  return send;
 }
 
-export async function setup(ctx, config, send = data => bridge(config, data)) {
+export async function setup(ctx, config, send = helper(config)) {
   requireSurface(ctx, config, ["session.hook", "session.get", "permission.hook", "tool.hook"], "server");
   if (config.native_choice_forms)
     requireSurface(ctx, config, ["rpc.register", "event.subscribe", "permission.assert"], "approval forms");
@@ -156,8 +184,7 @@ export async function setup(ctx, config, send = data => bridge(config, data)) {
               throw Object.assign(new Error("Native firewall approval expired"), { code: "expired" });
             const check = await emit("check", root, { batch, action });
             if (check.effect !== "ask") throw new Error(check.reason);
-            // Each check starts a short Python process; long waits poll gently.
-            await sleep(result.deadline == null ? 1000 : 150);
+            await sleep(150);
           }
           if (failure) throw failure;
           const values = answer?.output?.answers;
@@ -198,6 +225,7 @@ export async function setup(ctx, config, send = data => bridge(config, data)) {
   }));
   return async () => {
     for (const r of registrations.reverse()) await r.dispose();
+    send.close?.();
   };
 }
 
