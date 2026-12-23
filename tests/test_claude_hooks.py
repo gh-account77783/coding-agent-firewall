@@ -462,6 +462,14 @@ def test_review_deadline_allows_up_to_180_seconds(setup, tmp_path, seconds, acce
             load_config(path)
 
 
+def test_a_question_about_an_mcp_tool_shows_its_input():
+    note = {"name": "mcp__notes__add", "arguments": {"text": "buy milk\nand eggs", "urgent": True}}
+    assert mcp_approval.action_summary(note) == ('mcp__notes__add: text: "buy milk\\nand eggs", urgent: true', True)
+    assert mcp_approval.action_summary({"name": "worktree_list", "arguments": {}}) == ("worktree_list", True)
+    note["arguments"]["text"] = "x" * 300
+    assert not mcp_approval.action_summary(note)[1]
+
+
 def test_commands_name_a_folder_the_user_chose_for_the_records(tmp_path, monkeypatch):
     from coding_agent_firewall_proxy.harnesses.components import launching
 
