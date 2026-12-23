@@ -21,7 +21,8 @@ import httpx
 
 from .hooks import MINIMUM_VERSION, launch_arguments, launch_settings, mcp_config
 from ..components.launching import (
-    finish_session,
+    begin_launch,
+    finish_launch,
     run_native,
     save_manifest,
     state_option,
@@ -186,6 +187,7 @@ def launch(command, args, native_args, env, row=None):
             raise FirewallError("Saved conversation manifest is inconsistent; start a new conversation.")
         # The exact bound conversation, in its original folder.
         native_args = ["--resume", row["native_session"]] + native_args
+    begin_launch(directory)
     with run_lock(directory):
         return run(command, args, native_args, env, name, directory, workspace, manifest)
 
@@ -240,9 +242,9 @@ def run(command, args, native_args, env, name, directory, workspace, manifest):
         with model_memory.holding(config):
             return run_native(command + launch_arguments(settings_path, mcp_path) + native_args, env=env, cwd=workspace)
     finally:
-        finish_session(directory, name, manifest)
+        _, journals, directory, manifest = finish_launch(directory, name, manifest)
         native = manifest.get("native_session")
-        said = closing_lines([directory / "sessions.sqlite3"], began)
+        said = closing_lines(journals, began)
         ended(directory, native and f"coding-agent-firewall claude resume {native}{option}", *said)
 
 

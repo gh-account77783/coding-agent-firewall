@@ -17,6 +17,7 @@ from functools import cached_property
 import math
 import os
 from pathlib import Path
+import re
 import sys
 import time
 import uuid
@@ -96,6 +97,8 @@ class Profile:
     agent_prompts: bool
     # Claude Code can do the work of a message under a new turn that no prompt event announced.
     late_turns: bool
+    # Claude Code shows a message of the SessionStart hook inside the conversation.
+    greets: bool
 
 
 # Lifecycle events that carry no turn of their own.
@@ -123,6 +126,7 @@ CODEX = Profile(
     cwd_inside_workspace=False,
     agent_prompts=False,
     late_turns=False,
+    greets=False,
 )
 CLAUDE = Profile(
     name="claude",
@@ -144,6 +148,7 @@ CLAUDE = Profile(
     cwd_inside_workspace=True,
     agent_prompts=True,
     late_turns=True,
+    greets=True,
 )
 PROFILES = {profile.name: profile for profile in (CODEX, CLAUDE)}
 
@@ -405,7 +410,10 @@ class HookAdapter:
             agent = self.bind(data)
             self.expire_pending()
             if event == "SessionStart":
-                return {}
+                from .messages import greeting
+
+                # The launcher says it too, but the agent clears the screen when it opens.
+                return {"systemMessage": greeting(self.config, data.get("source"))} if self.profile.greets else {}
             if event == "SubagentStart":
                 # The start of a subagent cannot be blocked natively; one that was not
                 # started by a delegation released for this instruction may not act.
@@ -850,6 +858,71 @@ def load_config(path):
     return config
 
 
+CLEARED = "cleared.json"  # In the folder of a launch: the records it began after /clear, oldest first.
+
+
+def cleared_records(directory) -> list[str]:
+    """Record names a launch added because the user cleared the conversation; the last one is in use."""
+    try:
+        names = loads(read_small(Path(directory) / CLEARED, label="Record list"))["records"]
+    except (FirewallError, KeyError, TypeError, ValueError):
+        return []  # A new conversation then meets the old record, which refuses it.
+    return [name for name in names if isinstance(name, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", name)]
+
+
+def follow(config):
+    """The configuration of the record in use. The agent keeps calling with the one its launch began with."""
+    names = cleared_records(config["directory"])
+    if not names:
+        return config
+    folder = Path(config["directory"]).parent / names[-1]
+    return {**config, "directory": str(folder), "session": names[-1], "launched_by": config["directory"]}
+
+
+def after_clear(config, data):
+    """/clear gives the conversation a new identity, and the agent forgets what was said. The firewall does the same:
+    a new record under the same launch, with its rules and settings and what the user allowed until the agent closes.
+    Only the agent's own notice of a cleared conversation starts one; any other unknown conversation is refused."""
+    if data.get("hook_event_name") != "SessionStart" or data.get("source") != "clear":
+        return config
+    native = data.get("session_id")
+    old = Store(Path(config["directory"]) / "sessions.sqlite3", timeout=2)
+    try:
+        with old.transaction():
+            events = old.history(config["session"])
+            bound = next((e["data"]["native_session"] for e in events if e["kind"] == "harness_binding"), None)
+            if bound is None or bound == native:
+                return config
+            pending = old.pending(config["session"])
+            if pending:
+                reason = {"batch": pending["id"], "reason": CancelReason.SESSION_SWITCH}
+                old.event(config["session"], "canceled", reason)
+                old.set_pending(config["session"], None)
+    finally:
+        old.close()
+    from .launching import save_manifest, write_private_json
+
+    root = Path(config.get("launched_by") or config["directory"])
+    name = f"{config['session'].split('_')[0]}_{uuid.uuid4().hex}"
+    folder = root.parent / name
+    folder.mkdir(mode=0o700)
+    manifest = loads(read_small(root / "launch.json", label="Launch manifest"))
+    save_manifest(folder, {**manifest, "session": name, "native_session": None, "launched_by": root.name})
+    base = {key: value for key, value in config.items() if key != "launched_by"}
+    write_private_json(folder / "hook-config.json", {**base, "directory": str(folder), "session": name})
+    new = Store(folder / "sessions.sqlite3")
+    try:
+        new.select(name, create=True)
+        with new.transaction():
+            for event in events:
+                if event["kind"] == session_rules.KIND and event["data"].get("launch") == config.get("launch"):
+                    new.event(name, session_rules.KIND, event["data"])
+    finally:
+        new.close()
+    write_private_json(root / CLEARED, {"records": [*cleared_records(root), name]})
+    return follow({**base, "directory": str(root)})
+
+
 def _expected(config, expected_event, data):
     """(profile, data) of an event that is the one this callback was configured for."""
     profile = profile_for(config)
@@ -879,6 +952,7 @@ def _finished(adapter, event, result, metadata):
 def record_event(config, event, data):
     """One lifecycle event, from its arrival to its journal entries. No model, no network."""
     profile, data = _expected(config, event, data)
+    config = after_clear(config, data)
     adapter, metadata = HookAdapter(config, profile=profile), {}
     try:
         metadata = _started(adapter, event, data)
@@ -918,7 +992,7 @@ def session_reviewer(config):
             )
 
     reviewers = _REVIEWERS.setdefault(asyncio.get_running_loop(), {})
-    key = dumps(config)
+    key = dumps({name: value for name, value in config.items() if name not in ("directory", "session", "launched_by")})
     if key not in reviewers:
         # An online service is often asked again only after the agent has thought for a while.
         client = httpx.AsyncClient(mounts=DIRECT, limits=httpx.Limits(keepalive_expiry=60))
@@ -958,7 +1032,7 @@ def run_callback(args):
         path = args.config or os.environ.get(HOOK_CONFIG_ENV)
         if not path:
             raise FirewallError("The launch did not name its hook configuration.")
-        config = load_config(path)
+        config = follow(load_config(path))
         raw = sys.stdin.buffer.read(MAX_BODY + 1)
         if len(raw) > MAX_BODY:
             raise FirewallError("Native hook input exceeded the body limit.")
