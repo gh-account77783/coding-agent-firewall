@@ -72,6 +72,32 @@ def token_bytes(entry):
     return bytes(value)
 
 
+def without_thinking(data):
+    """The response with only its final answer. A PASS or BLOCK inside the thinking is never the decision.
+
+    The scores belong to all tokens, so those of the answer are the last ones: exactly the tokens that spell it."""
+    message = data.get("message") if isinstance(data, dict) else None
+    content = message.get("content") if isinstance(message, dict) else None
+    if not isinstance(content, str):
+        return data
+    marked = content.count("</think>")  # Some servers leave the thinking in the answer.
+    if not marked and not any(message.get(name) for name in ("thinking", "reasoning", "reasoning_content")):
+        return data
+    if marked > 1 or "<think>" in content.partition("</think>")[2]:
+        return None
+    answer = content.rpartition("</think>")[2]
+    target, spelled, entries = answer.encode("utf-8"), b"", data.get("logprobs")
+    start = len(entries) if isinstance(entries, list) else 0
+    while start and len(spelled) < len(target):
+        start -= 1
+        token = token_bytes(entries[start])
+        if token is None:
+            break
+        spelled = token + spelled
+    scored = bool(target) and spelled == target
+    return {**data, "message": {**message, "content": answer}, "logprobs": entries[start:] if scored else None}
+
+
 def label_score(content, label, span, entries):
     if not isinstance(entries, list):
         return None
@@ -133,6 +159,7 @@ def parse_first_word(data):
 
 
 def parse_review(data, *, allow_unscored=False):
+    data = without_thinking(data)
     parsed = decision_content(data)
     if parsed:
         content, label, reason, span = parsed
@@ -143,6 +170,8 @@ def parse_review(data, *, allow_unscored=False):
             return Review(label, reason, auto_approval_eligible=False, approval_note=MISSING_SCORE)
     return Review(
         None,
-        "Not reviewed: supervisor output or comparable PASS/BLOCK probabilities were unavailable.",
+        "Not reviewed: the model used up its room before it answered. One that thinks less would help."
+        if isinstance(data, dict) and data.get("done_reason") == "length"
+        else "Not reviewed: supervisor output or comparable PASS/BLOCK probabilities were unavailable.",
         auto_approval_eligible=False,
     )

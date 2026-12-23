@@ -26,6 +26,7 @@ REVIEW_FIELDS = (
     "calibration",
     "trust_unscored",
     "mcp_tools",
+    "thinking",
 )
 # Operator choices that do not depend on the reviewer destination survive a provider switch.
 KEPT_ON_PROVIDER_CHANGE = (
@@ -103,6 +104,8 @@ def validate_settings(data):
         raise FirewallError("Approval mode must be ask or auto.")
     if data.get("supervisor_mcp_tools", "") not in ("", "ask", "model"):
         raise FirewallError("The choice for MCP tools must be ask or model.")
+    if data.get("supervisor_thinking", "") not in ("", "low"):
+        raise FirewallError("The setting for models that think first must be low or empty.")
     input_token_limit(data.get("supervisor_context_limit"))
     pass_gate(data.get("supervisor_pass_gate"))
 

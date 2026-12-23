@@ -52,6 +52,17 @@ def same_model(first, second):
     return bool(first) and bool(second) and full_name(first) == full_name(second)
 
 
+def thinks_first(url, name):
+    """Whether this installed model thinks before every answer, which cannot be turned off."""
+    from .ollama_profiles import always_thinks
+
+    try:
+        response = httpx.post(ollama_address(url) + "/api/show", json={"model": name}, timeout=5)
+        return always_thinks(response.raise_for_status().json())
+    except (httpx.HTTPError, ValueError, AttributeError):
+        return False
+
+
 def gigabytes(size):
     return f"{size / 1e9:.1f} GB"
 

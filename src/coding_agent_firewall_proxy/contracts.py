@@ -13,6 +13,7 @@ MAX_ARGUMENTS = 256 * 1024
 MAX_CALLS = 32
 MAX_NESTING = 500  # levels of lists and objects in incoming JSON
 MAX_CONFIG = 64 * 1024
+MAX_RULES = 256 * 1024  # All permission packs together are about 70 KiB.
 # Default reviewer input limit, covering the entire rendered supervisor input. Operators
 # can choose another in setup (supervisor_context_limit). 48K fits the fine-tuned E4B
 # reviewer entirely on a 6 GB GPU (about 4 GB); Ollama reserves the whole window at load.
@@ -24,6 +25,8 @@ INPUT_TOKEN_LIMIT_RANGE = (8_192, 131_072)
 # rejects the request, which asks the user.
 HOSTED_BYTES_PER_TOKEN = 4
 OUTPUT_RESERVE = 512
+# For a model that thinks before it answers: what it thinks counts as output. An online service only bills what is used.
+THINKING_RESERVE = 4096
 # A review that takes longer asks the user. 180 s covers a CPU-only reviewer reading a
 # mid-sized session from scratch; harness hook budgets stay above it.
 REVIEW_TIMEOUT_SECONDS = 180
@@ -250,6 +253,12 @@ class Review:
             "score_kind": "temperature_calibrated" if self.calibration_id is not None else "raw_normalized_labels",
             "label_mass": None if self.p_pass is None or self.p_block is None else self.p_pass + self.p_block,
         }
+
+
+def refusal_record(event: str, error: Exception, call: dict) -> dict:
+    """A technical refusal for the journal: which call it was, and our own explanation, never foreign text."""
+    reason = {"reason": str(error)[:400]} if isinstance(error, FirewallError) else {}
+    return {"phase": "technical_refusal", "event": event, "error": type(error).__name__, **reason, **call}
 
 
 class CancelReason:

@@ -32,7 +32,7 @@ class TrackedStream(httpx.AsyncByteStream):
         ("overflow", 2),
         ("declared", 0),
         ("compressed", 0),
-        ("http_error", 0),
+        ("http_error", 1),
         ("invalid_json", 1),
         ("array", 1),
         ("valid", 1),

@@ -1,6 +1,6 @@
 """Native-chat capabilities and conservative accounting for selected local models."""
 
-from ..contracts import INPUT_TOKEN_LIMIT, OUTPUT_RESERVE, digest
+from ..contracts import INPUT_TOKEN_LIMIT, OUTPUT_RESERVE, THINKING_RESERVE, digest
 
 # Thin exports ("x as x") preserve the original public imports; implementation has one owner.
 from .advisory import (
@@ -18,6 +18,13 @@ def is_remote_model(model: dict, info: dict) -> bool:
     return any(item.get(key) for item in (model, info) for key in ("remote_model", "remote_host"))
 
 
+def always_thinks(info: dict) -> bool:
+    """Whether this model thinks before every answer, because its thinking cannot be turned off."""
+    thinking = info.get("thinking")
+    values = thinking.get("values") if isinstance(thinking, dict) else None
+    return "thinking" in (info.get("capabilities") or []) and isinstance(values, list) and False not in values
+
+
 def advisory_profile(version: str, info: dict, limit: int = INPUT_TOKEN_LIMIT) -> tuple[dict, ByteBudget]:
     caps = info.get("capabilities")
     if caps is not None and (
@@ -32,22 +39,22 @@ def advisory_profile(version: str, info: dict, limit: int = INPUT_TOKEN_LIMIT) -
     context = metadata.get(str(architecture) + ".context_length")
     if type(context) is not int or context <= 0:
         context = min(contexts) if contexts else 0
-    num_ctx = min(context, limit + OUTPUT_RESERVE)
-    if num_ctx <= OUTPUT_RESERVE + 1024:
-        raise CompatibilityError("Selected model has insufficient advertised text context.")
-    think = None
+    think, reserve = None, OUTPUT_RESERVE
     if "thinking" in caps:
-        values = info.get("thinking", {}).get("values") if isinstance(info.get("thinking", {}), dict) else None
-        # Some reasoning models cannot turn thinking off. Let the model's native
-        # default apply, keep output bounded, and parse only message.content.
-        if values is None or isinstance(values, list) and any(v is False for v in values):
+        if always_thinks(info):
+            # It gets room for that and is asked to keep it short. Only its final answer counts.
+            think, reserve = "low" if "low" in info["thinking"]["values"] else None, THINKING_RESERVE
+        else:
             think = False
-    counter = ByteBudget(num_ctx - OUTPUT_RESERVE)
+    num_ctx = min(context, limit + reserve)
+    if num_ctx <= reserve + 1024:
+        raise CompatibilityError("Selected model has insufficient advertised text context.")
+    counter = ByteBudget(num_ctx - reserve)
     return {
         "context": context,
         "num_ctx": num_ctx,
         "input_token_limit": counter.limit,
-        "output_reserve": OUTPUT_RESERVE,
+        "output_reserve": reserve,
         "template_hash": digest(info.get("template", "")),
         "accounting_mode": "conservative_bytes",
         "tokenizer_profile": counter.profile,

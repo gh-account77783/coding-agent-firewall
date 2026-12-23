@@ -21,6 +21,7 @@ from .contracts import (
 )
 from .token_count import GemmaCounter, conservative_count
 from .calibration import TemperatureCalibration
+from .reviewers.http import ModelTooLarge
 from .reviewers.scoring import parse_first_word, parse_review
 from .contracts import FirewallError
 from .reviewers.ollama_profiles import CompatibilityError, TEXT_OUTPUT, advisory_profile, is_remote_model
@@ -41,7 +42,14 @@ def status_text(deployment: dict) -> str:
     )
 
 
+TOO_LARGE = (
+    "It does not fit in the free memory. Close other programs, or run configure for a smaller model or session size."
+)
+
+
 def failure_reason(error: Exception) -> str:
+    if isinstance(error, ModelTooLarge):
+        return TOO_LARGE
     # HTTP/parsing errors can contain URLs or response text; never expose them.
     if isinstance(error, httpx.HTTPStatusError):
         code = error.response.status_code
@@ -372,7 +380,7 @@ class OllamaSupervisor:
                     )
                     return first
                 # The user will be asked, so now the reason matters. The model has just read everything.
-            data = await self.generate(payload, OUTPUT_RESERVE)
+            data = await self.generate(payload, self.deployment.get("output_reserve", OUTPUT_RESERVE))
             problem = self.input_problem(data, exact, expected_count)
             if problem is not None:
                 return Review(None, "Not reviewed: " + problem)
