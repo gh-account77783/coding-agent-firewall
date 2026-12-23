@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [0.3.2] - DATE
+## [0.3.2] - 2026-12-23
 
 It fits the way you work: fixes for what got in the way of a whole working day with 0.3.1.
 
