@@ -22,6 +22,7 @@ from .native_hooks import (
     InputRequired,
     callback,
     decision,
+    follow,
     load_config,
     profile_for,
 )
@@ -236,7 +237,7 @@ def create_server(config):
         name=REVIEW_TOOL, description="Internal native hook reviewer. Do not call this tool from the coding model."
     )
     async def review(event: dict, ctx: Context):
-        result = await review_event(config, event, ctx)
+        result = await review_event(follow(config), event, ctx)
         return result if isinstance(result, InputRequiredResult) else dumps(result)
 
     return server

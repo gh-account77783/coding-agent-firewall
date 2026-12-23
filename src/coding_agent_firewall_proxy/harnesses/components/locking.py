@@ -30,6 +30,17 @@ def lock_file(path):
     return handle
 
 
+def in_use(directory, *, name="launcher.lock"):
+    """Whether a running launcher holds this folder. A window that was closed or crashed holds nothing."""
+    path = directory / name
+    if not path.is_file():
+        return False
+    handle = lock_file(path)
+    if handle is not None:
+        handle.close()
+    return handle is None
+
+
 @contextlib.contextmanager
 def run_lock(directory, *, name="launcher.lock"):
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)

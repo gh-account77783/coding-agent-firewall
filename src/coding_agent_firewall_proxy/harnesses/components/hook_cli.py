@@ -10,7 +10,7 @@ import time
 
 from .approval_text import full_action, headline, printable, verdict_line
 from .hook_sessions import list_sessions
-from .native_hooks import load_config, run_callback
+from .native_hooks import follow, load_config, run_callback
 from ...contracts import FirewallError, dumps
 from ...state import Store
 
@@ -95,7 +95,7 @@ def status_command(args, *, default_root, harness="codex-hooks"):
 
         def targets():
             if args.config:
-                config = load_config(args.config)
+                config = follow(load_config(args.config))
                 found = [(config["directory"], config["session"], config["workspace"])]
             else:
                 root = Path(args.state_dir).expanduser().resolve() if args.state_dir else default_root
@@ -112,7 +112,7 @@ def status_command(args, *, default_root, harness="codex-hooks"):
     seen, summaries = {}, {}
     while True:
         if args.config:
-            targets = [load_config(args.config)]
+            targets = [follow(load_config(args.config))]
         else:
             root = Path(args.state_dir).expanduser().resolve() if args.state_dir else default_root
             targets = [
@@ -191,7 +191,7 @@ def main(argv, *, prog, client, events, default_root, harness):
         last = None
         while True:
             if args.config:
-                configs = [load_config(args.config)]
+                configs = [follow(load_config(args.config))]
             else:
                 root = Path(args.state_dir).expanduser().resolve() if args.state_dir else default_root
                 configs = [

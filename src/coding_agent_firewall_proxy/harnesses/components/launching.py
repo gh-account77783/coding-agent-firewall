@@ -2,17 +2,20 @@
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import json
 import os
 from pathlib import Path
+import sqlite3
 import subprocess
 import sys
 
 import httpx
 
-from ...contracts import FirewallError
+from ...contracts import FirewallError, LockBusy, loads
 from ...programs import windows_tool
+from ...rules import read_small
 
 
 def state_root():
@@ -194,6 +197,48 @@ def run_native(argv, *, env, cwd=None):
         return 130
     finally:
         stop_owned(native)
+
+
+def is_open(directory):
+    """Whether the agent that writes this record is still running: under its own launcher, or under the one whose
+    conversation the user cleared."""
+    from .locking import in_use
+    from .native_hooks import cleared_records
+
+    directory = Path(directory)
+    if in_use(directory):
+        return True
+    with contextlib.suppress(FirewallError, OSError, AttributeError, TypeError):
+        root = directory.parent / str(loads(read_small(directory / "launch.json")).get("launched_by") or "")
+        return root != directory.parent and directory.name in cleared_records(root) and in_use(root)
+    return False
+
+
+def begin_launch(directory):
+    """Before the agent opens: refuse a record that is in use, and forget what an earlier launch did after /clear."""
+    from .native_hooks import CLEARED
+
+    if is_open(directory):
+        raise LockBusy("This conversation is already open in another window.")
+    (Path(directory) / CLEARED).unlink(missing_ok=True)
+
+
+def finish_launch(directory, name, manifest):
+    """Finish every record of a launch: (whether the user wrote anything, journals, folder and manifest to continue)."""
+    from .native_hooks import cleared_records
+
+    directory = Path(directory)
+    observed = finish_session(directory, name, manifest)
+    journals, last = [directory / "sessions.sqlite3"], (directory, manifest)
+    for record in cleared_records(directory):
+        folder = directory.parent / record
+        with contextlib.suppress(FirewallError, OSError, sqlite3.Error):
+            later = loads(read_small(folder / "launch.json", label="Launch manifest"))
+            wrote = finish_session(folder, record, later)
+            journals.append(folder / "sessions.sqlite3")
+            if wrote:  # An empty conversation cannot be continued.
+                observed, last = True, (folder, later)
+    return observed, journals, *last
 
 
 def finish_session(directory, name, manifest):

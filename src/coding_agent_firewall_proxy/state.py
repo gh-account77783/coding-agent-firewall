@@ -101,7 +101,11 @@ class Store:
         binding = {"harness": harness, "native_session": native_session}
         previous = next((e["data"] for e in self.history(session) if e["kind"] == "harness_binding"), None)
         if previous is not None and previous != binding:
-            raise FirewallError("Firewall session belongs to a different native conversation. Select a new session.")
+            raise FirewallError(
+                "This conversation is not the one that was opened with the firewall, for example because it was resumed "
+                "inside the agent. Close the agent, then open the conversation with: coding-agent-firewall "
+                f"{harness.split('-')[0]} resume"
+            )
         if previous is None:
             self.event(session, "harness_binding", binding)
 

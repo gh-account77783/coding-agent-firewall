@@ -137,7 +137,7 @@ def approval_routing(native_args, env):
 
 def launch_hooks(command, args, native_args, env):
     from .launcher import run_lock, save_manifest, session_directory, settings_for
-    from ..components.launching import finish_session, run_native, state_option
+    from ..components.launching import begin_launch, finish_launch, run_native, state_option
 
     validate_hook_args(native_args)
     name, directory, manifest = session_directory(
@@ -158,6 +158,7 @@ def launch_hooks(command, args, native_args, env):
     manifest.update(
         integration="hooks", approval_transport="mcp_elicitation", settings=settings, reviewer=reviewer_settings
     )
+    begin_launch(directory)
     with run_lock(directory):
         config = {
             "version": 1,
@@ -210,7 +211,7 @@ def launch_hooks(command, args, native_args, env):
                     env=hook_environment(path, env),
                 )
         finally:
-            observed = finish_session(directory, name, manifest)
+            observed, journals, directory, manifest = finish_launch(directory, name, manifest)
             resume = None
             if manifest.get("native_session"):
                 quote = (lambda value: "'" + value.replace("'", "''") + "'") if sys.platform == "win32" else shlex.quote
@@ -224,5 +225,5 @@ def launch_hooks(command, args, native_args, env):
                     extra += " --state-dir " + quote(str(directory.parent))
                 resume = f"coding-agent-firewall codex{extra} resume {quote(manifest['native_session'])}"
             unseen = "It saw no message from you. If you did work in it, its hooks were not trusted: check /hooks."
-            said = closing_lines([directory / "sessions.sqlite3"], began)
+            said = closing_lines(journals, began)
             ended(directory, resume, *([] if observed else [unseen]), *said)

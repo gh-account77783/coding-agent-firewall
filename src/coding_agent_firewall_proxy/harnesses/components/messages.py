@@ -101,6 +101,14 @@ def started(config, watch, *extra, untrusted=""):
         show(line)
 
 
+def greeting(config, source):
+    """One line inside the conversation that the firewall is on, and who checks."""
+    rules_only = config.get("supervisor_provider") == "none"
+    who = "your rules decide, without a model" if rules_only else f"{config.get('supervisor_model')} checks the actions"
+    new = " This is a new conversation for it too: what you said before no longer counts." if source == "clear" else ""
+    return f"The firewall is on: {who}.{new}"
+
+
 def ended(record, resume=None, *extra):
     """What every launcher says after the agent closed."""
     for line in (
