@@ -171,8 +171,10 @@ export async function setup(ctx, config, send = helper(config)) {
         queueTimer = setTimeout(() => reject(new Error("Firewall review queue expired")), 275000);
       })]));
       clearTimeout(queueTimer);
-      if (!submission || submission !== submissions.get(root))
-        throw new Error("No fresh user submission or instruction changed while queued; action withheld");
+      if (!submission) throw new Error("The firewall has no message from the user for this work, so the action did not run.");
+      // The work of a subagent goes on after a new message; its check then reads that message too.
+      if (!child && submission !== submissions.get(root))
+        throw new Error("The user sent a new message before this action was checked, so it did not run. Read that message first.");
       result = await send(action);
       if (result.effect === "deny") throw new Error(result.reason);
       if (result.effect === "ask") {

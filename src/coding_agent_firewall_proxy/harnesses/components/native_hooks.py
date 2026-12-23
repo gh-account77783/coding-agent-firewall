@@ -23,7 +23,14 @@ import uuid
 import weakref
 
 from . import session_rules, subagents
-from .messages import MIXED_AGENT_PROMPT, UNGUARDED_AGENT_DENIAL, asked_by_rule, blocked_by_rule, declined
+from .messages import (
+    MIXED_AGENT_PROMPT,
+    NEWER_MESSAGE,
+    UNGUARDED_AGENT_DENIAL,
+    asked_by_rule,
+    blocked_by_rule,
+    declined,
+)
 from ...contracts import (
     REVIEW_TIMEOUT_SECONDS,
     Action,
@@ -41,6 +48,7 @@ from ...rules import Policy, matched_part, read_small
 from ...state import Store
 from ...tool_effects import (
     AGENT_ASKING_TOOLS,
+    AGENT_STOPPING_TOOLS,
     delegation_contract,
     delegation_names,
     review_batch,
@@ -518,10 +526,8 @@ class HookAdapter:
                     "PreToolUse", False, "The firewall reviewer is an internal hook, not a coding-model tool."
                 )
             user = self.last_submission()
-            if user and user["seq"] != expected_submission:
-                return self.decision(
-                    "PreToolUse", False, "User instruction changed while this tool was queued; old action withheld."
-                )
+            if user and agent is None and user["seq"] != expected_submission:
+                return self.decision("PreToolUse", False, NEWER_MESSAGE)
             # A subagent runs its own turns; it belongs to the instruction it was started for (checked below).
             if (
                 not user
@@ -549,6 +555,11 @@ class HookAdapter:
             offered = session_rules.offered(action, outcome, launch)
             if offered and session_rules.allows(self.store, self.session, action, data["cwd"], policy.version, launch):
                 outcome, source = "ALLOW", "session"
+            task = None
+            if agent is not None:
+                task = subagents.earlier_task(self.store, self.session, agent, user["seq"], self.profile.name)
+            if task is not None and outcome == "ALLOW" and not subagents.only_looks(action):
+                outcome = "REVIEW"  # A newer message may have ended this work, which only a check can see.
             if outcome in ("REVIEW", "CONFIRM") and any(
                 e["seq"] > user["seq"] and e["kind"] == "canceled" and e["data"].get("reason") in CancelReason.ENDS_TURN
                 for e in journal
@@ -589,7 +600,10 @@ class HookAdapter:
             if runs_elsewhere(action, self.profile.name):
                 withheld = UNGUARDED_AGENT_DENIAL  # No rule can allow work the firewall cannot see.
             elif agent is not None and not subagents.report_only(action):
-                withheld = subagents.check_call(self.store, self.session, agent, user["seq"], self.profile.name)
+                stops = action.name in AGENT_STOPPING_TOOLS
+                withheld = subagents.check_call(
+                    self.store, self.session, agent, user["seq"], self.profile.name, stops=stops
+                )
             if withheld:
                 self.store.event(self.session, "denied", {"batch": batch["id"], "reason": withheld})
                 return self.decision("PreToolUse", False, withheld)
@@ -606,6 +620,8 @@ class HookAdapter:
                 proposed["effect_contract"], action, self.profile.name, self.config.get("supervisor_mcp_tools")
             )
             proposed["working_directory"] = data["cwd"]
+            if task is not None:
+                proposed["background_work"] = subagents.background_note(task)
         review = await self.reviewer.judge(
             self.session,
             outcome,
@@ -616,15 +632,21 @@ class HookAdapter:
             timeout=self.config.get("review_timeout", REVIEW_TIMEOUT_SECONDS),
         )
         with self.store.transaction():
-            if self.last_submission()["seq"] != user["seq"]:
+            newer = self.last_submission()["seq"] != user["seq"]
+            if newer:
                 self.store.event(
                     self.session,
                     "canceled",
                     {"batch": batch["id"], "reason": CancelReason.NEW_SUBMISSION_DURING_REVIEW},
                 )
-                return self.decision(
-                    "PreToolUse", False, "User instruction changed during review; old action withheld."
-                )
+        if newer:
+            # The work of a subagent goes on, so its action is checked again, now with the newer message.
+            return (
+                self.decision("PreToolUse", False, NEWER_MESSAGE) if agent is None else await self.pre_tool(data, None)
+            )
+        with self.store.transaction():
+            if self.last_submission()["seq"] != user["seq"]:
+                raise FirewallError("A new message arrived; no action approved.")
             if self.policy().version != policy.version:
                 raise FirewallError("Policy changed during review; no action approved.")
             if review is None or review.auto_pass:

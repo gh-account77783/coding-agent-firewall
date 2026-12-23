@@ -158,6 +158,11 @@ MIXED_AGENT_PROMPT = (
 )
 SUBAGENT_UNKNOWN = "The firewall has no record of this subagent starting, so its actions are withheld."
 SUBAGENT_STALE = (
-    "This subagent was started for an earlier instruction, so the firewall withholds its further actions. "
-    "Ask the main agent to start it again for the current task."
+    "This subagent was started for an earlier message of the user, so it may not stop other work. "
+    "The main agent can do that."
+)
+# The user wrote something while an action of the main agent was being checked.
+NEWER_MESSAGE = (
+    "The user sent a new message while this action was being checked, so it did not run. Read that message first. "
+    "If the action still fits, propose it again."
 )

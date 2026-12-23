@@ -10,6 +10,7 @@ from coding_agent_firewall_proxy.contracts import FirewallError, Review
 from coding_agent_firewall_proxy.harnesses.components.approval_text import headline
 from coding_agent_firewall_proxy.harnesses.components.messages import (
     MIXED_AGENT_PROMPT,
+    NEWER_MESSAGE,
     SUBAGENT_STALE,
     SUBAGENT_UNDELEGATED,
     SUBAGENT_UNKNOWN,
@@ -189,13 +190,78 @@ def test_a_subagent_started_without_a_released_delegation_may_not_act(harness):
         session.close()
 
 
-def test_a_new_human_instruction_withholds_subagents_started_for_the_old_one(session):
+def background(session):
+    return session.reviewer.batches[-1]["CURRENT_BATCH"]["actions"][0].get("background_work", "")
+
+
+def test_after_a_new_message_a_subagent_goes_on_and_the_model_reads_both(session):
     session.prompt("Find where the config is loaded")
     session.spawn()
     session.start()
-    session.prompt("Stop that and write the changelog", turn="turn-two")
-    output = session.tool(agent_id="agent-1")
-    assert reason(output) == SUBAGENT_STALE
+    assert allowed(session.tool(agent_id="agent-1")) and background(session) == ""
+    session.prompt("Write the changelog meanwhile", turn="turn-two")
+    assert allowed(session.tool(agent_id="agent-1"))
+    assert "'Find where the config is loaded'" in background(session)
+    assert session.reviewer.batches[-1]["CURRENT_INSTRUCTION"]["text"] == "Write the changelog meanwhile"
+    # The main agent's own actions are judged as always.
+    assert allowed(session.tool(call="main")) and background(session) == ""
+
+
+def test_an_always_run_rule_covers_only_reading_once_a_newer_message_may_have_ended_the_work(harness):
+    Path(harness[1]["rules"]).write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "allow": [{"tool": name, "kind": "function"} for name in ("Bash", "Read")],
+                "ask": [],
+                "deny": [],
+            }
+        )
+    )
+    session = Session(harness, Reviewer(PASS, BLOCK), Form("denied"))
+    try:
+        session.prompt("Clean the caches")
+        session.spawn()
+        session.start()
+        assert allowed(session.tool(agent_id="agent-1")) and len(session.reviewer.batches) == 1  # only the start
+        session.prompt("Stop, leave the caches alone", turn="turn-two")
+        assert allowed(session.tool("Read", {"file_path": "a.md"}, agent_id="agent-1"))
+        assert len(session.reviewer.batches) == 1
+        assert not allowed(session.tool(agent_id="agent-1")) and len(session.reviewer.batches) == 2
+    finally:
+        session.close()
+
+
+def test_a_message_during_a_check_repeats_it_for_a_subagent_and_ends_it_for_the_main_agent(harness):
+    class Interrupted(Reviewer):
+        async def review(self, messages):
+            if self.write:
+                text, self.write = self.write, None
+                session.store_message(text)
+            return await super().review(messages)
+
+    reviewer = Interrupted()
+    reviewer.write = None
+    session = Session(harness, reviewer)
+
+    def store_message(text):
+        session.adapter.store.event(
+            session.adapter.session, "user", {"text": text, "turn_id": "turn-x", "provider": "test"}
+        )
+
+    session.store_message = store_message
+    try:
+        session.prompt("Find where the config is loaded")
+        session.spawn()
+        session.start()
+        reviewer.write, before = "What time is it?", len(reviewer.batches)
+        assert allowed(session.tool(agent_id="agent-1"))
+        assert len(reviewer.batches) == before + 2 and "background_work" in json.dumps(reviewer.batches[-1])
+        session.prompt("Now the changelog", turn="turn-two")
+        reviewer.write = "Wait, not yet"
+        assert reason(session.tool(call="main")) == NEWER_MESSAGE
+    finally:
+        session.close()
 
 
 def test_instructing_a_subagent_for_the_new_instruction_rebinds_it(session):
@@ -216,7 +282,9 @@ def test_starting_another_subagent_does_not_revive_an_old_or_refused_one(session
     session.spawn()
     session.start(agent="agent-2")
     assert allowed(session.tool(agent_id="agent-2"))
-    assert reason(session.tool(agent_id="agent-1")) == SUBAGENT_STALE
+    assert background(session) == ""
+    session.tool(agent_id="agent-1")
+    assert "'Deploy the preview'" in background(session)
     assert reason(session.tool(agent_id="refused")) == SUBAGENT_UNDELEGATED
 
 
@@ -227,7 +295,10 @@ def test_instructing_one_subagent_does_not_revive_another(session):
     session.start(agent="agent-2")
     session.prompt("Ask the first one to count the files", turn="turn-two")
     assert allowed(session.tool(*session.spec["steer"]))  # addresses agent-1
-    assert reason(session.tool(agent_id="agent-2")) == SUBAGENT_STALE
+    session.tool(agent_id="agent-1")
+    assert background(session) == ""
+    session.tool(agent_id="agent-2")
+    assert "'Deploy the preview'" in background(session)
 
 
 def test_a_message_to_a_subagent_is_never_a_human_instruction(session):
@@ -462,7 +533,6 @@ def test_a_withheld_subagent_can_still_hand_back_its_report(session):
     session.spawn()
     session.start()
     session.prompt("Stop that and write the changelog", turn="turn-two")
-    assert reason(session.tool(agent_id="agent-1")) == SUBAGENT_STALE  # it may not act
     # Reporting back has no effect of its own, so the human still learns what happened.
     assert allowed(session.tool("SubagentHandback", {"message": "Ran grep; was then stopped"}, agent_id="agent-1"))
 
