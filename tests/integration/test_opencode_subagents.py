@@ -79,8 +79,8 @@ def test_after_a_new_message_a_child_goes_on_and_the_model_reads_both(adapter):
     prompt(adapter, "Write the changelog instead", message="user2")
     assert child_call(adapter) == {"effect": "allow"}
     seen = json.loads(adapter.reviewer.supervisor.review.call_args.args[0][1]["content"])
-    assert "Find the config loader" in seen["CURRENT_BATCH"]["actions"][0]["background_work"]
-    assert seen["CURRENT_INSTRUCTION"]["text"] == "Write the changelog instead"
+    assert seen["CURRENT_BATCH"]["actions"][0]["newer_user_messages"] == ["Write the changelog instead"]
+    assert seen["CURRENT_INSTRUCTION"]["text"] == "Find the config loader"
 
 
 def test_starting_another_child_does_not_bind_the_old_one_to_the_new_message(adapter):
@@ -91,7 +91,7 @@ def test_starting_another_child_does_not_bind_the_old_one_to_the_new_message(ada
     spawn(adapter, call="spawn_2")
     assert start(adapter, {"id": "ses_other", "type": "general"}) == {"effect": "allow"}
     child_call(adapter)
-    assert "background_work" in adapter.reviewer.supervisor.review.call_args.args[0][1]["content"]
+    assert "newer_user_messages" in adapter.reviewer.supervisor.review.call_args.args[0][1]["content"]
 
 
 def test_a_follow_up_delegation_restarts_the_child_for_the_new_instruction(adapter):

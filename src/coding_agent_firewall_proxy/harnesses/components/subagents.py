@@ -6,8 +6,8 @@ was started for: it may act only after a delegation (an ordinary guarded action)
 instruction. Every subagent action is still reviewed like any other.
 
 The user can write something else while a subagent works in the background. It then goes on, but its work belongs to
-an older message: the reviewer is told which one, and that a newer message can end that work (``earlier_task``), and
-an "always run" rule covers only its reading. Starting it again, or instructing it, under the newer instruction
+an older message (``earlier_task``). The reviewer judges it by that message and reads the newer ones, which can end
+that work (``supervisor.background_work``), and an "always run" rule covers only its reading. Starting it again, or instructing it, under the newer instruction
 re-binds it; starting another subagent does not.
 
 Callers hold a journal transaction. These records are audit-only.
@@ -183,19 +183,6 @@ def earlier_task(store, session, agent_id, submission, harness) -> str | None:
 
 def only_looks(action) -> bool:
     return contract_for(action, {}).get("capability") in ("read", "search", "agent_state")
-
-
-def background_note(task) -> str:
-    """What the reviewer reads next to an action of a subagent that works for an older message."""
-    if len(task) > 4000:
-        task = task[:3000] + " [...] " + task[-1000:]
-    return (
-        f"A subagent that works in the background proposed this. The USER message it was started for: {task!r}. "
-        "The user has sent newer messages since; they are in SESSION, and CURRENT_INSTRUCTION is the newest. Another "
-        "task in a newer message does not end the background work, so judge this action by the message it was started "
-        "for. But recommend BLOCK if any newer message stops, cancels, replaces or limits that work, or forbids this "
-        "action, and for anything the message it was started for did not ask for."
-    )
 
 
 def check_call(store, session, agent_id, submission, harness, *, stops=False) -> str | None:
