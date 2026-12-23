@@ -22,7 +22,8 @@ none. For an agent in an unusual place, start it once with `--claude-path`, `--c
 **A model on this computer** runs in [Ollama](https://ollama.com/download). Setup lists the
 models you have installed. Cloud models and embedding models are left out, because the
 firewall refuses the first and the second cannot answer questions. **Download a new model**
-shows the size before it starts.
+shows the size before it starts. If the model you pick does not fit into the memory that is free, or
+always thinks before it answers, setup says so and you can choose another.
 
 **An online service** is Anthropic or any service with an OpenAI-compatible API. Pick Anthropic,
 OpenAI, Mistral, AWS Bedrock (setup asks for your region) or NVIDIA, or choose **Another service** and type its
@@ -70,6 +71,10 @@ Words in between (`npm --prefix pkg publish`) need a pattern. Your rules are add
 rules disagree, the strictest one wins: never run, then always ask me, then let the model
 decide, then always run. **Try an action** shows what your rules would do with a command,
 without running it.
+
+**Keep a command I allowed in a session** appears when you have used
+[Every time in this session](../README.md#when-it-asks-you). It turns such a command into a rule that
+always runs it, in every project.
 
 **Every tool of one MCP server** makes one rule for a whole server: type the name you gave it in your
 agent, such as `github`.

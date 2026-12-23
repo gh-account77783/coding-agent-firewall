@@ -58,17 +58,27 @@ When the firewall needs you, a three-line form appears in the Claude Code termin
 ```
 Run Bash: git push origin main?
 Model: no, score 0.03. The user asked for a commit, not a push.
-Accept = run once. Decline or Esc = deny.
+Accept = run once, or every time if you switch that on. Decline = deny.
+
+> Every time in this session: No
+  Accept    Decline
 ```
 
-- **Accept** runs this exact action once.
+- **Accept** runs this exact action once: press Enter twice.
+- **Every time in this session:** press Space to switch it to Yes, then Enter twice. The same action
+  then runs without a question until you close Claude Code. See
+  [Allowing an action for the session](../RUNTIME.md#allowing-an-action-for-the-session). For file
+  changes and subagents there is no such switch.
 - **Decline** or **Esc** denies it. The model is told not to retry.
 
 Claude Code shows only about three lines of a form and cuts long lines at the
 terminal width, so long commands and file contents are shortened. A long command
 starts with "ONLY THE START" and its length. Whenever the form cannot show the whole
 action, its last line gives the command that does:
-`coding-agent-firewall claude hooks pending`, in another terminal.
+`coding-agent-firewall pending`, in another terminal.
+
+You can send a message while Claude Code is still finishing the last answer. The firewall takes it as
+your new instruction.
 
 Typing Y or N in the chat does not answer a firewall approval. Approvals wait
 until you answer (up to about 24 hours, then they are denied).

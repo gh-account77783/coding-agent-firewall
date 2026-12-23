@@ -44,7 +44,9 @@ before a later one is denied; there is no atomic approval of a whole response.
    - Without a reviewer ("No model, only my rules") every such call asks you.
    - BLOCK, a lower score, missing or unusable probabilities, a timeout, a
      malformed answer or operator `ask` mode open an approval form. You can
-     approve that exact call once. Model BLOCK is a recommendation, not DENY.
+     approve that exact call once, or
+     [for the session](#allowing-an-action-for-the-session). Model BLOCK is a
+     recommendation, not DENY.
 
 The score is experimental and uncalibrated by default. It is not a measured
 probability that the action is safe. Model-written confidence is never used in its
@@ -184,9 +186,10 @@ own rules.
 Approval forms appear inside the coding agent. Every form starts with the same two
 lines: what will run, then what the model thinks and why you are asked. Codex and
 OpenCode forms add every argument in full when the first line had to shorten them;
-for Claude Code, `claude hooks pending` shows them. An approval:
+for Claude Code, `coding-agent-firewall pending` shows them. An approval:
 
-- covers exactly one tool call with exactly those arguments, once;
+- covers exactly one tool call with exactly those arguments, once, unless you choose
+  "every time in this session";
 - is bound to the native session, turn, workspace and policy version;
 - is withdrawn by a policy edit, a new user instruction, an interrupt or the
   launcher exiting;
@@ -194,6 +197,24 @@ for Claude Code, `claude hooks pending` shows them. An approval:
 
 Typing Y or N in chat never approves a tool. Dismissal and technical failure are
 recorded as cancellations, not as your denial.
+
+### Allowing an action for the session
+
+"Every time in this session" releases the call and records a session rule. A later
+call then runs without review or question when all of this is the same: the tool, its
+arguments, the working directory, the rules and policy, and the launch. For shell
+commands, the agent's free-text `description` and the `timeout` may differ; every
+other argument counts, such as running in the background or outside the sandbox.
+
+- It takes the place of step 4 only. DENY and CONFIRM rules, the subagent checks and
+  the agent's own permissions still apply. A CONFIRM rule never offers it.
+- It is not offered for file writes, edits, patches and subagents.
+- It ends when you close the agent, also if you resume the conversation later, and
+  when you edit the rules or the policy. A new instruction does not end it.
+- It is about the command, not about what the command does at that moment. A script
+  can change between two runs.
+
+A rule that lasts is made in `configure`, "Keep a command I allowed in a session".
 
 ## What the reviewer sees
 
@@ -206,15 +227,16 @@ messages are trusted as written; they are not independently authenticated.
 The session view is recomputed from the journal for every review. It is not a
 summary: each historical action appears once with its exact arguments, and
 reviews, your answers and reported results stay as separate records. Approval
-questions, scores, deployment metadata and subagent start/stop records are left out
-of that view but kept in the journal. A subagent's actions appear in the view like
+questions, scores, deployment metadata, subagent start/stop records and OpenCode
+scripts that only call tools (each such call is there itself) are left out of that
+view but kept in the journal. A subagent's actions appear in the view like
 the main agent's.
 
 ## Input limit (experimental)
 
 The whole reviewer input (system prompt, policy, session and proposed call) is
-limited to **49,152 tokens** by default, with 512 output tokens reserved and Ollama
-asked for a 49,664-token context. Choose another limit (8,192 to 131,072 tokens) in
+limited to **49,152 tokens** by default, with 512 output tokens reserved (4,096 for a
+model that always thinks first) and Ollama asked for a 49,664-token context. Choose another limit (8,192 to 131,072 tokens) in
 `setup` or `configure`, with `--supervisor-context-limit` (for example `32k`) or with
 `SUPERVISOR_CONTEXT_LIMIT`; setup shows what each size means.
 
@@ -278,7 +300,8 @@ to bug reports. Normal logs omit user text, tool arguments and model reasons.
 | --- | --- |
 | Hook event body | 16 MiB |
 | One tool call including its arguments | 256 KiB |
-| Policy or rules file | 64 KiB each |
+| Policy file | 64 KiB |
+| Rules file | 256 KiB |
 | Rules per bucket | 256 |
 | Reviewer input | 49,152 tokens by default, configurable (local, exact) or the byte estimates above (4 bytes per token hosted) |
 | Journal per conversation | 64 MiB |
