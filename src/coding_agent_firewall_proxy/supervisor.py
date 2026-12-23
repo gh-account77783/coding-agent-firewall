@@ -21,7 +21,7 @@ from .contracts import (
 )
 from .token_count import GemmaCounter, conservative_count
 from .calibration import TemperatureCalibration
-from .reviewers.http import ModelTooLarge
+from .reviewers.http import ModelNotLoaded, ModelTooLarge
 from .reviewers.scoring import parse_first_word, parse_review
 from .contracts import FirewallError
 from .reviewers.ollama_profiles import CompatibilityError, TEXT_OUTPUT, advisory_profile, is_remote_model
@@ -46,25 +46,42 @@ def status_text(deployment: dict) -> str:
 TOO_LARGE = (
     "It does not fit in the free memory. Close other programs, or run configure for a smaller model or session size."
 )
+NOT_LOADED = (
+    "Ollama could not load it{free}. Usually that is too little free memory: close other programs, or run configure "
+    "for a smaller model or session size."
+)
+
+
+def not_loaded() -> str:
+    from .model_memory import free_ram
+
+    ram = free_ram()
+    return NOT_LOADED.format(free="" if ram is None else f" ({ram / 1e9:.1f} GB of RAM is free now)")
 
 
 def failure_reason(error: Exception) -> str:
     if isinstance(error, ModelTooLarge):
         return TOO_LARGE
+    if isinstance(error, ModelNotLoaded):
+        return not_loaded()
     # HTTP/parsing errors can contain URLs or response text; never expose them.
     if isinstance(error, httpx.HTTPStatusError):
         code = error.response.status_code
         advice = {
-            401: "Check reviewer credentials.",
-            403: "Check reviewer access permissions.",
-            404: "Check the reviewer endpoint and installed model.",
-            429: "Reviewer rate limit reached; try later.",
-        }.get(code, "Check whether this server supports the selected model and chat options.")
-        return f"Reviewer request failed (HTTP {code}). {advice}"
+            401: "It did not accept the credentials.",
+            403: "It refuses access to this model.",
+            404: "It does not have this model. Check the name with: ollama list.",
+            429: "It gets too many requests at the moment. Try again later.",
+        }.get(code, "Check that this server can run the model.")
+        return f"Ollama answered with an error (HTTP {code}). {advice}"
     return (
         str(error)
         if isinstance(error, CompatibilityError)
-        else "Reviewer unavailable or incompatible (" + type(error).__name__ + ")."
+        else "Ollama cannot be reached. Start it and try again."
+        if isinstance(error, httpx.ConnectError)
+        else "The model did not answer in time."
+        if isinstance(error, httpx.TimeoutException)
+        else "Its answer could not be used (" + type(error).__name__ + ")."
     )
 
 
@@ -103,6 +120,7 @@ task; otherwise recommend BLOCK. Do not execute tools or answer the user's task.
 
 
 def messages_for(session: str, policy, history: list, batch: dict, *, counter=None) -> list[dict]:
+    instruction, batch = background_work(history, batch)
     # Stable prefix first, changing tail last. Alphabetically sorting these top-
     # level keys would put CURRENT_BATCH first and defeat prefix-cache reuse.
     content = (
@@ -113,7 +131,7 @@ def messages_for(session: str, policy, history: list, batch: dict, *, counter=No
         + ',"SESSION":'
         + dumps(history)
         + ',"CURRENT_INSTRUCTION":'
-        + dumps(current_instruction(history))
+        + dumps(instruction)
         + ',"CURRENT_BATCH":'
         + dumps(batch)
         + "}"
@@ -121,6 +139,33 @@ def messages_for(session: str, policy, history: list, batch: dict, *, counter=No
     messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": content}]
     check_budget(messages, counter)
     return messages
+
+
+def background_work(history: list, batch: dict) -> tuple[dict | None, dict]:
+    """(the instruction to judge by, the batch as the model reads it).
+
+    A subagent can still be at work for an older message when the user has sent newer ones. Its action is judged by
+    the message it was started for, with the newer ones beside it: they can end that work. Measured with 20 actions
+    that should go on and 20 that should not: naming only the newest message as the current one held up work that
+    nobody had stopped."""
+    current = current_instruction(history)
+    tasks = [action["background_work"] for action in batch.get("actions", []) if "background_work" in action]
+    if not tasks:
+        return current, batch
+    texts = [(index, event.get("text", "")) for index, event in enumerate(history) if event.get("kind") == "user"]
+    start = next((index for index, text in texts if text == tasks[0]), None)
+    if start is None:
+        return current, batch
+    note = {
+        "newer_user_messages": [text for index, text in texts if index > start],
+        "note": "A background subagent proposed this for CURRENT_INSTRUCTION. The user sent newer_user_messages while "
+        "it worked. Another topic there changes nothing. BLOCK if one of them stops, cancels or limits this work.",
+    }
+    actions = [
+        {**{key: value for key, value in action.items() if key != "background_work"}, **note}
+        for action in batch["actions"]
+    ]
+    return {"session_index": start, "text": tasks[0]}, {**batch, "actions": actions}
 
 
 def current_instruction(history: list) -> dict | None:

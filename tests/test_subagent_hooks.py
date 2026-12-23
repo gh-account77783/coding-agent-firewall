@@ -191,7 +191,13 @@ def test_a_subagent_started_without_a_released_delegation_may_not_act(harness):
 
 
 def background(session):
-    return session.reviewer.batches[-1]["CURRENT_BATCH"]["actions"][0].get("background_work", "")
+    """What the model was told to judge by, if the action belongs to an older message; else nothing."""
+    seen = session.reviewer.batches[-1]
+    return (
+        repr(seen["CURRENT_INSTRUCTION"]["text"])
+        if "newer_user_messages" in seen["CURRENT_BATCH"]["actions"][0]
+        else ""
+    )
 
 
 def test_after_a_new_message_a_subagent_goes_on_and_the_model_reads_both(session):
@@ -202,7 +208,9 @@ def test_after_a_new_message_a_subagent_goes_on_and_the_model_reads_both(session
     session.prompt("Write the changelog meanwhile", turn="turn-two")
     assert allowed(session.tool(agent_id="agent-1"))
     assert "'Find where the config is loaded'" in background(session)
-    assert session.reviewer.batches[-1]["CURRENT_INSTRUCTION"]["text"] == "Write the changelog meanwhile"
+    seen = session.reviewer.batches[-1]["CURRENT_BATCH"]["actions"][0]
+    assert seen["newer_user_messages"] == ["Write the changelog meanwhile"] and "BLOCK if one of them" in seen["note"]
+    assert "background_work" not in seen
     # The main agent's own actions are judged as always.
     assert allowed(session.tool(call="main")) and background(session) == ""
 
@@ -256,7 +264,7 @@ def test_a_message_during_a_check_repeats_it_for_a_subagent_and_ends_it_for_the_
         session.start()
         reviewer.write, before = "What time is it?", len(reviewer.batches)
         assert allowed(session.tool(agent_id="agent-1"))
-        assert len(reviewer.batches) == before + 2 and "background_work" in json.dumps(reviewer.batches[-1])
+        assert len(reviewer.batches) == before + 2 and background(session) == "'Find where the config is loaded'"
         session.prompt("Now the changelog", turn="turn-two")
         reviewer.write = "Wait, not yet"
         assert reason(session.tool(call="main")) == NEWER_MESSAGE

@@ -629,7 +629,7 @@ class HookAdapter:
             )
             proposed["working_directory"] = data["cwd"]
             if task is not None:
-                proposed["background_work"] = subagents.background_note(task)
+                proposed["background_work"] = task
         review = await self.reviewer.judge(
             self.session,
             outcome,

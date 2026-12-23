@@ -409,7 +409,7 @@ class NativeAdapter:
                         effect_for(action), action, "opencode", self.config.get("supervisor_mcp_tools")
                     ),
                     "working_directory": self.config["workspace"],
-                    **({} if task is None else {"background_work": subagents.background_note(task)}),
+                    **({} if task is None else {"background_work": task}),
                 }
             ],
             "fixed_allow_call_ids": [],
