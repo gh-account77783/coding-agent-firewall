@@ -17,7 +17,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from .contracts import Action, FirewallError, MAX_CONFIG, digest, dumps, loads
+from .contracts import Action, FirewallError, MAX_CONFIG, MAX_RULES, digest, dumps, loads
 from .tool_effects import action_command, action_paths, action_write_paths, names_tool
 
 DEFAULT_RULES = {"version": 1, "allow": [], "ask": [], "deny": []}
@@ -39,15 +39,19 @@ GO_TO_FOLDER = re.compile(
 )
 
 
-def read_small(path: Path, *, label="Policy/rules") -> str:
+def read_small(path: Path, *, label="Policy/rules", limit=MAX_CONFIG) -> str:
     try:
         with path.open("rb") as source:
-            raw = source.read(MAX_CONFIG + 1)
-        if len(raw) > MAX_CONFIG:
-            raise FirewallError(f"{label} file exceeds 64 KiB.")
+            raw = source.read(limit + 1)
+        if len(raw) > limit:
+            raise FirewallError(f"{label} file exceeds {limit // 1024} KiB.")
         return raw.decode("utf-8-sig")
     except (OSError, UnicodeError) as exc:
         raise FirewallError(f"Cannot read the selected {label.lower()} file.") from exc
+
+
+def read_rules(path: Path) -> str:
+    return read_small(path, label="Rules", limit=MAX_RULES)
 
 
 @dataclass(frozen=True)
@@ -71,7 +75,7 @@ class Policy:
         protect: tuple = (),
     ) -> Policy:
         text = read_small(policy_path) if policy_path is not None else ""
-        rules, version = _parsed(read_small(rules_path) if rules_path is not None else dumps(DEFAULT_RULES), text)
+        rules, version = _parsed(read_rules(rules_path) if rules_path is not None else dumps(DEFAULT_RULES), text)
         return cls(
             rules,
             text,
