@@ -9,7 +9,12 @@ loopback Ollama is touched: a remote or shared server and hosted reviewers are l
 from __future__ import annotations
 
 import contextlib
+import ctypes
 import ipaddress
+import os
+from pathlib import Path
+import re
+import subprocess
 import sys
 import time
 import uuid
@@ -17,6 +22,7 @@ import uuid
 import httpx
 
 from .contracts import digest
+from .programs import find, windows_tool
 
 DEFAULT_URL = "http://127.0.0.1:11434"
 UNLOAD_TIMEOUT_SECONDS = 5
@@ -141,6 +147,83 @@ def _unload(config, url, model):
     except (httpx.HTTPError, ValueError, AttributeError):
         return "unavailable"
     return "unloaded"
+
+
+def free_ram():
+    """Bytes of memory programs can still get, or None when this system does not say."""
+    try:
+        if sys.platform == "win32":
+
+            class Status(ctypes.Structure):
+                _fields_ = [("size", ctypes.c_ulong), ("load", ctypes.c_ulong)] + [
+                    (name, ctypes.c_ulonglong) for name in ("total", "free", "p1", "p2", "v1", "v2", "v3")
+                ]
+
+            status = Status(size=ctypes.sizeof(Status))
+            return status.free if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)) else None
+        if sys.platform == "darwin":
+            text = subprocess.run(["/usr/bin/vm_stat"], capture_output=True, text=True, timeout=5).stdout
+            page = int(re.search(r"page size of (\d+)", text)[1])
+            return page * sum(
+                int(n) for n in re.findall(r"Pages (?:free|inactive|purgeable|speculative):\s+(\d+)", text)
+            )
+        found = re.search(r"MemAvailable:\s+(\d+) kB", Path("/proc/meminfo").read_text(encoding="utf-8"))
+        return int(found[1]) * 1024 if found else None
+    except (OSError, subprocess.SubprocessError, TypeError, ValueError):
+        return None
+
+
+def free_graphics_memory():
+    """Bytes free on NVIDIA cards; 0 without one. Other cards do not tell, so they are not counted."""
+    installed = windows_tool("nvidia-smi.exe") if os.name == "nt" else None
+    program = installed if installed and os.path.isfile(installed) else find("nvidia-smi")
+    try:
+        if not program:
+            return 0
+        command = [program, "--query-gpu=memory.free", "--format=csv,noheader,nounits"]
+        hidden = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
+        text = subprocess.run(command, capture_output=True, text=True, timeout=5, **hidden).stdout
+        return sum(int(line) for line in text.split()) * 1024 * 1024
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return 0
+
+
+def too_large(config):
+    """Why this local model will probably not fit now, or None. A model needs at least its own size in memory.
+
+    Nothing is loaded for this. A model that is already loaded fits."""
+    target = local_model(config)
+    if target is None:
+        return None
+    url, model = target
+    try:
+        with ollama_client() as client:
+            loaded, installed = (
+                next(
+                    (
+                        row
+                        for row in client.get(url + path).raise_for_status().json().get("models", [])
+                        if full_name(row["name"]) == model
+                    ),
+                    None,
+                )
+                for path in ("/api/ps", "/api/tags")
+            )
+        size = 0 if loaded else (installed or {}).get("size") or 0
+    except (httpx.HTTPError, ValueError, AttributeError, KeyError, TypeError):
+        return None
+    ram = free_ram() if size else None
+    if ram is None or size <= ram:
+        return None
+    graphics = free_graphics_memory()
+    if size <= ram + graphics:
+        return None
+    where = "RAM and NVIDIA graphics memory together" if graphics else "RAM"
+    return (
+        f"{config['supervisor_model']} needs at least {size / 1e9:.1f} GB of memory, and only "
+        f"{(ram + graphics) / 1e9:.1f} GB is free now ({where}). It may not load, or be very slow. "
+        "Close other programs or choose a smaller model."
+    )
 
 
 def report(outcome, config, label="Reviewer model"):

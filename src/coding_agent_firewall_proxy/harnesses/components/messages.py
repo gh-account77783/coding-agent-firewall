@@ -32,6 +32,7 @@ def key_problem(config):
 
 def model_problem(config):
     """Why a local model cannot check anything yet; the session still starts, and then asks about every action."""
+    from ...model_memory import too_large
     from ...reviewers import ollama_library
 
     rows = ollama_library.installed_models(config.get("supervisor_url") or "http://127.0.0.1:11434")
@@ -39,6 +40,7 @@ def model_problem(config):
         return "Ollama is not answering, so you will be asked about every action until it is running."
     if not any(ollama_library.same_model(row["name"], config.get("supervisor_model")) for row in rows):
         return f"{config.get('supervisor_model')} is not installed in Ollama, so you will be asked about every action."
+    return too_large(config)
 
 
 FLAG_LABELS = {
