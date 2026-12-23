@@ -797,7 +797,7 @@ def test_the_last_page_shows_where_the_key_comes_from(monkeypatch):
     state.draft["supervisor_key_env"] = "FIREWALL_TEST_KEY"
     monkeypatch.delenv("FIREWALL_TEST_KEY", raising=False)
     rows = dict(onboarding.overview(state))
-    assert rows["API key"] == "FIREWALL_TEST_KEY, NOT set in this terminal" and rows["Tested"] == "not now"
+    assert rows["API key"] == "FIREWALL_TEST_KEY, NOT set in this terminal" and rows["Tested"] == "not in this setup"
     monkeypatch.setenv("FIREWALL_TEST_KEY", "private-value")
     state.scores = False
     rows = dict(onboarding.overview(state))

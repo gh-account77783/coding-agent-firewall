@@ -1,4 +1,4 @@
-"""Suite-wide isolation: no test may unload (or even query) a real local Ollama model."""
+"""Suite-wide isolation: no test may touch a real local Ollama model, the user's settings or their records."""
 
 import json
 
@@ -6,6 +6,7 @@ import httpx
 import pytest
 
 from coding_agent_firewall_proxy import model_memory
+from coding_agent_firewall_proxy.harnesses.components import records
 
 
 class FakeOllama:
@@ -36,6 +37,8 @@ class FakeOllama:
 @pytest.fixture(autouse=True)
 def ollama(tmp_path, monkeypatch):
     fake = FakeOllama()
+    monkeypatch.setenv("CODING_AGENT_FIREWALL_CONFIG_DIR", str(tmp_path / "isolated-config"))
+    monkeypatch.setattr(records, "state_root", lambda: tmp_path / "isolated-records")
     monkeypatch.setattr(model_memory, "holders_directory", lambda: tmp_path / "model-holders")
     monkeypatch.setattr(
         model_memory, "ollama_client", lambda: httpx.Client(transport=httpx.MockTransport(fake.handle), timeout=5)

@@ -21,6 +21,7 @@ Start an agent with the firewall, from your project folder:
 Watch decisions live, from a second terminal:
   claude hooks status --watch      also: codex hooks status --watch
   opencode status --watch
+  pending                          Show everything an open question is about
 
 Settings:
   setup                            Answer the five setup questions
@@ -67,6 +68,10 @@ def main(argv: Sequence[str] | None = None) -> None:
         from .onboarding import main as onboarding_main
 
         raise SystemExit(onboarding_main([command, *rest]))
+    if command == "pending":
+        from .harnesses.components.records import pending_main
+
+        raise SystemExit(pending_main(rest))
     if command == "doctor":
         from .doctor import main as doctor_main
 

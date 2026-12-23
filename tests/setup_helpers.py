@@ -89,6 +89,7 @@ def isolate(monkeypatch, tmp_path, models=("llama3.2:1b",)):
     for variable in settings.FIELDS.values():
         monkeypatch.delenv(variable, raising=False)
     monkeypatch.setattr(ollama_library, "installed_models", lambda url: installed(*models))
+    monkeypatch.setattr(ollama_library, "thinks_first", lambda url, name: False)
 
     def locate(name):
         if name != "claude":
