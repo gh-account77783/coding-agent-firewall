@@ -5,6 +5,7 @@ import json
 import pytest
 
 from coding_agent_firewall_proxy.contracts import Action, Review
+from coding_agent_firewall_proxy.harnesses.components.approval_text import action_summary
 from coding_agent_firewall_proxy.harnesses.components.messages import blocked_by_rule, declined
 from coding_agent_firewall_proxy.harnesses.components.native_hooks import HookAdapter
 from coding_agent_firewall_proxy.permission_packs import apply_packs, recommended_packs, rule_name, selected_packs
@@ -107,6 +108,26 @@ def test_the_agent_learns_which_rule_blocked_it_and_where_it_can_be_changed(setu
     assert "rm -rf, rm --no-preserve-root" in told and "(rm -rf exports/2024)" in told
     assert "coding-agent-firewall configure" in told
     assert rule_name({"tool": "Bash"}) == "" and "a rule the user made" in blocked_by_rule("")
+
+
+def test_the_agent_may_write_its_own_plan_but_nothing_else_there(tmp_path, monkeypatch):
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
+    policy = Policy(apply_packs(DEFAULT_RULES, ["agent-state"]), "", "test", str(tmp_path), str(tmp_path))
+
+    def outcome(path):
+        return policy.decide(Action("c", "Write", "function", {"file_path": str(path), "content": "x"}, {}))
+
+    plans = tmp_path / "claude" / "plans"
+    assert outcome(plans / "a-plan.md") == "ALLOW"
+    for other in (plans / "run.ps1", plans / ".." / "settings.md", tmp_path / "claude" / "CLAUDE.md", "plan.md"):
+        assert outcome(other) == "REVIEW"
+
+
+def test_of_a_long_path_the_question_shows_the_end():
+    path = "C:/Users/somebody/a/very/long/way/down/to/the/folder/of/the/file/we/mean/result.md"
+    text, _ = action_summary({"name": "Write", "arguments": {"file_path": path, "content": "x"}}, None, 70, sized=True)
+    assert text.startswith("Write: ...") and text.endswith("/mean/result.md (1 characters of content)")
+    assert len(text) <= 72
 
 
 def test_a_no_passes_on_what_the_check_had_objected_to():

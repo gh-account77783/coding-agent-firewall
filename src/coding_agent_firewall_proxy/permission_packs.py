@@ -250,9 +250,10 @@ PACKS = {
         "title": "To-do lists, plans, questions to you, and waiting for or stopping subagents",
         "recommended": True,
         "exact": "The tools " + ", ".join(AGENT_BOOKKEEPING_TOOLS) + ", and those that wait for, list or stop the "
-        "agent's own subagents and background tasks. None of them touches files or the network. Claude Code's own "
-        "questions still come to you, such as whether to go ahead with a plan.",
-        "allow": [{"tool": tool, "kind": "function"} for tool in AGENT_STATE_TOOLS],
+        "agent's own subagents and background tasks. None of them touches your files or the network. Also the text file in "
+        "Claude Code's own plans folder, where it writes a plan in plan mode. Claude Code's own questions still come to you, such as whether to go ahead with a plan.",
+        "allow": [{"tool": tool, "kind": "function"} for tool in AGENT_STATE_TOOLS]
+        + [{"tool": tool, "kind": "function", "path": {"scope": "plans"}} for tool in ("Write", "Edit", "MultiEdit")],
     },
     "subagent-start": {
         "group": RUN,

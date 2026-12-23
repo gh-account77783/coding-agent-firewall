@@ -85,8 +85,12 @@ def action_summary(action, workspace=None, limit=SUMMARY_LIMIT, sized=False):
         # Complete only when this one argument is all the action carries
         # (Claude Code's Bash adds a free-text description).
         complete = key is not None and set(arguments) <= {key, "description"}
-        if detail is not None and isinstance(arguments.get("content"), str):
-            detail += f" ({len(arguments['content'])} characters of content)"
+        if key in PATH_ARGUMENTS and detail is not None:  # Of a long path the end says which file it is.
+            written = arguments.get("content")
+            content = f" ({len(written)} characters of content)" if isinstance(written, str) else ""
+            room = max(20, limit - len(content) - (len(name) if sized else 0))
+            detail = (detail if len(detail) <= room else "..." + detail[3 - room :]) + content
+            return f"{name}: {printable(detail)}", complete and not detail.startswith("...")
     elif isinstance(arguments, str):
         detail = arguments  # Custom tools such as a patch carry raw text.
     if detail is not None:
