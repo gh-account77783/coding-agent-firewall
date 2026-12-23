@@ -218,7 +218,7 @@ def test_no_instruction_or_wrong_session_cannot_release(setup):
         with pytest.raises(FirewallError, match="no message from the user"):
             asyncio.run(adapter.process(event(setup)))
         asyncio.run(prompt(adapter, setup))
-        with pytest.raises(FirewallError, match="not the one that was opened"):
+        with pytest.raises(FirewallError, match="was not opened with the firewall"):
             asyncio.run(adapter.process(event(setup, session_id="other-native")))
     finally:
         adapter.close()

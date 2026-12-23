@@ -176,10 +176,10 @@ def validate_constraints(rule: dict) -> None:
 def validate_path(spec) -> None:
     if not isinstance(spec, dict) or not spec or not set(spec) <= {"scope", "names"}:
         raise FirewallError('A path rule uses "scope": "workspace" and/or "names": [file-name patterns].')
-    if "scope" in spec and spec["scope"] not in ("workspace", "firewall"):
-        raise FirewallError('Path scopes are "workspace" and "firewall".')
-    if spec.get("scope") == "firewall" and "names" in spec:
-        raise FirewallError('The "firewall" scope cannot be combined with names.')
+    if "scope" in spec and spec["scope"] not in ("workspace", "firewall", "plans"):
+        raise FirewallError('Path scopes are "workspace", "firewall" and "plans".')
+    if spec.get("scope") in ("firewall", "plans") and "names" in spec:
+        raise FirewallError(f'The "{spec["scope"]}" scope cannot be combined with names.')
     names = spec.get("names", [])
     if (
         not isinstance(names, list)
@@ -233,6 +233,8 @@ def matches(
     if "path" in rule:
         if rule["path"].get("scope") == "firewall":
             return touches_firewall(action, protected, cwd)
+        if rule["path"].get("scope") == "plans":
+            return writes_own_plan(action, cwd)
         return path_matches(rule["path"], action, workspace, cwd, strict=strict)
     if "command" in rule:
         return command_matches(rule["command"], action, workspace if strict else None)
@@ -280,6 +282,16 @@ def _patch_rule(rule: dict) -> bool:
 def _norm(text: str) -> str:
     text = text.replace("\\", "/")
     return text.lower() if os.name == "nt" else text
+
+
+def writes_own_plan(action: Action, cwd: str | None) -> bool:
+    """Claude Code in plan mode writes its plan to a text file in a folder of its own, and shows it to the user."""
+    home = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
+    folder = os.path.realpath(os.path.join(home, "plans"))
+    targets = [_resolve(value, None, cwd) for value in action_write_paths(action) or []]
+    return bool(targets) and all(
+        path is not None and path.lower().endswith(".md") and _inside(path, folder) for path in targets
+    )
 
 
 def touches_firewall(action: Action, protected: tuple[str, ...], cwd: str | None) -> bool:

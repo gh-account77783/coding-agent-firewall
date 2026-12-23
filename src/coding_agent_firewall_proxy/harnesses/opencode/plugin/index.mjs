@@ -192,8 +192,8 @@ export async function setup(ctx, config, send = helper(config)) {
           // Same text as the Codex form, short enough that the answers below it stay visible in a small window.
           // The exact JSON is shown if the bridge sent no text.
           question: result.question ?? `Run this action?\n${resource}`,
-          options: [{ label: "Deny", description: "Block this action" },
-                    { label: "Approve once", description: "Run this action one time" },
+          options: [{ label: "Deny", description: "" },
+                    { label: "Approve once", description: "" },
                     ...(result.session_choice ? [{ label: EVERY_TIME, description: "Until you close OpenCode" }] : [])],
           multiple: false,
         };

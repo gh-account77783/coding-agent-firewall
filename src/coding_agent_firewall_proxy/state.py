@@ -102,9 +102,9 @@ class Store:
         previous = next((e["data"] for e in self.history(session) if e["kind"] == "harness_binding"), None)
         if previous is not None and previous != binding:
             raise FirewallError(
-                "This conversation is not the one that was opened with the firewall, for example because it was resumed "
-                "inside the agent. Close the agent, then open the conversation with: coding-agent-firewall "
-                f"{harness.split('-')[0]} resume"
+                "This conversation was not opened with the firewall, for example because of /resume or Codex's /new. "
+                "To start over, use /clear in the conversation before. To continue this one, close the agent and run: "
+                f"coding-agent-firewall {harness.split('-')[0]} resume"
             )
         if previous is None:
             self.event(session, "harness_binding", binding)
