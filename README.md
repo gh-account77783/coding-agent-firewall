@@ -16,6 +16,12 @@ For example, you ask for a small feature, and the agent also wants to push it to
 
 ![The firewall's question in Claude Code: "Run Bash: git push origin main? Model: no, score 0.00. The user asked for the feature, not to push to main." A switch says "Every time in this session: No". Below it are Accept and Decline.](documentation/images/ask-claude-code.png)
 
+Whether it notices this depends on the model that checks. To be certain, tick the pack
+["git push, publishing a package, deploying"](#to-be-asked-before-every-push); then you are always asked.
+
+The request must come from **you**. If a file in the project tells the agent to push or to clean up,
+such as `CLAUDE.md` or `AGENTS.md`, that does not count as your request.
+
 > [!WARNING]
 > Experimental software, not a security boundary, and without any warranty. Keep your
 > agent's own permission prompts, its sandbox and your backups.
@@ -74,8 +80,8 @@ long for the question, or to [watch decisions live](#watch-every-decision-live).
 
 The model that checks is separate from the model that writes your code. It sees your
 instructions, the agent's earlier actions and the new action, including the text the agent
-wants to write into a file. It does not see files the agent reads, command output or the
-agent's own explanations.
+wants to write into a file. It does not see files the agent reads (also not your project's `CLAUDE.md` or
+`AGENTS.md`), command output or the agent's own explanations.
 
 The model answers yes or no. Local models, and some online ones, also give a score from 0 to 1
 for how strongly they lean towards yes. "Sure" means a score above the limit you choose in
@@ -234,13 +240,23 @@ In OpenCode:
 
 ![The firewall's question in OpenCode, with the choices Deny, Approve once and Approve every time in this session](documentation/images/ask-opencode.png)
 
-**Read a long action completely before you accept it.** When it does not fit, the question
-starts with "ONLY THE START" or names the command that shows all of it. Run that command in
-another terminal:
+**Read a long action completely before you accept it.** When it does not fit, the question shows its
+start and its end, and says so. Run this in another terminal to see all of it:
 
 ```shell
 coding-agent-firewall pending
 ```
+
+When no question is open, the same command shows the last action in full, with what became of it and
+the model's reason.
+
+<a id="to-be-asked-before-every-push"></a>
+**To be asked before every push,** run `coding-agent-firewall configure`, choose "Change what always runs and
+never runs", and tick "git push, publishing a package, deploying". This rule does not depend on the
+model, and it also finds a push at the end of a longer command. You are then asked each time, even if
+you asked for the push.
+
+**After you decline,** the agent is told that you said no, and what the check had objected to.
 
 **Why does it ask when the score is high?** The score is not above your limit, you chose "Ask
 me about every action the model checks" in setup, or one of your rules says to always ask. The
@@ -290,7 +306,8 @@ When it is full:
 
 You have two ways to continue:
 
-1. **Start a new session** with the same command as before.
+1. **Start a new session** with the same command as before. In Claude Code and Codex, typing `/clear`
+   is enough.
 2. **Resume this one with more room.** Close the agent, copy the resume command the firewall
    prints, and add a larger size, up to 128K. This needs more memory. For example, for Claude
    Code (or `codex`, `opencode`):
@@ -318,9 +335,16 @@ Use these, or the line the firewall prints when you close the agent. Your agent 
 own command, such as `claude --resume ID`; that one continues **without** the firewall.
 
 A session keeps the settings it started with. If you have changed yours since, the firewall
-shows both when you resume and asks which ones to use.
+shows what is different when you resume, such as each new or removed rule, and asks which ones to use.
 
-**To work without the firewall,** start your agent the normal way.
+**To start over without closing the agent,** type `/clear` in Claude Code or Codex. The firewall goes on with
+your rules and settings, but the model no longer sees what you said before. In Codex, use `/clear`
+and not `/new`.
+
+**To work without the firewall,** start your agent the normal way. To continue a session without it, add
+`--firewall off`, for example `coding-agent-firewall claude --firewall off resume ID`.
+
+**To use another model for a session,** close the agent and add `--supervisor-model NAME` to the resume command.
 
 **To uninstall:**
 
@@ -356,7 +380,7 @@ Seeing what happens:
 | Command | What it does |
 | --- | --- |
 | `coding-agent-firewall AGENT hooks status --watch` | Shows [every decision live](#watch-every-decision-live). Without `--watch`, shows the recorded ones and ends. For OpenCode, leave out `hooks`. |
-| `coding-agent-firewall pending` | Shows the complete action that is waiting for your answer. |
+| `coding-agent-firewall pending` | Shows the complete action that is waiting for your answer, or else the last action. |
 | `coding-agent-firewall AGENT hooks list` | Lists recorded sessions. Claude Code and Codex only. |
 
 Settings and checks:
@@ -382,7 +406,7 @@ Start with `coding-agent-firewall doctor`.
 | "Ollama is not answering" | Start the Ollama app. |
 | You are asked about everything | Run `coding-agent-firewall configure` and look at "Asks you". A model without scores asks every time, unless you chose in setup that its yes is enough. Without a model, only your rules reduce the questions. |
 | "NAME is not set in this terminal" | Set that variable to your API key in the terminal where you start your agent, then start it again. |
-| "Rate limit reached" (HTTP 429) | The online service limits how often you may ask. Wait a little, or decide yourself. |
+| "Too many requests" (HTTP 429) | The online service limits how often you may ask. Wait a little, or decide yourself. |
 | Codex refuses every action, or the firewall "saw no message from you" | Type `/hooks` in Codex and trust all of the firewall's hooks. |
 | A model "needs at least" more memory than is free, or "does not fit" | Close other programs, or choose a smaller model or session size. Until then the model cannot check anything and you are asked. |
 | Checks are slow | The model may not fit on your graphics card. Choose a smaller model or a smaller session size. |
@@ -419,6 +443,12 @@ More about models and online services: [Choosing a reviewer](https://github.com/
   Codex may run the action unchecked. Claude Code blocks the action instead.
 - **A model without scores cannot tell you that it is unsure.** If you decide that its yes is
   enough, a wrong yes runs without a question.
+- **In Claude Code, the firewall's yes also answers Claude Code's own question.** This includes its manual
+  mode: an action that the firewall lets run does not ask you again. To decide about everything
+  yourself, choose "Ask me about every action the model checks" in `configure`.
+- **Secret files are recognized by name.** The agent's file tools never open them, and a shell command that
+  names one asks you. `cat *`, or a program that reads the file, is checked by the model like any other
+  command.
 - **Only the agent's tools are seen.** When you approve a script, you approve everything it
   does. A program that is already running is not seen at all.
 - **Nothing is undone.** An action that already ran stays done, even if the next one is

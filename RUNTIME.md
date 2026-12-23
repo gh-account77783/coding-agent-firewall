@@ -54,11 +54,13 @@ place.
 
 **Subagents** take the same path. Starting or instructing one is an ordinary call:
 a rule can allow it, otherwise it is reviewed with a delegation contract. Each call a subagent makes goes through the
-same order, against your latest instruction in the main conversation, and is
+same order, against your instruction in the main conversation, and is
 journaled there with the subagent's identity. Before that, the firewall checks that
-the subagent was started after a delegation released for your current instruction.
-A subagent with no recorded start, or one started for an earlier instruction and
-not instructed again, is withheld. Text addressed to a subagent, and the reports and
+the subagent was started after a delegation released for one of your instructions; one
+with no recorded start is withheld. If you have sent newer messages since, the reviewer gets the
+message it was started for as `CURRENT_INSTRUCTION` and the newer ones as
+`newer_user_messages`, and ALLOW rules cover only its reading. A new message during such a check
+repeats the check. Text addressed to a subagent, and the reports and
 notices Claude Code delivers as prompts, are never recorded as your instruction. Work
 the firewall cannot see, such as a Claude Code subagent in the cloud, is denied.
 See [Subagents](documentation/harnesses.md#subagents).
@@ -153,7 +155,8 @@ rule:
   as `.env` or `*.pem`. The name is checked as written, normalized, through
   symlinks and without Windows trailing dots, spaces or `:stream` suffixes; DENY,
   CONFIRM and ASK match if any of these names does, ALLOW only if all do. It covers
-  file tools only; a shell `cat .env` is judged by review.
+  file tools only. For the shell, the pack for secret files adds CONFIRM rules with a
+  `command.pattern` made from the same names.
 - `path.scope: "firewall"` matches writes, edits and patches (`Write`, `Edit`,
   `MultiEdit`, OpenCode `write`/`edit`/`patch`, Codex `apply_patch`) whose target is the
   selected rules or policy file, the firewall's settings folder or this
@@ -161,6 +164,7 @@ rule:
   paths. A command that reaches them indirectly (a variable, a relative path from
   elsewhere) is not matched and goes to review. A folder that contains the
   workspace is never protected. The pack that protects the firewall's own files uses it.
+- `path.scope: "plans"` matches writes and edits of a `.md` file in Claude Code's own `plans` folder.
 - `command.prefix` matches known shell tools only for **one plain command**
   containing only letters, digits, spaces and `_-./:=+`. Quotes, escapes,
   variables, pipes, separators, redirection and substitution never match, so

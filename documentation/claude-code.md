@@ -69,12 +69,12 @@ Accept = run once, or every time if you switch that on. Decline = deny.
   then runs without a question until you close Claude Code. See
   [Allowing an action for the session](../RUNTIME.md#allowing-an-action-for-the-session). For file
   changes and subagents there is no such switch.
-- **Decline** or **Esc** denies it. The model is told not to retry.
+- **Decline** or **Esc** denies it. Claude is told that you said no, what the check had objected to, and not to retry.
 
 Claude Code shows only about three lines of a form and cuts long lines at the
-terminal width, so long commands and file contents are shortened. A long command
-starts with "ONLY THE START" and its length. Whenever the form cannot show the whole
-action, its last line gives the command that does:
+terminal width. Of a long command you see the start and the end, and "part of" with its
+length. A `cd` into the project folder itself is left out. Whenever the form cannot show the
+whole action, its last line gives the command that does:
 `coding-agent-firewall pending`, in another terminal.
 
 You can send a message while Claude Code is still finishing the last answer. The firewall takes it as
@@ -93,6 +93,17 @@ you releases nothing.
 Mouse clicks on the form work only if Claude Code's fullscreen renderer supports
 them (`/tui fullscreen`, a Claude Code research preview); the keyboard always works.
 
+## /clear, plan mode and subagents
+
+- **`/clear`** starts a new conversation, and the firewall a new record with the same rules and settings.
+  The checking model no longer sees what you said before, so a limit such as "do not touch
+  exports" has to be said again. What you allowed "every time in this session" stays allowed until
+  you close Claude Code. Each of these conversations can be resumed later.
+- **Plan mode:** Claude Code shows its own question about the plan, and the firewall adds none. This is part of the
+  pack "To-do lists, plans, questions to you ...", which is ticked at first.
+- **A message while a subagent works in the background** does not stop the subagent. See
+  [Subagents](harnesses.md#subagents).
+
 ## Limits
 
 - Flags that would drop the firewall's hooks or change the conversation's
@@ -102,6 +113,10 @@ them (`/tui fullscreen`, a Claude Code research preview); the keyboard always wo
   your approval is denied.
 - Claude Code does not send hooks for files you attach with `@` or for shell
   commands that skills inject; those are outside the firewall.
-- A background subagent that is still working after you send a new message has
-  its remaining tool calls withheld, because they belong to the earlier instruction,
-  unless the main agent messages it again for the new task.
+- **A yes also answers Claude Code's own question.** When the firewall lets an action run, by a rule, by the
+  model's yes or because you accepted it, Claude Code does not ask you about it again. That is so in
+  every permission mode, also in manual mode. Claude Code's deny and ask rules in your settings still
+  apply. To decide about everything yourself, choose "Ask me about every action the model checks" in
+  `coding-agent-firewall configure`.
+- Opening another conversation with `/resume` inside Claude Code is refused. Close it, then use
+  `coding-agent-firewall claude resume`.
