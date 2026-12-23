@@ -207,9 +207,22 @@ def test_setup_and_doctor_say_it_too(small_computer, reviewer, monkeypatch, caps
 def test_setup_warns_about_a_local_model_that_always_thinks(monkeypatch, tmp_path):
     isolate(monkeypatch, tmp_path)
     monkeypatch.setattr(ollama_library, "thinks_first", lambda url, name: True)
-    answers = [("Who should check", "ollama"), ("Which model", "llama3.2:1b"), ("will be slow", "use"), *RULES, *REST]
-    _, seen = run_setup(monkeypatch, answers)
+    answers = [
+        ("Who should check", "ollama"),
+        ("Which model", "llama3.2:1b"),
+        ("will be slow", "use"),
+        *RULES,
+        REST[0],
+        ("Is its yes enough", "trust"),
+        ("MCP tools", "ask"),
+        *REST[2:],
+    ]
+    saved, seen = run_setup(monkeypatch, answers)
     assert "always thinks" in seen.last("will be slow")["text"]
+    fixture = LocalModel()
+    assert evaluate(fixture, saved).auto_pass
+    assert not evaluate(fixture, {**saved, "supervisor_trust_unscored": ""}).auto_pass
+    assert not evaluate(fixture, {**saved, "supervisor_approval_mode": "ask"}).auto_pass
 
 
 def test_the_real_numbers_of_this_computer_can_be_read():

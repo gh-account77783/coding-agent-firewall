@@ -30,6 +30,7 @@ logger = logging.getLogger(__name__)
 
 METADATA_BODY_LIMIT = 1024 * 1024
 REVIEW_BODY_LIMIT = 2 * 1024 * 1024
+THINKING_BODY_LIMIT = 16 * 1024 * 1024  # The alternatives of every thinking token come with the answer.
 TOKENIZER_BODY_LIMIT = 64 * 1024 * 1024
 
 
@@ -310,7 +311,8 @@ class OllamaSupervisor:
     async def generate(self, payload, tokens):
         """One answer of the model, cut off after this many tokens."""
         payload = {**payload, "options": {**payload["options"], "num_predict": tokens}}
-        return await self.read_json("POST", "/api/chat", payload=payload, limit=REVIEW_BODY_LIMIT, timeout=self.timeout)
+        limit = REVIEW_BODY_LIMIT if tokens <= OUTPUT_RESERVE else THINKING_BODY_LIMIT
+        return await self.read_json("POST", "/api/chat", payload=payload, limit=limit, timeout=self.timeout)
 
     def input_problem(self, data, exact, expected_count):
         """Why an answer cannot count because of what the model read, or None when it read exactly what was sent."""

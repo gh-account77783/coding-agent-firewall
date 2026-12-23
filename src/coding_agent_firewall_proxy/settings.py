@@ -142,7 +142,7 @@ def trust_binding(config):
 def trusts_unscored(config):
     """Whether a yes without a score is enough. The decision ends when the model or its address changes."""
     chosen = config.get("supervisor_trust_unscored")
-    return bool(chosen) and is_online(config) and chosen == trust_binding(config)
+    return bool(chosen) and config.get("supervisor_provider") != "none" and chosen == trust_binding(config)
 
 
 def when_it_asks(config):
