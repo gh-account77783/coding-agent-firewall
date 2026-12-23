@@ -222,6 +222,20 @@ class Store:
             raise FirewallError("Journal action record is incomplete.")
         return {key: action[key] for key in required}
 
+    @staticmethod
+    def _scripts(history: list[dict]) -> tuple[set, set]:
+        """(batches, call IDs) of scripts that only call tools. Each of those calls is an action of its own; with the
+        script beside it, the model would see everything twice and take the call for a repetition."""
+        batches = {
+            event["data"]["batch"]
+            for event in history
+            if event["kind"] == "authorized" and event["data"].get("source") == "script"
+        }
+        released = (event["data"] for event in history if event["kind"] == "release_attempted" and batches)
+        return batches, {
+            action["call_id"] for data in released if data["batch"] in batches for action in data["actions"]
+        }
+
     def supervisor_compact_history(self, session: str) -> list[dict]:
         """Append-only semantic projection: actions once, lifecycle in time order.
 
@@ -260,11 +274,17 @@ class Store:
             "canceled": ("batch", "reason"),
             "approval_invalidated": ("batch", "reason"),
         }
-        for event in self.supervisor_history(session):
+        history = self.supervisor_history(session)
+        scripts, script_calls = self._scripts(history)
+        for event in history:
             kind, data = event["kind"], event["data"]
             if not isinstance(data, dict):
                 raise FirewallError("Journal event data is malformed.")
             if kind in audit_only:
+                continue
+            if data.get("batch", data.get("id") if kind == "proposed" else None) in scripts or (
+                kind in ("result", "unmatched_result") and data.get("call_id") in script_calls
+            ):
                 continue
             if kind == "proposed":
                 if not isinstance(data.get("id"), str) or not isinstance(data.get("actions"), list):
@@ -281,7 +301,7 @@ class Store:
                 )
             elif kind in fields:
                 entry = {"kind": kind, **{key: data[key] for key in fields[kind] if key in data}}
-                if entry.get("source") in ("session", "script"):
+                if entry.get("source") == "session":
                     entry["source"] = "rules"  # Decided without the model; it knows no other word for that.
                 compact.append(entry)
             else:
