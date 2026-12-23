@@ -6,15 +6,13 @@ decided in setup that this model's yes is enough.
 
 import httpx
 
-from ..contracts import Review
+from ..contracts import THINKING_RESERVE, Review
 from .advisory import CompatibilityError
 from .hosted import ANTHROPIC_HOST, HostedSupervisor, token_usage
 from .scoring import parse_review
 
 ADDRESS = f"https://{ANTHROPIC_HOST}/v1"
 VERSION = "2023-06-01"
-# Current models think before they answer, and what they think counts as output.
-OUTPUT_LIMIT = 4096
 # These models refuse the effort setting; they do not think unless they are asked to.
 WITHOUT_EFFORT = (
     "claude-3",
@@ -58,7 +56,7 @@ class AnthropicSupervisor(HostedSupervisor):
         system, user = messages
         payload = {
             "model": self.model,
-            "max_tokens": OUTPUT_LIMIT,
+            "max_tokens": THINKING_RESERVE,
             "system": system["content"],
             "messages": [{"role": "user", "content": blocks(user["content"])}],
         }
@@ -75,7 +73,7 @@ class AnthropicSupervisor(HostedSupervisor):
         read += [usage.get(name) or 0 for name in ("cache_creation_input_tokens", "cache_read_input_tokens")]
         if any(type(count) is not int or count < 0 for count in read):
             return None
-        return token_usage(sum(read), usage.get("output_tokens"), OUTPUT_LIMIT)
+        return token_usage(sum(read), usage.get("output_tokens"), THINKING_RESERVE)
 
     def answer(self, data):
         content, stopped = data.get("content"), data.get("stop_reason")

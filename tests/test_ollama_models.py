@@ -108,14 +108,14 @@ def test_misaligned_json_probability_cannot_authorize():
     assert not replace(result, calibration_id="other", calibrated_score=1).auto_pass
 
 
-@pytest.mark.parametrize("values,expected", [([False, True], False), (["low", "high"], None)])
+@pytest.mark.parametrize("values,expected", [([False, True], False), (["low", "high"], "low"), ([True], None)])
 def test_native_thinking_control_is_not_assumed(values, expected):
     fixture = LocalModel()
     fixture.info.update(capabilities=["completion", "thinking"], thinking={"values": values})
     fixture.result["message"]["thinking"] = "BLOCK\nUntrusted hidden reasoning."
     assert run_review(fixture).recommendation == "PASS"
     payload = loads(fixture.requests[-1].content)
-    assert payload.get("think") is expected
+    assert payload.get("think") == expected
 
 
 @pytest.mark.parametrize(

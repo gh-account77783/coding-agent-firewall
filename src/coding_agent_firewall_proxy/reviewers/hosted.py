@@ -7,8 +7,8 @@ import httpx
 from ..contracts import (
     HOSTED_BYTES_PER_TOKEN,
     INPUT_TOKEN_LIMIT,
-    OUTPUT_RESERVE,
     REVIEW_TIMEOUT_SECONDS,
+    THINKING_RESERVE,
     ContextFull,
     Review,
     digest,
@@ -21,6 +21,7 @@ from .scoring import parse_review
 
 PROVIDERS = ("ollama", "openai-compatible", "anthropic", "none")
 ANTHROPIC_HOST = "api.anthropic.com"
+OPENAI_HOST = "api.openai.com"
 
 
 def endpoint(url):
@@ -57,6 +58,7 @@ class HostedSupervisor:
         timeout=REVIEW_TIMEOUT_SECONDS,
         request_scores=True,
         input_token_limit=INPUT_TOKEN_LIMIT,
+        thinking="",
     ):
         if not isinstance(model, str) or not model.strip() or model == "gemma4:e4b":
             raise CompatibilityError("Select an explicit hosted reviewer model with --supervisor-model.")
@@ -64,7 +66,9 @@ class HostedSupervisor:
         self.check_address()
         self.client, self.provider, self.model = client, provider, model
         self.key_reader, self.timeout = key_reader, timeout
-        self.request_scores = request_scores
+        # A model that always thinks first takes its own form of request: no scores and no temperature.
+        self.thinking = thinking
+        self.request_scores = request_scores and not thinking
         self.output_format = output_format or "json_object"
         if self.output_format not in {"json_schema", "json_object", "text"}:
             raise CompatibilityError("Reviewer format must be json_schema, json_object or text.")
@@ -84,7 +88,7 @@ class HostedSupervisor:
             "accounting_mode": "conservative_bytes",
             "tokenizer_profile": self.counter.profile,
             "input_token_limit": self.byte_limit,  # Bytes bound tokens from above.
-            "output_reserve": OUTPUT_RESERVE,
+            "output_reserve": THINKING_RESERVE,
             "output_contract": "pass-block-logprobs-v1",
             "response_format": self.output_format,
             "remote_review": True,
@@ -134,9 +138,11 @@ class HostedSupervisor:
             "model": self.model,
             "messages": projected,
             "stream": False,
-            "max_tokens": OUTPUT_RESERVE,
-            "temperature": 0,
         }
+        # OpenAI has replaced max_tokens; other services know only the old name.
+        new_name = self.thinking or httpx.URL(self.url).host == OPENAI_HOST
+        payload["max_completion_tokens" if new_name else "max_tokens"] = THINKING_RESERVE
+        payload.update({"reasoning_effort": self.thinking} if self.thinking else {"temperature": 0})
         if self.request_scores:
             payload.update(logprobs=True, top_logprobs=20)
         if self.output_format != "text":
@@ -155,7 +161,7 @@ class HostedSupervisor:
         usage = data.get("usage")
         if not isinstance(usage, dict):
             return None
-        return token_usage(usage.get("prompt_tokens"), usage.get("completion_tokens"), OUTPUT_RESERVE)
+        return token_usage(usage.get("prompt_tokens"), usage.get("completion_tokens"), THINKING_RESERVE)
 
     def answer(self, data):
         choices = data.get("choices")

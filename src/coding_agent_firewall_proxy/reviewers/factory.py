@@ -53,6 +53,7 @@ EXTRA_FIELDS = (
     "calibration",
     "trust_unscored",
     "mcp_tools",
+    "thinking",
 )
 DEFAULT_KEY_ENVIRONMENT = "SUPERVISOR_API_KEY"
 
@@ -73,6 +74,11 @@ def add_arguments(parser):
         "--supervisor-format",
         choices=("json_schema", "json_object", "text"),
         help="answer format of the online service",
+    )
+    parser.add_argument(
+        "--supervisor-thinking",
+        choices=("low",),
+        help="low: the online model always thinks before it answers; ask it to think little, and for no scores",
     )
     parser.add_argument("--supervisor-credential-ref", help=argparse.SUPPRESS)
     parser.add_argument(
@@ -121,6 +127,7 @@ def extra_settings(args, previous=None, env=None):
                 "credential_ref",
                 "calibration",
                 "trust_unscored",
+                "thinking",
             ):
                 value = env.get("SUPERVISOR_" + field.upper(), "") if env.get("SUPERVISOR_PROVIDER") == provider else ""
             else:
@@ -331,6 +338,7 @@ def _create_reviewer(client, config=None, *, env=None):
         timeout=timeout,
         key_reader=key_reader(config, env),
         output_format=config.get("supervisor_format"),
+        thinking=config.get("supervisor_thinking") or "",
         input_token_limit=limit,
         # Scores are not asked for when nothing would use them: some models refuse a request that wants them.
         request_scores=(config.get("supervisor_approval_mode") or "auto") == "auto" and not trusts_unscored(config),

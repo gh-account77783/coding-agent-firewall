@@ -73,7 +73,7 @@ def test_shared_chat_transport_is_advisory_and_credential_isolated():
         request = fixture.requests[0]
         payload = loads(request.content)
         assert request.headers["authorization"] == "Bearer review-only-key"
-        assert payload["messages"][1:] == prompt[1:] and payload["max_tokens"] == 512
+        assert payload["messages"][1:] == prompt[1:] and payload["max_tokens"] == 4096
         assert "tools" not in payload and payload["logprobs"] is True and payload["stream"] is False
         assert result.recommendation == "PASS" and not result.auto_pass
         assert not replace(result, pass_score=1, calibrated_score=1, calibration_id="made-up").auto_pass
@@ -103,7 +103,7 @@ def test_auth_errors_throttle_server_failure_and_redirect_never_retry(status):
         lambda d: d.update(choices=[]),
         lambda d: d.update(usage={}),
         lambda d: d["usage"].update(prompt_tokens=True),
-        lambda d: d["usage"].update(completion_tokens=513),
+        lambda d: d["usage"].update(completion_tokens=4097),
     ],
 )
 def test_provider_failures_cannot_become_recommendations(mutation):
