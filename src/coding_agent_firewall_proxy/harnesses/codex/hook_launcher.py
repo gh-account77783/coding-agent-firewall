@@ -5,11 +5,13 @@ import re
 import sys
 import shlex
 import time
+import uuid
 
 from .hooks import hook_environment, hook_overrides
 from ..components.messages import ended, kept_settings, started
 from ..components.native_hooks import CODEX
-from ..components.session_summary import summary
+from ..components.records import remember_root
+from ..components.session_summary import closing_lines
 from ... import model_memory
 from ...contracts import REVIEW_TIMEOUT_SECONDS, FirewallError
 from ...rules import Policy
@@ -159,6 +161,7 @@ def launch_hooks(command, args, native_args, env):
     with run_lock(directory):
         config = {
             "version": 1,
+            "launch": uuid.uuid4().hex,  # What the user allows for a session ends with it.
             "directory": str(directory),
             "session": name,
             "workspace": manifest["workspace"],
@@ -188,6 +191,7 @@ def launch_hooks(command, args, native_args, env):
         finally:
             store.close()
         save_manifest(directory, manifest)
+        remember_root(directory.parent, "codex")
         started(
             config,
             CODEX.status_hint + state_option(directory.parent, "codex"),
@@ -220,5 +224,5 @@ def launch_hooks(command, args, native_args, env):
                     extra += " --state-dir " + quote(str(directory.parent))
                 resume = f"coding-agent-firewall codex{extra} resume {quote(manifest['native_session'])}"
             unseen = "It saw no message from you. If you did work in it, its hooks were not trusted: check /hooks."
-            counts = summary([directory / "sessions.sqlite3"], began)
-            ended(directory, resume, *([] if observed else [unseen]), *([counts] if counts else []))
+            said = closing_lines([directory / "sessions.sqlite3"], began)
+            ended(directory, resume, *([] if observed else [unseen]), *said)

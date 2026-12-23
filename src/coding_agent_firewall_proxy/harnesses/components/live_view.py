@@ -29,6 +29,13 @@ OUTCOMES = {
     "blocked": "class:warning",
     "refused": "class:warning",
 }
+# Who allowed an action, unless the model did; then its answer is shown.
+SOURCES = {
+    "rules": "your rules",
+    "human": "you approved it",
+    "session": "you allowed it for this session",
+    "script": "every tool it calls is checked",
+}
 # The journal keeps the full explanation the agent received; a line has room for the point of it.
 REASONS = {
     "deterministic DENY": "your rules",
@@ -87,7 +94,7 @@ class Session:
             return "asks you", self.action(batch), self.reviews.get(batch, "")
         elif kind == "authorized":
             source = data.get("source")
-            reason = "your rules" if source == "rules" else "you approved it" if source == "human" else None
+            reason = SOURCES.get(source)
             return "allowed", self.action(batch), reason or self.reviews.get(batch, "")
         elif kind == "canceled" and batch in self.actions:
             declined = "declined" in str(data.get("reason")) or "denied" in str(data.get("reason"))
@@ -99,7 +106,8 @@ class Session:
             )
         elif kind == "hook_activity" and data.get("phase") == "technical_refusal" and data.get("event") == "PreToolUse":
             full = data.get("error") == "ContextFull"
-            return "refused", "an action", "this session is full" if full else "the firewall could not check it"
+            why = str(data.get("reason") or "the firewall could not check it")
+            return "refused", str(data.get("tool_name") or "an action"), "this session is full" if full else why
         return None
 
     def action(self, batch):

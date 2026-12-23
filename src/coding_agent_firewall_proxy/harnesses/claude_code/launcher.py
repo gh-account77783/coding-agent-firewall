@@ -31,7 +31,8 @@ from ..components.launching import (
 )
 from ..components.messages import ended, kept_settings, started
 from ..components.native_hooks import CLAUDE, SERVER_NAME
-from ..components.session_summary import summary
+from ..components.records import remember_root
+from ..components.session_summary import closing_lines
 from ... import model_memory
 from ...contracts import REVIEW_TIMEOUT_SECONDS, FirewallError, loads
 from ...rules import Policy, read_small
@@ -208,6 +209,7 @@ def run(command, args, native_args, env, name, directory, workspace, manifest):
     config = {
         "version": 1,
         "harness": CLAUDE.name,
+        "launch": uuid.uuid4().hex,  # What the user allows for a session ends with it.
         "directory": str(directory),
         "session": name,
         "workspace": workspace,
@@ -231,6 +233,7 @@ def run(command, args, native_args, env, name, directory, workspace, manifest):
         store.close()
     save_manifest(directory, manifest)
     option = state_option(directory.parent, "claude")
+    remember_root(directory.parent, "claude")
     started(config, CLAUDE.status_hint + option, *kept_settings(args))
     began = time.time()
     try:
@@ -239,10 +242,8 @@ def run(command, args, native_args, env, name, directory, workspace, manifest):
     finally:
         finish_session(directory, name, manifest)
         native = manifest.get("native_session")
-        counts = summary([directory / "sessions.sqlite3"], began)
-        ended(
-            directory, native and f"coding-agent-firewall claude resume {native}{option}", *([counts] if counts else [])
-        )
+        said = closing_lines([directory / "sessions.sqlite3"], began)
+        ended(directory, native and f"coding-agent-firewall claude resume {native}{option}", *said)
 
 
 def main(argv):

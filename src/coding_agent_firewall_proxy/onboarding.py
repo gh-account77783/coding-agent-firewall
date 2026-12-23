@@ -33,7 +33,7 @@ from .reviewers.factory import DEFAULT_KEY_ENVIRONMENT, FINE_TUNED_MODEL, create
 from .reviewers.hosted import ANTHROPIC_HOST, endpoint
 from .reviewers.http import DIRECT
 from .tool_effects import server_pattern, server_patterns
-from .rules import BUCKETS, DEFAULT_RULES, Policy, read_small, validate_command, validate_rules
+from .rules import BUCKETS, DEFAULT_RULES, Policy, read_rules, read_small, validate_command, validate_rules
 from .settings import (
     FIELDS,
     atomic_write,
@@ -80,6 +80,7 @@ EFFECTS = {
 PARTS = {
     "where": "where",
     "model": "model",
+    "fit": "model",
     "ollama_address": "address",
     "download": "download",
     "download_confirm": "download",
@@ -153,6 +154,9 @@ class Setup:
 
     def online(self):
         return is_online(self.draft)
+
+    def model_name(self):
+        return self.draft.get("supervisor_model", "")
 
     def model_used(self):
         return self.draft.get("supervisor_provider") != "none"
@@ -253,7 +257,7 @@ def where_page(state):
     )
     state.place = choice
     if choice == "none":
-        for name in ("url", "model", "env_file", "key_env", "credential_ref", "format", "calibration"):
+        for name in ("url", "model", "env_file", "key_env", "credential_ref", "format", "calibration", "thinking"):
             state.draft["supervisor_" + name] = ""
         state.draft.update(supervisor_provider="none", supervisor_trust_unscored="")
         state.scores = None
@@ -263,7 +267,7 @@ def where_page(state):
 
 def use_local(state, url, model):
     state.draft.update(supervisor_provider="ollama", supervisor_url=url, supervisor_model=model)
-    for name in ("env_file", "key_env", "credential_ref", "format", "calibration"):
+    for name in ("env_file", "key_env", "credential_ref", "format", "calibration", "thinking"):
         state.draft["supervisor_" + name] = ""
     state.scores = None
 
@@ -330,7 +334,33 @@ def model_page(state):
             check=installed,
         )
     use_local(state, url, choice)
-    return state.then("packs")
+    return after_model(state)
+
+
+def after_model(state):
+    """Most local models need no further word; one that will not fit or will be slow gets a page."""
+    memory = model_memory.too_large(state.draft)
+    return "fit" if memory or library.thinks_first(local_url(state), state.model_name()) else state.then("packs")
+
+
+def fit_page(state):
+    name = state.model_name()
+    memory = model_memory.too_large(state.draft)
+    thinks = library.thinks_first(local_url(state), name)
+    thinking = (
+        f"{name} always thinks before it answers. Each check then takes longer, on a small computer often more than "
+        "a minute. When it does not finish in 3 minutes, you are asked."
+    )
+    choice = ui.menu(
+        state.screen(
+            1,
+            "This model does not fit in memory right now" if memory else "This model will be slow",
+            *([memory] if memory else []),
+            *([thinking] if thinks else []),
+        ),
+        [Option("other", "Choose another model"), Option("use", "Use it anyway")],
+    )
+    return "model" if choice == "other" else state.then("packs")
 
 
 def ollama_address_page(state):
@@ -380,7 +410,7 @@ def download_confirm_page(state):
     library.download(url, name, lambda done, total: ui.progress(name, done, total))
     print()
     use_local(state, url, name)
-    return state.then("packs")
+    return after_model(state)
 
 
 def address_page(state):
@@ -468,6 +498,10 @@ def online_model_page(state):
 
 def key_page(state):
     draft = state.draft
+    if (draft.get("supervisor_url"), draft["supervisor_model"]) != tuple(
+        state.original.get("supervisor_" + name) for name in ("url", "model")
+    ):
+        draft["supervisor_thinking"] = ""  # The test finds out again how this model wants to be asked.
     saved = any(draft.get("supervisor_" + name) for name in ("credential_ref", "key_env", "env_file"))
     choice = ui.menu(
         state.screen(
@@ -514,8 +548,8 @@ def key_page(state):
 
 
 def test_online(state):
-    """Ask the service for one review in each answer format until one works, first with scores and then without.
-    Returns (format, whether it returned usable scores) or raises with the reason."""
+    """Ask the service for one review in each answer format until one works: with scores, without, and then in the
+    form for models that always think first. Returns what worked, as settings, and whether there was a usable score."""
     from .supervisor import messages_for
 
     config, env = dict(state.draft), dict(os.environ)
@@ -524,20 +558,26 @@ def test_online(state):
         config.update(supervisor_credential_ref="", supervisor_key_env="SETUP_REVIEWER_KEY")
     batch = {"actions": [{"name": "Read", "arguments": {"file_path": "README.md"}}]}
 
-    async def attempt(output_format, mode):
+    async def attempt(output_format, mode, thinking):
         async with httpx.AsyncClient(mounts=DIRECT) as client:
             # Mode auto asks the service for scores, mode ask does not. The trust of an earlier test does not count.
             tried = {"supervisor_format": output_format, "supervisor_approval_mode": mode}
+            tried["supervisor_thinking"] = thinking
             reviewer = create_reviewer(client, {**config, **tried, "supervisor_trust_unscored": ""}, env=env)
             return await reviewer.review(messages_for("setup-test", Policy.load(None, None), [], batch))
 
     reason = ""
     formats = ("json_schema", "json_object", "text")
-    attempts = [(output_format, mode) for mode in ("auto", "ask") for output_format in formats]
-    for output_format, mode in attempts if config["supervisor_provider"] != "anthropic" else [("text", "ask")]:
-        result = asyncio.run(attempt(output_format, mode))
+    attempts = [
+        (output_format, *way) for way in (("auto", ""), ("ask", ""), ("ask", "low")) for output_format in formats
+    ]
+    for output_format, mode, thinking in (
+        attempts if config["supervisor_provider"] != "anthropic" else [("text", "ask", "")]
+    ):
+        result = asyncio.run(attempt(output_format, mode, thinking))
         if result.recommendation is not None:
-            return output_format, result.pass_score is not None
+            works = {"supervisor_format": output_format, "supervisor_thinking": thinking}
+            return works, result.pass_score is not None
         reason = result.reason
         if "HTTP 400" not in reason and "HTTP 422" not in reason:
             break  # Only a rejected request can be caused by the answer format or by asking for scores.
@@ -569,7 +609,7 @@ def test_page(state):
                 if missing
                 else []
             ),
-            "The test sends a tiny made-up example, usually once and at most six times. It shows whether your key and "
+            "The test sends a tiny made-up example, usually once and at most nine times. It shows whether your key and "
             "model work"
             + (
                 "."
@@ -594,7 +634,8 @@ def test_page(state):
     if choice == "test":
         clear = ui.waiting("Waiting for the service...")
         try:
-            state.draft["supervisor_format"], state.scores = test_online(state)
+            works, state.scores = test_online(state)
+            state.draft.update(works)
         finally:
             clear()
         inner(
@@ -694,7 +735,7 @@ def describe_rule(shape, tools):
 
 
 def own_rules_page(state):
-    rules = own_rules(state.rules)
+    rules, commands = own_rules(state.rules), allowed_before(state)
     listed = [f"   {EFFECTS[bucket]}: {describe_rule(shape, tools)}" for bucket, shape, tools, _ in rules]
     choice = ui.menu(
         state.screen(
@@ -709,6 +750,7 @@ def own_rules_page(state):
             Option("done", "Continue"),
             Option("add", "Add a rule"),
             *([Option("remove", "Remove a rule")] if rules else []),
+            *([Option("keep", "Keep a command I allowed in a session", "it then always runs")] if commands else []),
             Option("try", "Try an action", "see what the packs and your rules do with it"),
             Option("file", "Use a rules file I already have", "replaces the packs and rules above"),
         ],
@@ -716,8 +758,63 @@ def own_rules_page(state):
     )
     if choice == "done":
         return state.then("policy") if state.model_used() else "save"
-    {"add": add_rule, "remove": remove_rule, "try": try_action, "file": use_rules_file}[choice](state)
+    {"add": add_rule, "remove": remove_rule, "keep": keep_command, "try": try_action, "file": use_rules_file}[choice](
+        state
+    )
     return "own_rules"
+
+
+def decided(state, command):
+    """What the rules chosen so far do with a shell command in this folder."""
+    from .contracts import Action
+
+    here = os.path.realpath(os.getcwd())
+    action = Action("sample", "Bash", "function", {"command": command}, {})
+    return Policy(state.rules, "", "sample", here, here).decide(action)
+
+
+def exact_command(command):
+    return {"pattern": f"(?-i:\\A{re.escape(command)}\\Z)"}
+
+
+def allowed_before(state):
+    """Commands the user allowed for a whole session and that no rule decides yet, newest first."""
+    from .harnesses.components.records import CLIENTS, journals
+    from .harnesses.components.session_summary import session_commands
+
+    paths = [path for harness in CLIENTS for path, _, _ in journals(harness)]
+    commands = dict.fromkeys(command for path in paths for command in session_commands(path))
+    return [
+        command
+        for command in commands
+        if not why_invalid(exact_command(command)) and decided(state, command) == "REVIEW"
+    ][:20]
+
+
+def keep_command(state):
+    from .harnesses.components.approval_text import printable
+    from .permission_packs import SHELL_TOOLS
+
+    commands = allowed_before(state)
+    chosen = inner(
+        ui.menu,
+        follow_up(
+            2,
+            "Which command should always run?",
+            "It then runs in every project, without asking you or the model. Only this exact command counts, but what "
+            "it does can change with your files: python test.py runs whatever test.py contains at that moment.",
+        ),
+        [Option(index, printable(command)[: ui.width() - 6]) for index, command in enumerate(commands)],
+    )
+    add_to(state, "allow", SHELL_TOOLS, {"kind": "function", "command": exact_command(commands[chosen])})
+
+
+def add_to(state, bucket, tools, shape):
+    candidate = copy.deepcopy(state.rules)
+    candidate["version"] = 2
+    candidate.setdefault(bucket, []).extend({"tool": tool, **copy.deepcopy(shape)} for tool in tools)
+    validate_rules(candidate)
+    state.rules, state.rules_changed = candidate, True
 
 
 def why_invalid(command):
@@ -782,7 +879,7 @@ def add_rule(state):
         )
     elif kind == "exact":
         command = inner(ui.text, follow_up(2, "What is the exact command?"))
-        shape["command"] = {"pattern": f"(?-i:\\A{re.escape(command)}\\Z)"}
+        shape["command"] = exact_command(command)
     elif kind == "pattern":
         shape["command"] = {
             "pattern": inner(
@@ -829,11 +926,7 @@ def add_rule(state):
                     ),
                 )
             )
-    candidate = copy.deepcopy(state.rules)
-    candidate["version"] = 2
-    candidate.setdefault(bucket, []).extend({"tool": tool, **copy.deepcopy(shape)} for tool in tools)
-    validate_rules(candidate)
-    state.rules, state.rules_changed = candidate, True
+    add_to(state, bucket, tools, shape)
 
 
 def remove_rule(state):
@@ -853,21 +946,16 @@ def remove_rule(state):
 
 
 def try_action(state):
-    from .contracts import Action
-
     command = inner(
         ui.text,
         follow_up(2, "Which shell command do you want to try?", "It is not run. You only see what the rules decide."),
     )
-    here = os.path.realpath(os.getcwd())
-    action = Action("sample", "Bash", "function", {"command": command}, {})
-    outcome = Policy(state.rules, "", "sample", here, here).decide(action)
     meaning = {
         "DENY": "It would be blocked.",
         "CONFIRM": "You would be asked.",
         "REVIEW": "The model would check it." if state.model_used() else "No rule covers it, so you would be asked.",
         "ALLOW": "It would run without a check.",
-    }[outcome]
+    }[decided(state, command)]
     inner(ui.menu, follow_up(2, meaning, "   " + command), [Option(True, "Continue")], True)
 
 
@@ -877,7 +965,7 @@ def rules_file_problem(value):
     if missing:
         return missing
     try:
-        validate_rules(json.loads(read_small(Path(value).expanduser())))
+        validate_rules(json.loads(read_rules(Path(value).expanduser())))
     except json.JSONDecodeError as error:
         return f"This file is not valid JSON. Line {error.lineno}, column {error.colno}: {error.msg}."
     except FirewallError as error:
@@ -893,7 +981,7 @@ def use_rules_file(state):
             check=rules_file_problem,
         )
     ).expanduser()
-    rules = json.loads(read_small(path))
+    rules = json.loads(read_rules(path))
     validate_rules(rules)
     state.rules, state.rules_changed = rules, False
     state.draft["rules"] = str(path.resolve())
@@ -1169,7 +1257,7 @@ def overview(state):
         place = ""
     size = input_token_limit(draft.get("supervisor_context_limit"))
     own = f"rules of your own: {len(own_rules(state.rules))}"
-    tested = {None: "not now", True: "works, returns scores", False: "works, returns no scores"}[state.scores]
+    tested = {None: "not in this setup", True: "works, returns scores", False: "works, returns no scores"}[state.scores]
     return [
         ("Agents", ", ".join(AGENTS[name] for name in state.agents) or "none found yet"),
         (
@@ -1238,6 +1326,7 @@ PAGES = {
     "agents": agents_page,
     "where": where_page,
     "model": model_page,
+    "fit": fit_page,
     "ollama_address": ollama_address_page,
     "download": download_page,
     "download_confirm": download_confirm_page,
@@ -1266,7 +1355,7 @@ def starting_state():
     )
     from .permission_packs import current_packs
 
-    rules = json.loads(read_small(Path(rules_path))) if rules_path else copy.deepcopy(DEFAULT_RULES)
+    rules = json.loads(read_rules(Path(rules_path))) if rules_path else copy.deepcopy(DEFAULT_RULES)
     validate_rules(rules)
     rules = current_packs(rules)  # What the firewall applies, also when an earlier release wrote the file.
     return Setup(

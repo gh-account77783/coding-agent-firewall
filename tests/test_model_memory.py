@@ -246,8 +246,8 @@ def test_configure_frees_the_previous_model_after_switching(ollama, configure, c
 def test_configure_keeps_the_model_when_it_is_unchanged(ollama, configure):
     ollama.loaded = ["llama3.2:1b"]
     configure("llama3.2:1b")
-    assert ollama.requests == []
+    assert ollama.unloads == []
 
 
 def test_first_setup_has_no_previous_model_to_free(ollama, configure):
-    assert ollama.requests == []
+    assert ollama.unloads == []
