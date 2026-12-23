@@ -721,6 +721,9 @@ def describe_rule(shape, tools):
         found = " ".join(re.sub(r"\\(.)", r"\1", word) for word in words)
         return f"{where} containing: {found}"
     if "pattern" in command:
+        exact = re.sub(r"\\(.)", r"\1", command["pattern"][len(r"(?-i:\A") : -len(r"\Z)")], flags=re.DOTALL)
+        if command == exact_command(exact):
+            return f"{where}, exactly: {exact}"
         return f"{where} matching: {command['pattern']}"
     if "names" in path:
         return f"{where} on files named: {', '.join(path['names'])}"
@@ -1524,6 +1527,25 @@ def main(argv):
     return guided(run)
 
 
+def rule_changes(before, now):
+    """What is different between two rules files, in words; None when they cannot be compared."""
+    from .permission_packs import PACKS, current_packs, selected_packs
+
+    def listed(path):
+        rules = current_packs(json.loads(read_rules(Path(path)))) if path else DEFAULT_RULES
+        own = [f"{EFFECTS[bucket]}: {describe_rule(shape, tools)}" for bucket, shape, tools, _ in own_rules(rules)]
+        return [f"{PACKS[name]['group']}: {PACKS[name]['title']}" for name in selected_packs(rules)] + own
+
+    try:
+        old, new = listed(before), listed(now)
+    except (FirewallError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+    changes = [("new", text) for text in new if text not in old] + [("gone", text) for text in old if text not in new]
+    return [f"     {kind:<5} {text}" for kind, text in changes[:8]] + (
+        [f"     and {len(changes) - 8} more changes"] if len(changes) > 8 else []
+    )
+
+
 def resume_choice(kept, newer):
     """For a resumed session whose settings differ from the saved ones: True to use the new ones."""
 
@@ -1555,7 +1577,13 @@ def resume_choice(kept, newer):
     body = [
         text
         for label, before, after in lines
-        for text in (f"   {label}", f"     in this session   {before}", f"     your settings now {after}")
+        for text in (
+            f"   {label}",
+            *(
+                (label == "Rules" and rule_changes(kept.get("rules"), newer.get("rules")))
+                or (f"     in this session   {before}", f"     your settings now {after}")
+            ),
+        )
     ]
     return ui.menu(
         Screen(
