@@ -167,7 +167,7 @@ def test_policy_edit_invalidates_waiting_approval(setup):
     "outcome,phrase,recorded",
     [
         ("approved", "approved this exact action", True),
-        ("denied", "denied this exact action", True),
+        ("denied", "said no to exactly this action", True),
         ("dismissed", "dismissed the approval form", False),
         ("malformed", "failed or disconnected", False),
     ],

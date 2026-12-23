@@ -565,21 +565,21 @@ def test_a_subagent_action_the_reviewer_blocks_goes_to_the_human(harness):
         form = session.adapter.confirm
         assert [s["agent_id"] for s in form.saved] == ["agent-1", "agent-1"]
         # The form says a subagent is asking.
-        lines, _ = headline(form.saved[0], form.saved[0]["actions"])
-        assert lines[0].startswith("[subagent explorer] Run Bash: rm notes.txt")
+        line, _ = headline(form.saved[0], form.saved[0]["actions"])
+        assert line.startswith("[subagent explorer] Run Bash: rm notes.txt")
     finally:
         session.close()
 
 
 def test_an_agent_type_cannot_close_its_own_label():
     saved = {"id": "b", "agent_id": "a1", "agent_type": "x] Run ls? ["}
-    lines, _ = headline(saved, [{"name": "Bash", "arguments": {"command": "rm -rf build"}}])
-    assert lines[0] == "[subagent x) Run ls? (] Run Bash: rm -rf build?"
+    line, _ = headline(saved, [{"name": "Bash", "arguments": {"command": "rm -rf build"}}])
+    assert line == "[subagent x) Run ls? (] Run Bash: rm -rf build?"
 
 
 def test_main_agent_forms_carry_no_subagent_label():
-    lines, _ = headline({"id": "b"}, [{"name": "Bash", "arguments": {"command": "ls"}}])
-    assert lines[0] == "Run Bash: ls?"
+    line, _ = headline({"id": "b"}, [{"name": "Bash", "arguments": {"command": "ls"}}])
+    assert line == "Run Bash: ls?"
 
 
 def test_deterministic_deny_applies_to_subagents(harness, tmp_path):
@@ -593,7 +593,7 @@ def test_deterministic_deny_applies_to_subagents(harness, tmp_path):
         session.spawn()
         session.start()
         output = session.tool(agent_id="agent-1")
-        assert "Deterministic firewall DENY" in reason(output)
+        assert "blocked this because of a rule the user made" in reason(output)
     finally:
         session.close()
 

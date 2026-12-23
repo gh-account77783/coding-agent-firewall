@@ -8,7 +8,7 @@ import sqlite3
 import sys
 import time
 
-from .approval_text import form_details, headline, printable
+from .approval_text import full_action, headline, printable, verdict_line
 from .hook_sessions import list_sessions
 from .native_hooks import load_config, run_callback
 from ...contracts import FirewallError, dumps
@@ -24,10 +24,19 @@ def readable(saved, client):
     """The waiting action in full, as text a person can read; control characters are escaped."""
     # The original wire envelope repeats the same arguments.
     actions = [{key: value for key, value in action.items() if key != "original"} for action in saved["actions"]]
-    lines, _ = headline(saved, actions)
     folder = printable(Path(saved["workspace"]).name) if saved.get("workspace") else "Waiting for your answer"
-    body = [folder, *lines, "", *form_details(saved, actions, False).splitlines()]
-    return "\n".join(["", *body, f"Answer in the {client} terminal. This view cannot approve anything.", ""])
+    body = [
+        folder,
+        headline(saved, actions)[0],
+        verdict_line(saved, 4000),
+        "",
+        "Everything this action contains:",
+        *full_action(actions),
+        "",
+        f"Project folder: {printable(str(saved.get('workspace') or 'unknown'))}",
+        *([] if client is None else [f"Answer in the {client} terminal. This view cannot approve anything."]),
+    ]
+    return "\n".join(["", *body, ""])
 
 
 def status_snapshot(config, *, event_limit=100):

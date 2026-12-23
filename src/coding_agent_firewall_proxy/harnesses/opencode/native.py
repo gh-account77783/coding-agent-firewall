@@ -9,8 +9,8 @@ import uuid
 from pathlib import Path
 
 from ..components import session_rules, subagents
-from ..components.approval_text import form_details, headline
-from ..components.messages import UNGUARDED_AGENT_DENIAL
+from ..components.approval_text import short_question
+from ..components.messages import UNGUARDED_AGENT_DENIAL, asked_by_rule, blocked_by_rule, declined
 from ...contracts import (
     REVIEW_TIMEOUT_SECONDS,
     Action,
@@ -22,7 +22,7 @@ from ...contracts import (
     loads,
     refusal_record,
 )
-from ...rules import Policy, read_small
+from ...rules import Policy, matched_part, read_small
 from ...settings import FIELDS, atomic_write
 from ...state import Store
 from ...tool_effects import (
@@ -275,8 +275,7 @@ class NativeAdapter:
                         if for_session
                         else "You approved this exact action once; native permissions still apply."
                         if approved
-                        else "The user denied this exact action. It was not executed. Do not retry it unless the "
-                        "user asks.",
+                        else declined(pending),
                     }
             except FirewallError as error:
                 # The failed validation transaction rolled back. Persist the
@@ -348,7 +347,8 @@ class NativeAdapter:
             if self.store.released(self.session, action.call_id):
                 raise FirewallError("Native call ID was already released; replay denied.")
             policy = self.policy()
-            outcome, source, launch = policy.decide(action), "rules", self.config.get("nonce")
+            outcome, rule = policy.explain(action)
+            source, launch = "rules", self.config.get("nonce")
             offered = session_rules.offered(action, outcome, launch)
             folder = self.config["workspace"]
             if offered and session_rules.allows(self.store, self.session, action, folder, policy.version, launch):
@@ -366,16 +366,21 @@ class NativeAdapter:
             if agent is not None:
                 batch.update({"agent_id": agent["id"], **({"agent_type": agent["type"]} if agent["type"] else {})})
             self.store.event(self.session, "proposed", batch)
-            reason = None
+            reason, told, named = None, None, {}
+            if outcome in ("DENY", "CONFIRM"):
+                from ...permission_packs import rule_name
+
+                named, part = {"rule": rule_name(rule)}, matched_part(rule, action)[:200]
             if outcome == "DENY":
-                reason = "Deterministic DENY"
+                reason, told = "Deterministic DENY", blocked_by_rule(named["rule"], part)
             elif UNGUARDED.fullmatch(action.name):
                 reason = UNGUARDED_AGENT_DENIAL
             elif agent is not None and not subagents.report_only(action):
                 reason = subagents.check_call(self.store, self.session, agent["id"], user["seq"], "opencode")
             if reason:
-                self.store.event(self.session, "denied", {"batch": batch["id"], "reason": reason})
-                return {"effect": "deny", "reason": reason}, None
+                record = {"batch": batch["id"], "reason": reason, **(named if told else {})}
+                self.store.event(self.session, "denied", record)
+                return {"effect": "deny", "reason": told or reason}, None
         if outcome == "ALLOW":
             return self.conclude(event, action, batch, None, source=source), None
         reviewed = {
@@ -399,10 +404,11 @@ class NativeAdapter:
         history = self.store.supervisor_compact_history(self.session) if outcome == "REVIEW" else []
         # The current proposal already has its explicit CURRENT_BATCH slot.
         history = [e for e in history if not (e.get("kind") == "action" and e.get("batch") == batch["id"])]
-        return None, (action, batch, outcome, policy, history, reviewed, offered)
+        asked = asked_by_rule(named["rule"], part) if outcome == "CONFIRM" else None
+        return None, (action, batch, outcome, policy, history, reviewed, offered, asked)
 
     async def judge(self, event, proposal):
-        action, batch, outcome, policy, history, reviewed, offered = proposal
+        action, batch, outcome, policy, history, reviewed, offered, asked = proposal
         review = await self.reviewer.judge(
             self.session,
             outcome,
@@ -412,9 +418,9 @@ class NativeAdapter:
             reviewed,
             timeout=self.config.get("review_timeout", REVIEW_TIMEOUT_SECONDS),
         )
-        return self.conclude(event, action, batch, review, offered=offered)
+        return self.conclude(event, action, batch, review, offered=offered, asked=asked)
 
-    def conclude(self, event, action, batch, review, *, source="rules", offered=False):
+    def conclude(self, event, action, batch, review, *, source="rules", offered=False, asked=None):
         """Release the action or save the question for the user. ``review`` is None when no model had to decide;
         ``source`` then says what did."""
         with self.store.transaction():
@@ -435,6 +441,7 @@ class NativeAdapter:
                 "reason": review.confirmation_reason,
                 "recommendation": review.recommendation,
                 "session_choice": offered,
+                **({"rule": asked} if asked else {}),
                 **approval_feedback(review),
             }
             # Save the exact event: later approval must prove byte-equivalent JSON
@@ -443,7 +450,6 @@ class NativeAdapter:
             self.store.event(self.session, "waiting_for_user", {"batch": batch["id"]})
             self.store.check_storage(self.session)
             shown = {**pending, "workspace": self.config["workspace"]}
-            lines, complete = headline(shown, batch["actions"])
             return {
                 "effect": "ask",
                 "batch": batch["id"],
@@ -453,6 +459,5 @@ class NativeAdapter:
                 "session_choice": offered,
                 "review_summary": pending["review_summary"],
                 # Same text as the Codex form.
-                "headline": "\n".join(lines),
-                "details": form_details(shown, batch["actions"], complete),
+                "question": "\n".join(short_question(shown, batch["actions"])),
             }
