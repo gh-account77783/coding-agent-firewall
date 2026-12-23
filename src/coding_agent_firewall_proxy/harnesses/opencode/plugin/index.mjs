@@ -12,6 +12,7 @@ const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 // OpenCode 2.2.5 subagents cannot nest; a deeper chain is still followed up to this bound.
 const MAX_SUBAGENT_DEPTH = 8;
 
+const EVERY_TIME = "Approve every time in this session";
 const EFFECTS = ["allow", "ask", "deny"];
 const LARGEST_ANSWER = 1024 * 1024;
 
@@ -101,6 +102,26 @@ export async function setup(ctx, config, send = helper(config)) {
     lineage.set(sessionID, child);
     return child;
   };
+  // Tools called by a Code Mode script arrive with the call ID of the script (`execute`), which is still running.
+  // Each gets an ID of its own, so that it is a separate action and not a repetition of the script.
+  const running = new Map();   // session and native ID -> { calls: [{ tool, input, id }], inner: how many so far }
+  const callKey = event => `${event.sessionID}\n${event.id}`;
+  const callID = event => {
+    const owner = running.get(callKey(event));
+    return owner && event.tool !== "execute" ? `${event.id}.${++owner.inner}` : event.id;
+  };
+  const started = action => {
+    const key = callKey(action.native);
+    if (action.tool === "execute") running.set(key, { inner: 0, calls: [] });
+    else running.get(key)?.calls.push({ tool: action.tool, input: action.input, id: action.id });
+  };
+  const finished = event => {
+    const key = callKey(event), owner = running.get(key);
+    if (event.tool === "execute") running.delete(key);
+    const index = owner && event.tool !== "execute"
+      ? owner.calls.findIndex(call => call.tool === event.tool && equal(call.input, event.input)) : -1;
+    return index < 0 ? event.id : owner.calls.splice(index, 1)[0].id;
+  };
   const emit = (operation, sessionID, extra = {}) => send({ operation, sessionID,
     workspace: config.workspace, ...extra });
   registrations.push(await ctx.session.hook("prompt", async event => {
@@ -139,7 +160,7 @@ export async function setup(ctx, config, send = helper(config)) {
     const submission = submissions.get(root);
     let result, pending, batch, queueTimer;
     const action = { operation: "review", sessionID: root, workspace: config.workspace,
-      tool: event.tool, id: event.id, messageID: event.messageID, input: structuredClone(event.input),
+      tool: event.tool, id: callID(event), messageID: event.messageID, input: structuredClone(event.input),
       ...(agent ? { agent } : {}) };
     // The human answers in the root session; a subagent cannot show questions of its own.
     const asker = child ? { sessionID: root, agent: rootContext.get(root)?.agent ?? event.agent,
@@ -167,9 +188,11 @@ export async function setup(ctx, config, send = helper(config)) {
         const prompt = {
           header: "Firewall approval",
           // Same text as the Codex form; the exact JSON is shown if the bridge sent no text.
-          question: `${result.headline ?? "Run this action?"}\nApprove once = run it this one time. Deny or Esc = block it. Typing yes in the chat does nothing.\n\n${result.details ?? "Everything this action contains:\n  " + resource}`,
+          question: `${result.headline ?? "Run this action?"}\nApprove once = run it this one time. ${result.session_choice
+            ? "Every time = also run exactly this again without asking, until you close OpenCode. " : ""}Deny or Esc = block it. Typing yes in the chat does nothing.\n\n${result.details ?? "Everything this action contains:\n  " + resource}`,
           options: [{ label: "Deny", description: "Block this action" },
-                    { label: "Approve once", description: "Run this action one time" }],
+                    { label: "Approve once", description: "Run this action one time" },
+                    ...(result.session_choice ? [{ label: EVERY_TIME, description: "Until you close OpenCode" }] : [])],
           multiple: false,
         };
         const assertion = (forms ? forms.ask(prompt, asker, controller.signal) :
@@ -188,11 +211,12 @@ export async function setup(ctx, config, send = helper(config)) {
           }
           if (failure) throw failure;
           const values = answer?.output?.answers;
-          const approved = equal(values, [["Approve once"]]);
+          const always = result.session_choice === true && equal(values, [[EVERY_TIME]]);
+          const approved = always || equal(values, [["Approve once"]]);
           if (!approved && !equal(values, [["Deny"]]))
             throw Object.assign(new Error("Native approval returned an invalid answer"), { code: "invalid" });
           activity(approved ? "native_form_approved" : "native_form_declined", event.id);
-          result = await emit("answer", root, { batch, action, reply: approved ? "once" : "reject" });
+          result = await emit("answer", root, { batch, action, reply: always ? "session" : approved ? "once" : "reject" });
           if (result.effect !== "allow") throw new Error(result.reason);
         } finally {
           controller.abort();
@@ -200,6 +224,7 @@ export async function setup(ctx, config, send = helper(config)) {
         }
       }
       if (!equal(action.input, event.input) || action.tool !== event.tool) throw new Error("Tool input changed during firewall review");
+      started({ tool: action.tool, input: action.input, id: action.id, native: event });
     } catch (error) {
       if (batch) {
         const canceled = await emit("cancel", root, { batch, cause: error.code ?? "unavailable" }).catch(() => undefined);
@@ -214,7 +239,7 @@ export async function setup(ctx, config, send = helper(config)) {
   }));
   registrations.push(await ctx.tool.hook("execute.after", async event => {
     const child = lineage.get(event.sessionID);
-    const result = await emit("result", child ? child.root : event.sessionID, { tool: event.tool, id: event.id,
+    const result = await emit("result", child ? child.root : event.sessionID, { tool: event.tool, id: finished(event),
       input: event.input, status: event.status,
       result: event.status === "completed" ? event.result : { error: String(event.error) },
       ...(child ? { agent: { id: event.sessionID, type: child.type } } : {}) });

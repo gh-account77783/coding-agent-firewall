@@ -7,6 +7,7 @@ import json
 import os
 import re
 from pathlib import Path
+import sqlite3
 import subprocess
 import sys
 import time
@@ -17,7 +18,8 @@ from ...contracts import REVIEW_TIMEOUT_SECONDS, FirewallError, digest, loads
 from ...programs import find
 from ...rules import Policy
 from ..components.locking import run_lock
-from ..components.session_summary import summary
+from ..components.records import remember_root
+from ..components.session_summary import closing_lines
 
 VERSION = "2.2.5"  # Optional managed reference installation, not a launch allowlist.
 
@@ -143,6 +145,21 @@ def resumed_session(native):
     return None
 
 
+def last_conversation(directory, began):
+    """OpenCode's own ID of the conversation used last since a moment, or None when there was none."""
+    from ...state import Store
+
+    used = [path for path in directory.glob("sessions/*/sessions.sqlite3") if path.stat().st_mtime >= began]
+    for path in sorted(used, key=lambda path: path.stat().st_mtime, reverse=True):
+        try:
+            binding = Store.inspect_session(path, "oc_" + path.parent.name)["binding"]
+        except (FirewallError, OSError, sqlite3.Error):
+            continue
+        if binding and re.fullmatch(r"[A-Za-z0-9_-]{1,128}", str(binding.get("native_session"))):
+            return binding["native_session"]
+    return None
+
+
 def launch(command, native, args, env):
     validate_args(native)
     observed_version = verify_version(command, env)
@@ -219,6 +236,7 @@ def launch(command, native, args, env):
         from ..components.messages import ended, kept_settings, started
 
         option = state_option(args.state_dir, "opencode")
+        remember_root(args.state_dir, "opencode")
         started(config, "opencode status --watch" + option, *kept_settings(args))
         began = time.time()
         with model_memory.holding(config):
@@ -235,12 +253,9 @@ def launch(command, native, args, env):
                     except subprocess.TimeoutExpired:
                         child.kill()
                         child.wait()
-                counts = summary(directory.glob("sessions/*/sessions.sqlite3"), began)
-                ended(
-                    directory,
-                    f"coding-agent-firewall opencode resume SESSION_ID{option} (OpenCode lists the IDs)",
-                    *([counts] if counts else []),
-                )
+                said = closing_lines(directory.glob("sessions/*/sessions.sqlite3"), began)
+                native = last_conversation(directory, began)
+                ended(directory, native and f"coding-agent-firewall opencode resume {native}{option}", *said)
 
 
 def main(argv):
