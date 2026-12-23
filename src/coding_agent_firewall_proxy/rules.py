@@ -86,20 +86,22 @@ class Policy:
         )
 
     def decide(self, action: Action) -> str:
+        return self.explain(action)[0]
+
+    def explain(self, action: Action) -> tuple[str, dict | None]:
+        """(outcome, the rule that decided it, if one did)."""
         for bucket, outcome in (("deny", "DENY"), ("confirm", "CONFIRM"), ("ask", "REVIEW"), ("allow", "ALLOW")):
-            if any(
-                matches(
+            for rule in self.rules.get(bucket, []):
+                if matches(
                     rule,
                     action,
                     workspace=self.workspace,
                     cwd=self.cwd,
                     strict=bucket == "allow",
                     protected=self.protected,
-                )
-                for rule in self.rules.get(bucket, [])
-            ):
-                return outcome
-        return "REVIEW"
+                ):
+                    return outcome, rule
+        return "REVIEW", None
 
 
 @functools.lru_cache(maxsize=8)
@@ -351,7 +353,23 @@ def path_matches(spec: dict, action: Action, workspace: str | None, cwd: str | N
     return True
 
 
-def _without_cd(text: str, workspace: str) -> str:
+def matched_part(rule: dict, action: Action) -> str:
+    """The part of a command that a pattern rule is about, such as ``git push origin main`` in a longer line."""
+    found = action_command(action)
+    if found is None or "pattern" not in rule.get("command", {}):
+        return ""
+    hit = _compiled(rule["command"]["pattern"]).search(found[0])
+    if hit is None:
+        return ""
+    text = hit.group().strip(" ;&|(){}`\t\r\n")
+    if found[0][: hit.end()].endswith(text) and not re.search(
+        r"[^\s;&|(){}`][ \t]*\Z", found[0][: hit.end() - len(text)]
+    ):
+        text += re.match(r"[^;&|\n]*", found[0][hit.end() :]).group()  # A whole command: also what follows it.
+    return re.sub(r"(?:\s*\d?>|[\s)}`]+)\Z", "", text).strip()
+
+
+def without_cd(text: str, workspace: str) -> str:
     """The command after a leading ``cd`` into the project folder itself, where it would run anyway."""
     found = GO_TO_FOLDER.match(text)
     if not found:
@@ -370,7 +388,7 @@ def command_matches(spec: dict, action: Action, workspace: str | None = None) ->
         return False
     text, argv = found
     if workspace is not None and argv is None:
-        text = _without_cd(text, workspace)
+        text = without_cd(text, workspace)
     if "pattern" in spec:
         return _compiled(spec["pattern"]).search(text) is not None
     if argv is not None:

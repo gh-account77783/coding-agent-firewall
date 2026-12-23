@@ -112,7 +112,8 @@ def test_saved_packs_are_read_as_their_current_version(tmp_path):
     def outcome(name, **arguments):
         return policy.decide(Action("c", name, "function", arguments, {}))
 
-    assert outcome("Bash", command="git diff --no-index /dev/null .env") == "REVIEW"
+    assert outcome("Bash", command="git diff --no-index /dev/null x") == "REVIEW"
+    assert outcome("Bash", command="cat .gitignore; cat .env") == "CONFIRM"  # Since 0.3.2.
     assert outcome("Bash", command="git status") == "ALLOW"
     assert outcome("Bash", command="make") == "ALLOW"  # The user's own rule is kept.
     assert outcome("Read", file_path=str(tmp_path / "secrets.json")) == "DENY"

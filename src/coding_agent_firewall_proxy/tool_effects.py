@@ -28,6 +28,8 @@ AGENT_STOPPING_TOOLS = (
     "TaskStop",
 )
 AGENT_COORDINATION_TOOLS = AGENT_WAITING_TOOLS + AGENT_STOPPING_TOOLS
+# Claude Code tools that only ask the user something, in a question of Claude Code itself.
+AGENT_ASKING_TOOLS = ("AskUserQuestion", "ExitPlanMode", "EnterPlanMode")
 
 CONTRACTS = {
     "agent_state": (
@@ -39,7 +41,7 @@ CONTRACTS = {
             "todowrite",
             "todoread",
             "update_plan",
-            "AskUserQuestion",
+            *AGENT_ASKING_TOOLS,
             "question",
             "SubagentHandback",
             "ToolSearch",
