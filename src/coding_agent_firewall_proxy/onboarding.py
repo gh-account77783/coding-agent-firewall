@@ -349,7 +349,7 @@ def fit_page(state):
     thinks = library.thinks_first(local_url(state), name)
     thinking = (
         f"{name} always thinks before it answers. Each check then takes longer, on a small computer often more than "
-        "a minute. When it does not finish in 3 minutes, you are asked."
+        "a minute, and when it does not finish in 3 minutes, you are asked. It returns no scores."
     )
     choice = ui.menu(
         state.screen(
@@ -1052,8 +1052,11 @@ def policy_page(state):
 
 
 def unscored(state):
-    """Whether the chosen model is known to return no scores."""
-    return state.online() and (
+    """Whether the chosen model is known to return no scores. A model that thinks first is too certain afterwards to
+    have one: its other answer is not even among the likely words any more."""
+    if not state.online():
+        return library.thinks_first(local_url(state), state.model_name())
+    return (
         state.draft.get("supervisor_provider") == "anthropic"
         or state.scores is False
         or (state.scores is None and trusts_unscored(state.draft))
