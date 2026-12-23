@@ -1,6 +1,7 @@
 """OpenCode's Code Mode: a script that only calls tools needs no question, since each call is checked by itself."""
 
 import asyncio
+import json
 
 import pytest
 
@@ -69,6 +70,14 @@ def test_the_script_runs_and_the_tool_in_it_is_checked_once(tmp_path):
     results, model, history = session(tmp_path, OUTER, INNER)
     assert results == [{"effect": "allow"}] * 2 and model.calls == 1
     assert [e["data"]["source"] for e in history if e["kind"] == "authorized"] == ["script", "supervisor"]
+
+
+def test_the_model_sees_the_call_once(tmp_path):
+    again = {**INNER, "id": "c1.2", "input": {"text": "and eggs"}}
+    _, model, _ = session(tmp_path, OUTER, INNER, {"operation": "result", **OUTER, "status": "completed"}, again)
+    record = json.loads(model.messages[1]["content"])
+    assert [a["name"] for e in record["SESSION"] if e["kind"] == "action" for a in e["actions"]] == ["notes_add_note"]
+    assert "execute" not in json.dumps(record["SESSION"]) and not any(e["kind"] == "result" for e in record["SESSION"])
 
 
 def test_a_rule_for_the_server_reaches_the_tool_and_one_for_scripts_the_script(tmp_path):
