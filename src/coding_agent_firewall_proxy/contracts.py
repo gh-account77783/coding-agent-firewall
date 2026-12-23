@@ -97,7 +97,7 @@ def session_full(count: int, limit: int, *, counted: str = "") -> ContextFull:
     return ContextFull(
         f"This session is full: checking this action needs {counted + ' ' if counted else ''}{count:,} tokens and the limit is {limit:,}. "
         "The action did not run, and approving it by hand is not possible. Nothing was forgotten. "
-        "Start a new session to continue." + larger
+        "Start a new session to continue; in Claude Code, /clear is enough." + larger
     )
 
 
