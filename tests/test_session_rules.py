@@ -8,10 +8,13 @@ import time
 import pytest
 
 from coding_agent_firewall_proxy.contracts import Review
-from coding_agent_firewall_proxy.harnesses.components import mcp_approval, records
+from coding_agent_firewall_proxy.harnesses.components import launching, mcp_approval, records
+from coding_agent_firewall_proxy.harnesses.components.hook_sessions import list_sessions
 from coding_agent_firewall_proxy.harnesses.components.live_view import Session as View
+from coding_agent_firewall_proxy.harnesses.components.locking import run_lock
 from coding_agent_firewall_proxy.harnesses.components.session_summary import closing_lines, summary
 from coding_agent_firewall_proxy.harnesses.opencode.native import NativeAdapter
+from coding_agent_firewall_proxy.state import Store
 from setup_helpers import LOCAL, REST, RULES, isolate, run_setup
 from test_subagent_hooks import BLOCK, Form, Reviewer, Session, allowed, harness  # noqa: F401 - pytest fixture
 
@@ -219,6 +222,32 @@ def test_pending_shows_the_open_question_of_any_agent_without_options(monkeypatc
     adapter.close()
     assert records.pending_main([]) == 0 and "Nothing is waiting" in capsys.readouterr().out
     records.remember_root(tmp_path / "mine", "opencode")
-    assert records.pending_main([]) == 0
+    with run_lock(Path(config["directory"])):
+        assert records.pending_main([]) == 0
     out = capsys.readouterr().out
     assert "Run shell: rm x?" in out and "Answer in the OpenCode terminal" in out
+    # Once the window is closed nobody can answer. The action itself can still be read in full.
+    assert records.pending_main([]) == 0
+    out = capsys.readouterr().out
+    assert "Nothing is waiting" in out and "nobody answered (model: no, score 0.10)" in out
+    assert "The model wrote: Not asked for" in out and "  command: rm x" in out
+
+
+def test_agents_that_share_a_folder_of_records_keep_their_own_sessions(monkeypatch, tmp_path):
+    for name, agent in (("claude_a", "claude"), ("codex_b", None)):
+        folder = tmp_path / name
+        folder.mkdir()
+        launching.save_manifest(
+            folder,
+            {"workspace": str(tmp_path), "native_session": None, "session": name, "integration": "hooks"},
+        )
+        (folder / "hook-config.json").write_text(json.dumps({"harness": agent} if agent else {}))
+        store = Store(folder / "sessions.sqlite3")
+        store.select(name, create=True)
+        store.close()
+    for agent, own in (("claude", "claude_a"), ("codex", "codex_b")):
+        rows = list_sessions(tmp_path, resumable_only=False, harness=agent + "-hooks")
+        assert [row["session"] for row in rows] == [own]
+        monkeypatch.setattr(records, "state_root", lambda: tmp_path / "none")
+        monkeypatch.setattr(records, "_chosen", lambda: {"claude": [str(tmp_path)], "codex": [str(tmp_path)]})
+        assert [name for _, name, _ in records.journals(agent)] == [own]

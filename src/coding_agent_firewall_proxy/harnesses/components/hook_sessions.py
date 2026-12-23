@@ -27,6 +27,22 @@ def native_binding(directory, session, harness="codex-hooks"):
     return binding["native_session"]
 
 
+def belongs_to(directory, harness):
+    """Whether this agent wrote the record. Claude Code and Codex can share one folder of records."""
+    directory = Path(directory)
+    try:
+        bound = Store.inspect_session(directory / "sessions.sqlite3", directory.name)["binding"]
+        if bound:
+            return bound.get("harness") == harness
+    except (FirewallError, OSError, sqlite3.Error):
+        pass  # Not begun, or being written.
+    try:
+        config = loads(read_small(directory / "hook-config.json", label="Hook configuration"))
+        return config.get("harness", "codex") == harness.removesuffix("-hooks")
+    except (FirewallError, AttributeError):
+        return True  # Nothing says otherwise; the journal itself is checked below.
+
+
 def list_sessions(root, *, resumable_only=True, harness="codex-hooks"):
     """Exclude retired, incomplete or inconsistent sessions; never repair files."""
     rows = []
@@ -34,6 +50,8 @@ def list_sessions(root, *, resumable_only=True, harness="codex-hooks"):
         try:
             manifest = loads(read_small(path, label="Launch manifest"))
             if not isinstance(manifest, dict) or manifest.get("integration") != "hooks":
+                continue
+            if not belongs_to(path.parent, harness):
                 continue
             session, workspace = manifest.get("session"), manifest.get("workspace")
             if (
