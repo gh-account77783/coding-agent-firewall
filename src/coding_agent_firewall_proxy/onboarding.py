@@ -765,12 +765,12 @@ def own_rules_page(state):
 
 
 def decided(state, command):
-    """What the rules chosen so far do with a shell command in this folder."""
+    """What the rules chosen so far do with a shell command in this folder, and which rule says so."""
     from .contracts import Action
 
     here = os.path.realpath(os.getcwd())
     action = Action("sample", "Bash", "function", {"command": command}, {})
-    return Policy(state.rules, "", "sample", here, here).decide(action)
+    return Policy(state.rules, "", "sample", here, here).explain(action)
 
 
 def exact_command(command):
@@ -787,7 +787,7 @@ def allowed_before(state):
     return [
         command
         for command in commands
-        if not why_invalid(exact_command(command)) and decided(state, command) == "REVIEW"
+        if not why_invalid(exact_command(command)) and decided(state, command)[0] == "REVIEW"
     ][:20]
 
 
@@ -950,12 +950,16 @@ def try_action(state):
         ui.text,
         follow_up(2, "Which shell command do you want to try?", "It is not run. You only see what the rules decide."),
     )
+    from .permission_packs import rule_name
+
+    outcome, rule = decided(state, command)
+    because = f" The rule is {rule_name(rule) or 'one of your own'}." if rule else ""
     meaning = {
-        "DENY": "It would be blocked.",
-        "CONFIRM": "You would be asked.",
+        "DENY": "It would be blocked." + because,
+        "CONFIRM": "You would be asked." + because,
         "REVIEW": "The model would check it." if state.model_used() else "No rule covers it, so you would be asked.",
-        "ALLOW": "It would run without a check.",
-    }[decided(state, command)]
+        "ALLOW": "It would run without a check." + because,
+    }[outcome]
     inner(ui.menu, follow_up(2, meaning, "   " + command), [Option(True, "Continue")], True)
 
 
