@@ -40,14 +40,17 @@ firewall treats it like this:
   what you asked, then you decide if needed.
 - **Every tool call the subagent makes is checked like the main agent's.** Rules
   first, then the reviewer, then you. It is judged against **your** latest
-  instruction in the main conversation, never against the task text the main agent
+  message in the main conversation (see the next point), never against the task text the main agent
   wrote for the subagent. It is recorded in the main conversation's journal with
   the subagent's identity.
-- **A subagent belongs to the instruction it was started for.** It may act only if a
-  delegation was released for your current instruction. When you send a new
-  instruction, subagents started for the earlier one are withheld until the main
-  agent instructs that same subagent again. Starting a different subagent does not
-  bring an old one back. (Codex can name a subagent by its task name, which its hooks
+- **A subagent belongs to the message it was started for.** It may act only if a
+  delegation was released under that message. You can send another message while it works:
+  it goes on, and each of its actions is judged by the message it was started for, with your
+  newer messages beside it. If one of them stops or limits that work, the model should say no.
+  From then on "always run" rules cover only its reading; everything else is checked. Small
+  models such as Gatepost tend to say no once there is a newer message, so you are asked.
+  To be certain that a subagent stops, stop it in the agent. When the main agent instructs
+  that same subagent again, it belongs to the new message. (Codex can name a subagent by its task name, which its hooks
   do not link to an identity; there, instructing a subagent by task name re-admits the
   older ones too. Their actions are still checked.)
 - **Agent messages are never your instructions.** This covers the task the main agent

@@ -35,15 +35,21 @@ hooks, nothing is checked.
 ## When it asks you
 
 The question opens in the Codex terminal. It shows the action, what the model thinks and why you
-are asked. If the first line had to shorten the action, the complete one follows below it.
+are asked. Of a long action you see the start and the end, so that the answers fit into the window;
+`coding-agent-firewall pending` in another terminal shows all of it.
 
 - **Approve once** runs this exact action one time.
 - **Approve every time in this session** also runs exactly the same action again without asking,
   until you close Codex. See
   [Allowing an action for the session](../RUNTIME.md#allowing-an-action-for-the-session). It is not
   offered for file changes and subagents.
-- **Deny** or Esc blocks it. The agent is told not to retry.
+- **Deny** or Esc blocks it. The agent is told that you said no, what the check had objected to, and not to
+  retry.
 - Typing "yes" in the chat does nothing.
+
+To start over, use `/clear`: the firewall goes on with a new record under the same rules and settings. A
+conversation opened with `/new` or `/resume` inside Codex is refused, because the firewall cannot tell it
+from a Codex that something else has started.
 
 An answer counts only for the action you saw. It is withdrawn when you send a new instruction,
 interrupt Codex or change your policy or rules. Codex may keep showing such an old question;

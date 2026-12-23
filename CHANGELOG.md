@@ -4,6 +4,51 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.2] - DATE
+
+It fits the way you work: fixes for what got in the way of a whole working day with 0.3.1.
+
+### Added
+
+- **A pack that always asks before a push:** "git push, publishing a package, deploying". It does not depend on
+  the model, and it finds a push inside a longer command. It is not ticked at first; you find it in
+  `coding-agent-firewall configure`.
+- `coding-agent-firewall pending` shows the last action in full when no question is open, with what became of it
+  and the model's reason.
+- Claude Code says inside the conversation that the firewall is on, and which model checks.
+
+### Changed
+
+- **A shell command that names a secret file, such as `cat .env`, now always asks you.** It is part of the pack for
+  secret files, also if you ticked it in an earlier version. Before, only the agent's file tools were
+  covered, and a model could let `cat .gitignore; cat .env` run.
+- **A subagent goes on when you send another message.** Before, its next action was refused and its work was lost.
+  Now the model judges its actions by the message it was started for, and also reads your newer
+  messages, which can stop it.
+- **A question shows the start and the end of a long action,** no longer only the start. A push at the end of a long
+  command is visible, also in the live view.
+- After you decline, the agent is told what the check had objected to. When a rule blocks an action, the message
+  names the rule and how to change it.
+- When you resume a session after changing your rules, you see which rules are new and which are gone.
+- Messages about a missing key, an unknown model, an unreachable service or a model that does not load are in
+  plain words. The start no longer says that a model checks the actions when it cannot do so yet.
+
+### Fixed
+
+- **`/clear` in Claude Code and Codex** no longer blocks everything that follows. The firewall goes on with a new
+  record under the same rules and settings.
+- **Plan mode in Claude Code asks once,** not twice, and Claude's own questions to you are no longer checked.
+- **OpenCode and Codex: the answers stay visible in a small window.** A long action pushed them out of sight.
+- `pending` no longer shows questions of windows that are closed. Claude Code and Codex no longer show each other's
+  sessions when they share a folder of records.
+- A model that Ollama cannot load because of too little memory is named as the reason, also when Ollama only
+  reports that its process ended.
+- An exact command is shown as you typed it in the list of your rules, no longer as a pattern.
+
+### Documented
+
+- In Claude Code, the firewall's yes also answers Claude Code's own permission question, in manual mode too.
+
 ## [0.3.1] - 2026-12-23
 
 Fewer repeated questions, and fixes for problems found by testing 0.3.0 like a new user.
