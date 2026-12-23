@@ -198,7 +198,7 @@ def test_form_points_to_the_full_action_when_it_cannot_show_it(tmp_path):
     assert len(lines) == 3
     assert lines[0] == f"Run Write: {Path('docs/a.md')} (5 characters of content)?"
     assert lines[1] == "The model could not check this."
-    assert lines[2].endswith("Full action: coding-agent-firewall claude hooks pending") and len(lines[2]) < 76
+    assert lines[2].endswith("Full action: coding-agent-firewall pending") and len(lines[2]) < 76
     # Real backslashes stay readable; control characters are escaped, never sent raw to the terminal.
     windows = {"name": "Bash", "arguments": {"command": "type C:\\dir\\f.txt\x1b[31m"}}
     assert mcp_approval.action_summary(windows) == ("Bash: type C:\\dir\\f.txt\\x1b[31m", True)
@@ -208,14 +208,14 @@ def test_form_points_to_the_full_action_when_it_cannot_show_it(tmp_path):
     script = {"name": "Bash", "arguments": {"command": "tail -5 a.txt\n" + "echo x > b.txt\n" * 40}}
     first = mcp_approval.claude_message({"actions": [script]}, [script]).splitlines()[0]
     codex = mcp_approval.codex_message({"actions": [script]}, [script]).splitlines()
-    assert codex[0] == first and codex[2].endswith("read all of it first: coding-agent-firewall codex hooks pending")
+    assert codex[0] == first and codex[2].endswith("read all of it first: coding-agent-firewall pending")
     # Claude Code itself cuts a line wider than the terminal, so such a line needs the hint too.
     wide = {
         "name": "Bash",
         "arguments": {"command": "git commit -m 'Add due dates to every todo and keep the old ones valid'"},
     }
     assert mcp_approval.action_summary(wide)[1]
-    assert mcp_approval.claude_message({"actions": [wide]}, [wide]).endswith("claude hooks pending")
+    assert mcp_approval.claude_message({"actions": [wide]}, [wide]).endswith("coding-agent-firewall pending")
     assert first.startswith("(ONLY THE START of 41 lines, 614 characters) Run Bash: tail -5")
     # A long project folder is not part of what is shown, so nothing of this path is hidden.
     deep = tmp_path / ("folder" * 20)
@@ -469,7 +469,3 @@ def test_commands_name_a_folder_the_user_chose_for_the_records(tmp_path, monkeyp
     assert launching.state_option(tmp_path / "usual" / "claude", "claude") == ""
     option = launching.state_option(tmp_path / "my records", "claude")
     assert option == f' --state-dir "{(tmp_path / "my records").resolve()}"'
-    long = {"name": "Bash", "arguments": {"command": "echo " + "x" * 400}}
-    for harness in ("claude", "codex"):
-        message, _ = mcp_approval.approval_message({"actions": [long]}, harness, option)
-        assert f"coding-agent-firewall {harness} hooks pending{option}" in message

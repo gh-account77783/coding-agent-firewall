@@ -243,6 +243,8 @@ class Store:
             "subagent_stopped",
             # A subagent's completion notice continues the human's instruction in a new native turn.
             "turn_continued",
+            # What the user allowed for the whole session; the actions it lets run are in SESSION like all others.
+            "session_rule",
         }
         fields = {
             "policy": ("version",),
@@ -278,7 +280,10 @@ class Store:
                     }
                 )
             elif kind in fields:
-                compact.append({"kind": kind, **{key: data[key] for key in fields[kind] if key in data}})
+                entry = {"kind": kind, **{key: data[key] for key in fields[kind] if key in data}}
+                if entry.get("source") in ("session", "script"):
+                    entry["source"] = "rules"  # Decided without the model; it knows no other word for that.
+                compact.append(entry)
             else:
                 # A new semantic event must not silently disappear from review.
                 raise FirewallError("Unsupported journal event in supervisor history.")

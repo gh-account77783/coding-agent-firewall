@@ -150,7 +150,7 @@ def declarations(provider: str, tools: list) -> dict:
 
 def is_native(name: str) -> bool:
     """A tool that belongs to one of the supported agents itself."""
-    return name in _BY_NAME or name in _PATCH_TOOLS or any(name in tools for tools in DELEGATION_TOOLS.values())
+    return name in _BY_NAME or name in _PATCH_TOOLS or is_delegation(name)
 
 
 def server_pattern(name: str) -> bool:
@@ -177,6 +177,37 @@ ADDED_TOOL = {
     "delete data there. Judge whether this operation with these exact arguments is what the user asked for.",
     "source": "tool_name_and_arguments_only",
 }
+
+
+# OpenCode's Code Mode: a script that can request web addresses and call connected services, and nothing else. It has
+# no files, programs, modules or timers, and each service call passes the firewall as an action of its own.
+CODE_MODE = {
+    "capability": "execute",
+    "description": "Run a short script that can request web addresses (fetch) and call connected services. It cannot "
+    "reach files or start programs, and each service call in it is checked separately. Judge what it requests from the "
+    "web and what it sends there.",
+    "source": "native_contract_assuming_trusted_harness",
+}
+# Everything through which a script could act without calling a tool, now or in a later version of OpenCode.
+_SCRIPT_REACHES_OUT = re.compile(
+    r"fetch|globalThis|XMLHttpRequest|WebSocket|\\[ux]|\b(?:import|require|process|Bun|Deno|fs|eval|Function|constructor)\b"
+)
+
+
+def is_script(action: Action) -> bool:
+    arguments = action.arguments
+    return (
+        action.name == "execute"
+        and action.kind == "function"
+        and isinstance(arguments, dict)
+        and set(arguments) == {"code"}
+        and isinstance(arguments["code"], str)
+    )
+
+
+def only_calls_tools(action: Action) -> bool:
+    """A Code Mode script with no effect of its own: whatever it does is checked when it calls a tool."""
+    return is_script(action) and _SCRIPT_REACHES_OUT.search(action.arguments["code"]) is None
 
 
 def added_tool(action: Action, harness: str) -> bool:
@@ -295,6 +326,15 @@ def action_paths(action: Action) -> list[tuple[str, str | None]] | None:
 _WRITE_TOOLS = ("Write", "write", "Edit", "edit", "MultiEdit", "multiedit")
 _PATCH_TOOLS = ("apply_patch", "functions.apply_patch", "patch")
 _PATCH_TARGET = re.compile(r"^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+?)\s*$", re.MULTILINE)
+
+
+def is_patch(name: str) -> bool:
+    return name in _PATCH_TOOLS
+
+
+def is_delegation(name: str) -> bool:
+    """A tool of any supported agent that starts or instructs a subagent."""
+    return any(name in tools for tools in DELEGATION_TOOLS.values())
 
 
 def action_write_paths(action: Action) -> list[str] | None:
