@@ -89,6 +89,21 @@ def test_any_other_unknown_conversation_is_refused(launch, source):
     assert cleared_records(launch["directory"]) == []
 
 
+def test_the_agent_can_change_neither_record_folder(launch):
+    from coding_agent_firewall_proxy.contracts import Action
+    from coding_agent_firewall_proxy.permission_packs import apply_packs
+    from coding_agent_firewall_proxy.rules import DEFAULT_RULES
+
+    native_hooks.Path(launch["rules"]).write_text(json.dumps(apply_packs(DEFAULT_RULES, ["self-protection"])))
+    tell(launch, "SessionStart", "one", source="startup")
+    tell(launch, "SessionStart", "two", source="clear")
+    config = follow(launch)
+    for folder in (launch["directory"], config["directory"]):
+        target = str(native_hooks.Path(folder) / "cleared.json")
+        action = Action("c", "Write", "function", {"file_path": target, "content": "{}"}, {})
+        assert native_hooks.policy_for(config).decide(action) == "DENY"
+
+
 def test_late_calls_of_the_old_conversation_are_refused(launch):
     tell(launch, "SessionStart", "one", source="startup")
     tell(launch, "SessionStart", "two", source="clear")
