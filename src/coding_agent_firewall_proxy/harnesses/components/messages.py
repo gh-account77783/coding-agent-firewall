@@ -84,6 +84,8 @@ def started(config, watch, *extra, untrusted=""):
     who = (
         "your rules decide, without a model"
         if rules_only
+        else f"{config.get('supervisor_model')} {where} checks the actions as soon as it can. Until then it asks you"
+        if problem
         else f"{config.get('supervisor_model')} {where} checks the actions"
     )
     for line in (
@@ -104,7 +106,9 @@ def started(config, watch, *extra, untrusted=""):
 def greeting(config, source):
     """One line inside the conversation that the firewall is on, and who checks."""
     rules_only = config.get("supervisor_provider") == "none"
+    problem = not rules_only and is_online(config) and key_problem(config)
     who = "your rules decide, without a model" if rules_only else f"{config.get('supervisor_model')} checks the actions"
+    who = f"{who} as soon as its API key is set. Until then it asks you" if problem else who
     new = " This is a new conversation for it too: what you said before no longer counts." if source == "clear" else ""
     return f"The firewall is on: {who}.{new}"
 

@@ -8,6 +8,16 @@ from ..contracts import loads
 NO_MEMORY = re.compile(
     rb"out[- ]of[- ]memory|requires [^\"]{0,80}(?:available|memory)|unable to allocate", re.IGNORECASE
 )
+# With very little memory Ollama does not get that far: the process that loads the model ends.
+NOT_LOADED = re.compile(
+    rb"process has terminated|runner (?:process )?(?:has )?(?:terminated|exited|crashed)|(?:error|failed|unable) (?:to )?load(?:ing)? "
+    rb"(?:the )?model|model (?:runner )?(?:failed|has unexpectedly stopped)",
+    re.IGNORECASE,
+)
+
+
+class ModelNotLoaded(ValueError):
+    """Ollama could not load the model and does not say why; nearly always too little free memory."""
 
 
 class ModelTooLarge(ValueError):
@@ -37,6 +47,8 @@ async def read_json(client, method, url, *, limit, timeout, payload=None, header
                     break
             if NO_MEMORY.search(start):
                 raise ModelTooLarge
+            if NOT_LOADED.search(start):
+                raise ModelNotLoaded
         response.raise_for_status()
         if response.headers.get("content-encoding", "identity").strip().lower() != "identity":
             raise ValueError("Compressed supervisor responses are unsupported.")

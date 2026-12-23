@@ -233,17 +233,26 @@ class HostedSupervisor:
             raise
         except (httpx.HTTPError, ValueError, OSError, TypeError, KeyError) as error:
             # Never log URLs, credentials, request bodies or provider error text.
-            reason = "Hosted review failed (" + type(error).__name__ + ")."
+            reason = (
+                "The online service did not answer in time."
+                if isinstance(error, httpx.TimeoutException)
+                else "The online service cannot be reached. Check your internet connection and its address."
+                if isinstance(error, httpx.TransportError)
+                else f"The answer of the online service could not be used ({type(error).__name__})."
+            )
             if isinstance(error, httpx.HTTPStatusError):
                 code = error.response.status_code
                 advice = {
-                    401: "Check the reviewer key.",
-                    403: "Check model access and key permissions.",
-                    404: "Check endpoint and model name.",
-                    429: "Rate limit reached; try later.",
-                }.get(code, "Check model/format/logprob support; operator ask mode requests no probabilities.")
-                reason = f"Hosted review failed (HTTP {code}). {advice}"
-            self.deployment.update(
-                mode="unavailable", status_reason=reason + " No retry or provider fallback was made."
-            )
+                    401: "The online service did not accept the API key",
+                    403: "The online service does not let this API key use this model",
+                    404: "The online service does not know this model. Check its exact name there, and the address",
+                    429: "The online service gets too many requests from you at the moment. Try again later",
+                }.get(
+                    code,
+                    "The online service could not handle the request"
+                    if code < 500
+                    else "The online service has a problem",
+                )
+                reason = f"{advice} (HTTP {code})."
+            self.deployment.update(mode="unavailable", status_reason=reason)
             return Review(None, self.deployment["status_reason"], auto_approval_eligible=False)
