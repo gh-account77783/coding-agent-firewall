@@ -232,3 +232,50 @@ test("oversized exact action is withheld without opening an incomplete form", as
     assert.equal(f.calls.some(x => x.operation === "answer"), false);
   } finally { await cleanup(); }
 });
+
+test("tools called by a script are actions of their own, and their results belong to them", async () => {
+  const f = fixture({ effect: "allow" });
+  const cleanup = await setup(f.ctx, { workspace: "fixture" }, f.send);
+  const event = (tool, input, extra = {}) => ({ sessionID: "s1", messageID: "m2", id: "c1", tool, input, ...extra });
+  const ids = operation => f.calls.filter(x => x.operation === operation).map(x => x.id);
+  try {
+    await f.hooks.prompt({ sessionID: "s1", messageID: "m1", prompt: { text: "Add two notes" } });
+    await f.hooks["execute.before"](event("execute", { code: "..." }));
+    await f.hooks["execute.before"](event("notes_add", { text: "a" }));
+    await f.hooks["execute.before"](event("notes_add", { text: "b" }));
+    const done = { status: "completed", result: "ok" };
+    await f.hooks["execute.after"](event("notes_add", { text: "b" }, done));
+    await f.hooks["execute.after"](event("notes_add", { text: "a" }, done));
+    await f.hooks["execute.after"](event("execute", { code: "..." }, done));
+    assert.deepEqual(ids("review"), ["c1", "c1.1", "c1.2"]);
+    assert.deepEqual(ids("result"), ["c1.2", "c1.1", "c1"]);
+    // Once the script has ended, its ID is an old one again, which the firewall refuses as a repetition.
+    await f.hooks["execute.before"](event("notes_add", { text: "c" }));
+    await f.hooks["execute.before"](event("execute", { code: "..." }, { sessionID: "s1" }));
+    assert.deepEqual(ids("review").slice(3), ["c1", "c1"]);
+  } finally { await cleanup(); }
+});
+
+test("the third answer is offered only when the firewall says so", async () => {
+  for (const [offered, answer, reply] of [[true, "Approve every time in this session", "session"],
+    [false, "Approve every time in this session", undefined], [true, "Approve once", "once"]]) {
+    const f = fixture();
+    let labels;
+    f.ctx.tool.list = async () => [{ name: "question", execute: async input => {
+      labels = input.questions[0].options.map(x => x.label);
+      return { output: { answers: [[answer]] } };
+    } }];
+    const send = async data => {
+      if (data.operation === "answer") { f.calls.push(data); return { effect: "allow" }; }
+      return { ...await f.send(data), session_choice: offered };
+    };
+    const cleanup = await setup(f.ctx, { workspace: "fixture" }, send);
+    try {
+      await f.hooks.prompt({ sessionID: "s1", messageID: "m1", prompt: { text: "Run the tests" } });
+      const run = f.hooks["execute.before"]({ sessionID: "s1", messageID: "m2", id: "c1", tool: "shell", input: { command: "npm test" } });
+      if (reply) await run; else await assert.rejects(run);
+      assert.equal(labels.length, offered ? 3 : 2);
+      assert.equal(f.calls.find(x => x.operation === "answer")?.reply, reply);
+    } finally { await cleanup(); }
+  }
+});

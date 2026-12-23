@@ -5,8 +5,10 @@ the model's vocabulary and the connection to it are prepared once. Without it, o
 """
 
 import argparse
+import contextlib
 import logging
 from pathlib import Path
+import sqlite3
 import sys
 
 from ...contracts import FirewallError, MAX_BODY, dumps, loads
@@ -73,8 +75,17 @@ def callback(config, data):
         else:
             result = adapter.record(data)
         return answered(adapter, data, result)
+    except Exception as exc:
+        noted(adapter, data, exc)
+        raise
     finally:
         adapter.close()
+
+
+def noted(adapter, data, exc):
+    if data.get("operation") == "review":
+        with contextlib.suppress(sqlite3.Error, FirewallError):
+            adapter.refused(data, exc)
 
 
 def refusal(exc):
@@ -101,6 +112,9 @@ class Helper:
                 adapter.supervisor = self.reviewer
                 result = await adapter.judge(data, proposal)
             return answered(adapter, data, result)
+        except Exception as exc:
+            noted(adapter, data, exc)
+            raise
         finally:
             adapter.close()
 

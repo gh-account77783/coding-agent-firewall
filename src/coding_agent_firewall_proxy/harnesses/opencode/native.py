@@ -8,14 +8,32 @@ import time
 import uuid
 from pathlib import Path
 
-from ..components import subagents
+from ..components import session_rules, subagents
 from ..components.approval_text import form_details, headline
 from ..components.messages import UNGUARDED_AGENT_DENIAL
-from ...contracts import REVIEW_TIMEOUT_SECONDS, Action, CancelReason, FirewallError, digest, dumps, fingerprint, loads
+from ...contracts import (
+    REVIEW_TIMEOUT_SECONDS,
+    Action,
+    CancelReason,
+    FirewallError,
+    digest,
+    dumps,
+    fingerprint,
+    loads,
+    refusal_record,
+)
 from ...rules import Policy, read_small
 from ...settings import FIELDS, atomic_write
 from ...state import Store
-from ...tool_effects import contract_for, delegation_contract, delegation_names, with_added_tools
+from ...tool_effects import (
+    CODE_MODE,
+    contract_for,
+    delegation_contract,
+    delegation_names,
+    is_script,
+    only_calls_tools,
+    with_added_tools,
+)
 
 # The subagent tool starts a subagent in a child session; the plugin reports that session's
 # prompt and tool calls under the root conversation, so each is checked like any other.
@@ -82,6 +100,8 @@ def effect_for(action):
     }
     if name in DELEGATION:
         return delegation_contract(action, "opencode") or contract_for(action, {})
+    if is_script(action):
+        return dict(CODE_MODE)
     lookup = aliases.get(name)
     return contract_for(Action(action.call_id, lookup[0], "function", lookup[1], {}) if lookup else action, {})
 
@@ -226,7 +246,8 @@ class NativeAdapter:
                     pending = self.valid_pending(event)
                     if operation == "check":
                         return {"effect": "ask"}
-                    approved = event.get("reply") == "once"
+                    for_session = event.get("reply") == "session" and pending.get("session_choice") is True
+                    approved = for_session or event.get("reply") == "once"
                     self.store.set_pending(self.session, None)
                     self.store.event(
                         self.session,
@@ -235,8 +256,13 @@ class NativeAdapter:
                             "batch": pending["id"],
                             "answer": "Y" if approved else "N",
                             "transport": "opencode_native_question",
+                            **({"scope": "session"} if for_session else {}),
                         },
                     )
+                    if for_session:
+                        action, folder = Action(**pending["actions"][0]), self.config["workspace"]
+                        launch = self.config.get("nonce")
+                        session_rules.remember(self.store, self.session, pending, action, folder, launch)
                     if approved:
                         self.release(pending, "human")
                     else:
@@ -245,7 +271,9 @@ class NativeAdapter:
                         )
                     return {
                         "effect": "allow" if approved else "deny",
-                        "reason": "You approved this exact action once; native permissions still apply."
+                        "reason": "You allowed this exact action for the rest of this session."
+                        if for_session
+                        else "You approved this exact action once; native permissions still apply."
                         if approved
                         else "The user denied this exact action. It was not executed. Do not retry it unless the "
                         "user asks.",
@@ -294,6 +322,12 @@ class NativeAdapter:
             return {"effect": "allow"}
         raise FirewallError("Unsupported native OpenCode event.")
 
+    def refused(self, event, error):
+        """A proposed action that a failure stopped, for the end count and the live view."""
+        call = {"tool_name": event.get("tool"), "tool_use_id": event.get("id")}
+        call = {name: value[:256] for name, value in call.items() if isinstance(value, str)}
+        self.store.event(self.session, "hook_activity", refusal_record("PreToolUse", error, call))
+
     async def review(self, event):
         """Check a proposed action: rules first, then, when they do not decide, the model or the user."""
         result, proposal = self.propose(event)
@@ -314,7 +348,13 @@ class NativeAdapter:
             if self.store.released(self.session, action.call_id):
                 raise FirewallError("Native call ID was already released; replay denied.")
             policy = self.policy()
-            outcome = policy.decide(action)
+            outcome, source, launch = policy.decide(action), "rules", self.config.get("nonce")
+            offered = session_rules.offered(action, outcome, launch)
+            folder = self.config["workspace"]
+            if offered and session_rules.allows(self.store, self.session, action, folder, policy.version, launch):
+                outcome, source = "ALLOW", "session"
+            elif outcome == "REVIEW" and only_calls_tools(action):
+                outcome, source = "ALLOW", "script"  # Each tool it calls comes here as an action of its own.
             batch = {
                 "id": uuid.uuid4().hex,
                 "actions": [action.record()],
@@ -337,7 +377,7 @@ class NativeAdapter:
                 self.store.event(self.session, "denied", {"batch": batch["id"], "reason": reason})
                 return {"effect": "deny", "reason": reason}, None
         if outcome == "ALLOW":
-            return self.conclude(event, action, batch, None), None
+            return self.conclude(event, action, batch, None, source=source), None
         reviewed = {
             # Who proposed the action is for the journal and the form; the reviewer's input is unchanged.
             **{key: value for key, value in batch.items() if key not in ("agent_id", "agent_type")},
@@ -359,10 +399,10 @@ class NativeAdapter:
         history = self.store.supervisor_compact_history(self.session) if outcome == "REVIEW" else []
         # The current proposal already has its explicit CURRENT_BATCH slot.
         history = [e for e in history if not (e.get("kind") == "action" and e.get("batch") == batch["id"])]
-        return None, (action, batch, outcome, policy, history, reviewed)
+        return None, (action, batch, outcome, policy, history, reviewed, offered)
 
     async def judge(self, event, proposal):
-        action, batch, outcome, policy, history, reviewed = proposal
+        action, batch, outcome, policy, history, reviewed, offered = proposal
         review = await self.reviewer.judge(
             self.session,
             outcome,
@@ -372,15 +412,16 @@ class NativeAdapter:
             reviewed,
             timeout=self.config.get("review_timeout", REVIEW_TIMEOUT_SECONDS),
         )
-        return self.conclude(event, action, batch, review)
+        return self.conclude(event, action, batch, review, offered=offered)
 
-    def conclude(self, event, action, batch, review):
-        """Release the action or save the question for the user. ``review`` is None when a rule allowed it."""
+    def conclude(self, event, action, batch, review, *, source="rules", offered=False):
+        """Release the action or save the question for the user. ``review`` is None when no model had to decide;
+        ``source`` then says what did."""
         with self.store.transaction():
             if self.latest()["seq"] != batch["submission"] or self.policy().version != batch["policy"]:
                 raise FirewallError("User instruction or policy changed during review; no action released.")
             if review is None or review.auto_pass:
-                self.release(batch, "rules" if review is None else "supervisor")
+                self.release(batch, source if review is None else "supervisor")
                 return {"effect": "allow"}
             # OpenCode withholds the tool if its hook throws, so an unlimited
             # wait (approval_timeout None) cannot release a tool by timing out.
@@ -393,6 +434,7 @@ class NativeAdapter:
                 "deadline": None if timeout is None else time.time() + timeout,
                 "reason": review.confirmation_reason,
                 "recommendation": review.recommendation,
+                "session_choice": offered,
                 **approval_feedback(review),
             }
             # Save the exact event: later approval must prove byte-equivalent JSON
@@ -408,6 +450,7 @@ class NativeAdapter:
                 "reason": review.confirmation_reason,
                 "recommendation": review.recommendation,
                 "deadline": pending["deadline"],
+                "session_choice": offered,
                 "review_summary": pending["review_summary"],
                 # Same text as the Codex form.
                 "headline": "\n".join(lines),
