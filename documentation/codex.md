@@ -38,6 +38,10 @@ The question opens in the Codex terminal. It shows the action, what the model th
 are asked. If the first line had to shorten the action, the complete one follows below it.
 
 - **Approve once** runs this exact action one time.
+- **Approve every time in this session** also runs exactly the same action again without asking,
+  until you close Codex. See
+  [Allowing an action for the session](../RUNTIME.md#allowing-an-action-for-the-session). It is not
+  offered for file changes and subagents.
 - **Deny** or Esc blocks it. The agent is told not to retry.
 - Typing "yes" in the chat does nothing.
 

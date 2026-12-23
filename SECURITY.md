@@ -100,6 +100,11 @@ calls; they do not provide atomic multi-call approval or complete coverage.
 Subagent tool calls reach the same hooks and are journaled in the main conversation
 with the subagent identity the harness reports, which is trusted like the rest of
 the harness. Text written by an agent is not recorded as a user instruction.
+"Every time in this session" releases later identical calls (same tool, arguments, folder,
+rules, policy and launch) without review; it does not look at files a command reads or runs,
+and a DENY or always-ask rule is stronger. OpenCode's Code Mode scripts are released without
+a question only when their text contains no known way to act except calling tools, each of
+which is checked; this relies on OpenCode's confined script runtime.
 Human approval uses native MCP elicitation forms in the Codex and Claude Code
 terminals, bound to the saved tool and policy version. On MCP 2026-07-28 clients
 the form is answered in a second call, whose sealed state must match the same

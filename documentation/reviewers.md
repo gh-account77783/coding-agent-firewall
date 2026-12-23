@@ -60,6 +60,23 @@ is PASS with a score above your limit, the action runs, and the record holds the
 written reason. Otherwise the model is asked again for its full answer, so you always see a reason
 when you have to decide. If the two answers disagree, you are asked.
 
+## Models that think before they answer
+
+Some models always think first, and it cannot be turned off. The firewall gives them room for that, up
+to 4,096 tokens, and reads only the final answer. A yes or no inside the thinking never counts. If a
+model uses up its room before it answers, you are asked.
+
+- **They are slower,** because the thinking takes time. A small local model can need more than a
+  minute for one check on a laptop, and after 3 minutes you are asked. Setup tells you when a local
+  model always thinks.
+- **They usually give no score.** Setup then asks
+  [whether their yes is enough](#when-a-model-gives-no-score).
+- **OpenAI's thinking models** need their own form of request: little thinking, no scores. The test in
+  setup finds this out and saves it (`supervisor_thinking`). So do not skip it for these models. This
+  form was tested with a thinking model at another service, not yet at OpenAI.
+
+A local model whose thinking can be turned off is used without it.
+
 ## Tools from MCP servers
 
 MCP servers and plugins add tools to your agent, such as one that opens a GitHub issue. The firewall
@@ -87,7 +104,12 @@ service.
 | 48K tokens | about 4.0 GB |
 | 128K tokens | about 5.2 GB |
 
-It also needs about 3 GB of normal memory. If the model does not fit on the graphics card, part
+It also needs about 3 GB of normal memory. Before you use a model, setup, `doctor` and the start of a
+session compare its size with the memory that is free now, and tell you when it is too large. A model
+that is only just small enough can still fail to load; the question then says so. Only NVIDIA cards
+report their free memory, so with another card the number may be too low.
+
+If the model does not fit on the graphics card, part
 of it runs on the processor and every check gets slower.
 
 Tokens are counted exactly for Gemma 4. Other local models are counted cautiously, so a session
@@ -116,8 +138,7 @@ new action. These can contain private code or secrets. Nothing is blacked out. T
 rules on data and its prices apply, and the firewall has no spending limit of its own.
 
 You need an API key and the name of a model. Setup offers these services, and takes the address
-of any other one with an OpenAI-compatible API (Chat Completions with a Bearer key). Some models
-that think before they answer refuse this kind of request; the test in setup shows it.
+of any other one with an OpenAI-compatible API (Chat Completions with a Bearer key).
 
 | Service | Address |
 | --- | --- |

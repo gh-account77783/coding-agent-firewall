@@ -35,6 +35,10 @@ The question opens in OpenCode. It shows the action, what the model thinks and w
 If the first line had to shorten the action, the complete one follows below it.
 
 - **Approve once** runs this exact action one time.
+- **Approve every time in this session** also runs exactly the same action again without asking,
+  until you close OpenCode. See
+  [Allowing an action for the session](../RUNTIME.md#allowing-an-action-for-the-session). It is not
+  offered for file changes and subagents.
 - **Deny** or Esc blocks it. The agent is told not to retry.
 - Typing "yes" in the chat does nothing.
 
@@ -52,9 +56,12 @@ tool names in your rules, such as `shell`, `read` and `edit`. Actions are checke
 an earlier action may already have run when a later one is blocked.
 
 - Tools the firewall does not know ask you, unless you have a rule for them. For tools from MCP
-  servers you can [let the model decide](reviewers.md#tools-from-mcp-servers). OpenCode runs many of
-  them inside its own `execute` tool, which always asks you unless you set `"codemode": false` for
-  the server in OpenCode or add a rule.
+  servers you can [let the model decide](reviewers.md#tools-from-mcp-servers).
+- **Code Mode.** OpenCode calls most MCP tools from a small script, which it runs with its `execute`
+  tool. Each tool the script calls is checked as an action of its own, under its own name, such as
+  `github_create_issue`. A script that only calls tools therefore runs without a question; the live
+  view shows it as "every tool it calls is checked". A script that uses `fetch` or anything else that
+  could reach out by itself is checked like other actions. A rule for `execute` comes before both.
 - The tools `opencode`, `schedule`, `schedule_*` and `task` are always blocked. They start work
   the firewall cannot follow.
 - Other OpenCode plugins run with the same rights as the firewall's. Install only plugins you
@@ -68,8 +75,8 @@ for it is blocked, and the next event starts a new one.
 
 ## Resuming
 
-OpenCode shows the session ID when you close it. Run
-`coding-agent-firewall opencode resume ID` in the same project folder. It keeps the settings it was
+The firewall prints the command to continue when you close OpenCode:
+`coding-agent-firewall opencode resume ID`. Run it in the same project folder. It keeps the settings it was
 last started with, also when you used others for another session in this folder.
 
 You can also continue a session that was started without the firewall. The firewall knows nothing
