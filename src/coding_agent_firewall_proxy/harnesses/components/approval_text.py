@@ -9,6 +9,7 @@ action stays authoritative in the journal.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 import re
 
@@ -63,8 +64,10 @@ def action_summary(action, workspace=None):
     if detail is not None:
         text = printable(detail)
     elif isinstance(arguments, dict):
-        # No obvious key argument: name the fields; their values stay in the details.
-        text = "{" + ", ".join(printable(str(key)) for key in arguments) + "}"
+        # No obvious key argument: every field with its value, as far as the line reaches.
+        values = (json.dumps(value, ensure_ascii=False) for value in arguments.values())
+        text = printable(", ".join(f"{key}: {value}" for key, value in zip(arguments, values, strict=True)))
+        complete = text == " ".join(text.split())
     else:
         text = dumps(arguments)
     clipped = clip(text, SUMMARY_LIMIT)

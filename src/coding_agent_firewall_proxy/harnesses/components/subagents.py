@@ -56,6 +56,22 @@ def record_continuation(store, session, turn_id, submission):
     store.event(session, CONTINUED, {"turn_id": turn_id, "submission": submission})
 
 
+def continue_early_message(store, session, turn_id, user) -> bool:
+    """Claude Code gives a message that is sent while the last turn is still ending the identity of that turn, and
+    then does its work under a new one. Exactly that is accepted: the latest message carries an identity an earlier
+    message already had, and this turn was never seen before it. One new turn per message."""
+    history, old = store.history(session), user["data"].get("turn_id")
+    before = [e for e in history if e["seq"] < user["seq"]]
+    if (
+        not any(e["kind"] in ("user", CONTINUED) and e["data"].get("turn_id") == old for e in before)
+        or any(e["data"].get("turn_id") == turn_id for e in before)
+        or any(e["kind"] == CONTINUED and e["data"].get("submission") == user["seq"] for e in history)
+    ):
+        return False
+    record_continuation(store, session, turn_id, user["seq"])
+    return True
+
+
 def continues(store, session, turn_id, submission) -> bool:
     return any(
         e["kind"] == CONTINUED and e["data"].get("turn_id") == turn_id and e["data"].get("submission") == submission

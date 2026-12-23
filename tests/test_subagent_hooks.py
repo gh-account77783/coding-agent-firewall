@@ -405,7 +405,7 @@ def test_words_typed_after_a_pasted_report_are_not_silently_dropped(claude):
         output = session.prompt(NOTIFICATION + "\nSTOP: do not delete anything", turn="turn-two")
         # Neither recorded as an instruction nor run as a continuation: the user is told to resend it.
         assert output == {"decision": "block", "reason": MIXED_AGENT_PROMPT}
-        with pytest.raises(FirewallError, match="No current native user instruction"):
+        with pytest.raises(FirewallError, match="no message from the user"):
             session.tool(turn="turn-two")
         assert [e["data"]["text"] for e in session.history() if e["kind"] == "user"] == [
             "Deploy and delete the old bucket"
@@ -515,7 +515,7 @@ def test_a_continued_turn_belongs_only_to_the_instruction_it_continued(claude):
         session.prompt("Find where the config is loaded")
         session.prompt(NOTIFICATION, turn="turn-notified")
         session.prompt("Now something else", turn="turn-two")
-        with pytest.raises(FirewallError, match="No current native user instruction"):
+        with pytest.raises(FirewallError, match="no message from the user"):
             session.tool(turn="turn-notified")
     finally:
         session.close()
@@ -523,8 +523,26 @@ def test_a_continued_turn_belongs_only_to_the_instruction_it_continued(claude):
 
 def test_main_agent_calls_still_need_the_current_turn(session):
     session.prompt("Find where the config is loaded")
-    with pytest.raises(FirewallError, match="No current native user instruction"):
+    with pytest.raises(FirewallError, match="no message from the user"):
         session.tool(turn="some-other-turn")
+
+
+def test_a_message_sent_while_the_last_turn_was_ending_is_worked_on(claude):
+    """Claude Code reports it with the identity of that turn and does the work under a new one."""
+    session = Session(claude)
+    try:
+        session.prompt("Find where the config is loaded")
+        session.tool()
+        session.prompt("Now run the tests")  # still turn-one
+        assert allowed(session.tool(turn="turn-two")) and allowed(session.tool(turn="turn-two"))
+        assert session.reviewer.batches[-1]["CURRENT_INSTRUCTION"]["text"] == "Now run the tests"
+        with pytest.raises(FirewallError, match="no message from the user"):
+            session.tool(turn="turn-three")  # One new turn per message.
+        session.prompt("And publish it", turn="turn-four")
+        with pytest.raises(FirewallError, match="no message from the user"):
+            session.tool(turn="turn-two")  # A turn from before the message never works on it.
+    finally:
+        session.close()
 
 
 def test_subagent_stop_is_recorded(session):

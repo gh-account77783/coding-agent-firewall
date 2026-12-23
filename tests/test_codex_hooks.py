@@ -215,7 +215,7 @@ def test_no_instruction_or_wrong_session_cannot_release(setup):
     rule(setup, "allow")
     adapter = HookAdapter(setup, Reviewer())
     try:
-        with pytest.raises(FirewallError, match="instruction"):
+        with pytest.raises(FirewallError, match="no message from the user"):
             asyncio.run(adapter.process(event(setup)))
         asyncio.run(prompt(adapter, setup))
         with pytest.raises(FirewallError, match="different native"):

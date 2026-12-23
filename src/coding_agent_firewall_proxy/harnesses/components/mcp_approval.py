@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-from pathlib import Path
 
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.request_state import RequestStateSecurity
@@ -16,7 +15,6 @@ from mcp_types import ElicitRequest, ElicitRequestFormParams, ElicitResult, Inpu
 from mcp_types.version import MODERN_PROTOCOL_VERSIONS
 
 from .approval_text import action_summary as action_summary, form_details, headline
-from .launching import state_option
 from .native_hooks import (
     APPROVAL_LIMIT,
     REVIEW_TOOL,
@@ -38,38 +36,62 @@ CONFIRMATION_SCHEMA = {
     "properties": {"decision": {"type": "string", "title": "Run this action once?", "enum": ["Deny", "Approve once"]}},
     "required": ["decision"],
 }
+SESSION_ANSWER = "Approve every time in this session"
+SESSION_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "decision": {
+            "type": "string",
+            "title": "Run this action?",
+            "enum": ["Deny", "Approve once", SESSION_ANSWER],
+        }
+    },
+    "required": ["decision"],
+}
 # Claude Code: one step. Accept releases the action once; Decline or Esc does not.
 ONE_STEP_SCHEMA = {"type": "object", "properties": {}}
+# The same with a switch, which starts at No: Enter twice still runs the action once.
+ONE_STEP_SESSION_SCHEMA = {
+    "type": "object",
+    "properties": {"session": {"type": "boolean", "title": "Every time in this session", "default": False}},
+}
 MAX_APPROVAL_TEXT = 64_000
 CHOICES = {
     "codex": "Approve once = run it this one time. Deny or Esc = block it. Typing yes in the chat does nothing.",
     "claude": "Accept = run once. Decline or Esc = deny.",
 }
-# Replaces the choices where the form cannot show everything; with "Accept = once." it fits 80 columns.
-FULL_ACTION_HINT = "Full action: coding-agent-firewall claude hooks pending"
+SESSION_CHOICES = {
+    "codex": "Approve once = run it this one time. Every time = also run exactly this again without asking, until you "
+    "close Codex. Deny or Esc = block it. Typing yes in the chat does nothing.",
+    "claude": "Accept = run once, or every time if you switch that on. Decline = deny.",
+}
+# Replaces the choices where the form cannot show everything; the whole line fits 80 columns.
+FULL_ACTION_HINT = "Accept = run it. Full action: coding-agent-firewall pending"
 # Claude Code cuts a form line at the terminal width; a longer first line counts as not completely shown.
 CLAUDE_LINE = 70
 # Codex shows only as many lines of a form as fit its window and does not scroll to the rest.
-CODEX_HINT = "If the end is not visible here, read all of it first: coding-agent-firewall codex hooks pending"
+CODEX_HINT = "If the end is not visible here, read all of it first: coding-agent-firewall pending"
 
 
-def claude_message(saved, actions, option=""):
+def choices(saved, harness):
+    return (SESSION_CHOICES if saved.get("session_choice") is True else CHOICES)[harness]
+
+
+def claude_message(saved, actions):
     """Exactly three lines: Claude Code shows only about three lines of a form
     message (the rest cannot be expanded) and cuts each at the terminal width.
-    The full action stays in the journal and `claude hooks pending`."""
+    The full action stays in the journal and `pending`."""
     lines, complete = headline(saved, actions)
     complete = complete and len(lines[0]) <= CLAUDE_LINE
-    return "\n".join(
-        lines + [CHOICES["claude"] if complete else ("" if option else "Accept = once. ") + FULL_ACTION_HINT + option]
-    )
+    return "\n".join([*lines, choices(saved, "claude") if complete else FULL_ACTION_HINT])
 
 
-def codex_message(saved, actions, option=""):
+def codex_message(saved, actions):
     lines, complete = headline(saved, actions)
     return "\n".join(
         lines
-        + ([] if complete else [CODEX_HINT + option])
-        + [CHOICES["codex"], "", form_details(saved, actions, complete)]
+        + ([] if complete else [CODEX_HINT])
+        + [choices(saved, "codex"), "", form_details(saved, actions, complete)]
     )
 
 
@@ -77,44 +99,49 @@ INVALID_ANSWER = "Native approval returned an invalid answer; no action released
 FORM_KEY = "approval"  # the single input request of a two-step approval
 
 
-def approval_message(saved, harness, option=""):
-    """The form text and schema; the same for a direct form and a two-step approval.
-
-    ``option`` is what a command needs to find records that are not in the usual folder."""
+def approval_message(saved, harness):
+    """The form text and schema; the same for a direct form and a two-step approval."""
     # Original wire envelopes stay in the journal; display each canonical action
     # once, including its entire arguments, rather than duplicating file bodies.
     actions = [{key: value for key, value in action.items() if key != "original"} for action in saved["actions"]]
-    message = (claude_message if harness == "claude" else codex_message)(saved, actions, option)
+    message = (claude_message if harness == "claude" else codex_message)(saved, actions)
     if len(message) > MAX_APPROVAL_TEXT:
         raise FirewallError("Exact action exceeds the native approval display limit; no action approved.")
+    if saved.get("session_choice") is True:
+        return message, ONE_STEP_SESSION_SCHEMA if harness == "claude" else SESSION_SCHEMA
     return message, ONE_STEP_SCHEMA if harness == "claude" else CONFIRMATION_SCHEMA
 
 
 def interpret(harness, result):
-    """Only the exact affirmative answer approves; anything unexpected is an error, never approval."""
+    """Only an exact affirmative answer approves; anything unexpected is an error, never approval. Whether the
+    question offered "every time in this session" is checked against the saved question."""
     if result.action == "cancel":
         return "dismissed"
     if harness == "claude":
         if result.action == "decline":
             return "denied"
-        if result.action == "accept" and not result.content:
+        if result.action == "accept" and (not result.content or result.content == {"session": False}):
             return "approved"
+        if result.action == "accept" and set(result.content) == {"session"} and result.content["session"] is True:
+            return "approved_session"
         raise FirewallError(INVALID_ANSWER)
     if result.action == "decline" or result.content == {"decision": "Deny"}:
         return "denied"
     if result.action == "accept" and result.content == {"decision": "Approve once"}:
         return "approved"
+    if result.action == "accept" and result.content == {"decision": SESSION_ANSWER}:
+        return "approved_session"
     raise FirewallError(INVALID_ANSWER)
 
 
-async def confirm_action(ctx, saved, harness="codex", option=""):
-    message, schema = approval_message(saved, harness, option)
+async def confirm_action(ctx, saved, harness="codex"):
+    message, schema = approval_message(saved, harness)
     result = await ctx.session.elicit_form(message, schema, related_request_id=ctx.request_id)
     return interpret(harness, result)
 
 
-def approval_form(saved, harness, option=""):
-    message, schema = approval_message(saved, harness, option)
+def approval_form(saved, harness):
+    message, schema = approval_message(saved, harness)
     return ElicitRequest(params=ElicitRequestFormParams(mode="form", message=message, requested_schema=schema))
 
 
@@ -169,14 +196,13 @@ def check_origin(harness, metadata, event):
 async def review_event(config, event, ctx):
     """Check the hook origin, then review; see check_origin."""
     harness = profile_for(config).name
-    option = state_option(Path(config["directory"]).parent, harness)
     try:
         event = check_origin(harness, hook_metadata(ctx.request_context.meta), event)
         if len(dumps(event).encode()) > MAX_BODY:
             raise FirewallError("Native hook input exceeded the body limit.")
         if ctx.protocol_version not in MODERN_PROTOCOL_VERSIONS:
             return await callback(
-                config, "PreToolUse", event, confirm=lambda saved: confirm_action(ctx, saved, harness, option)
+                config, "PreToolUse", event, confirm=lambda saved: confirm_action(ctx, saved, harness)
             )
         # 2026-07-28: no server-to-client request mid-call. Round one saves the
         # approval and returns the form; round two carries the human's answer.
@@ -184,7 +210,7 @@ async def review_event(config, event, ctx):
             result = await callback(config, "PreToolUse", event, two_step=True)
             if isinstance(result, InputRequired):
                 try:
-                    form = approval_form(result.saved, harness, option)
+                    form = approval_form(result.saved, harness)
                 except Exception:
                     # Nobody can answer a question that is never shown, and later actions would wait for it.
                     await callback(config, "PreToolUse", event, answer=(result.saved["id"], "unavailable"))

@@ -22,7 +22,7 @@ import time
 import uuid
 import weakref
 
-from . import subagents
+from . import session_rules, subagents
 from .messages import MIXED_AGENT_PROMPT, UNGUARDED_AGENT_DENIAL
 from ...contracts import (
     REVIEW_TIMEOUT_SECONDS,
@@ -35,6 +35,7 @@ from ...contracts import (
     dumps,
     fingerprint,
     loads,
+    refusal_record,
 )
 from ...rules import Policy, read_small
 from ...state import Store
@@ -78,6 +79,8 @@ class Profile:
     cwd_inside_workspace: bool
     # Claude Code delivers subagent reports and notices to the main agent as prompts.
     agent_prompts: bool
+    # Claude Code can do the work of a message under a new turn that no prompt event announced.
+    late_turns: bool
 
 
 # Lifecycle events that carry no turn of their own.
@@ -104,6 +107,7 @@ CODEX = Profile(
     delegation=delegation_names("codex"),
     cwd_inside_workspace=False,
     agent_prompts=False,
+    late_turns=False,
 )
 CLAUDE = Profile(
     name="claude",
@@ -124,6 +128,7 @@ CLAUDE = Profile(
     delegation=delegation_names("claude"),
     cwd_inside_workspace=True,
     agent_prompts=True,
+    late_turns=True,
 )
 PROFILES = {profile.name: profile for profile in (CODEX, CLAUDE)}
 
@@ -231,8 +236,9 @@ class InputRequired:
     saved: dict
 
 
-OUTCOMES = ("approved", "denied", "dismissed", "unavailable")
+OUTCOMES = ("approved", "approved_session", "denied", "dismissed", "unavailable")
 FEEDBACK = {
+    "approved_session": "You allowed this exact action for the rest of this session; native permissions still apply.",
     "approved": "You approved this exact action once; native permissions still apply.",
     "denied": "The user denied this exact action. It was not executed. Do not retry it unless the user asks.",
     "dismissed": "The user dismissed the approval form. The action was not executed. Do not retry it unless the "
@@ -514,15 +520,25 @@ class HookAdapter:
                     agent is None
                     and user["data"].get("turn_id") != data["turn_id"]
                     and not subagents.continues(self.store, self.session, data["turn_id"], user["seq"])
+                    and not (
+                        self.profile.late_turns
+                        and subagents.continue_early_message(self.store, self.session, data["turn_id"], user)
+                    )
                 )
                 or not self.store.has_instruction(self.session)
             ):
-                raise FirewallError("No current native user instruction was recorded; no action approved.")
+                raise FirewallError(
+                    "The firewall has no message from the user for this work, so the action did not run. "
+                    "Ask the user to send the request again."
+                )
             journal = self.store.history(self.session)
             if self.store.released(self.session, action.call_id):
                 raise FirewallError("Native tool call ID was already released; replay denied.")
             policy = self.policy(data["cwd"])
-            outcome = policy.decide(action)
+            outcome, source, launch = policy.decide(action), "rules", self.config.get("launch")
+            offered = session_rules.offered(action, outcome, launch)
+            if offered and session_rules.allows(self.store, self.session, action, data["cwd"], policy.version, launch):
+                outcome, source = "ALLOW", "session"
             if outcome in ("REVIEW", "CONFIRM") and any(
                 e["seq"] > user["seq"] and e["kind"] == "canceled" and e["data"].get("reason") in CancelReason.ENDS_TURN
                 for e in journal
@@ -599,7 +615,7 @@ class HookAdapter:
             if self.policy().version != policy.version:
                 raise FirewallError("Policy changed during review; no action approved.")
             if review is None or review.auto_pass:
-                self.release(batch, "rules" if review is None else "supervisor")
+                self.release(batch, source if review is None else "supervisor")
                 self.store.check_storage(self.session)
                 return self.decision("PreToolUse", True, "Firewall approved this tool; native permissions still apply.")
             from ...reviewing import approval_feedback
@@ -614,6 +630,7 @@ class HookAdapter:
                 "two_step": self.two_step,
                 "approval_transport": "mcp_input_required" if self.two_step else "mcp_elicitation",
                 "workspace": data["cwd"],
+                "session_choice": offered,
                 **approval_feedback(review),
             }
             self.store.set_pending(self.session, pending)
@@ -657,9 +674,12 @@ class HookAdapter:
         """Record the human's answer to a live pending approval and release only on approval."""
         if outcome not in OUTCOMES:
             raise FirewallError("Invalid native approval outcome.")
-        approved = outcome == "approved"
+        for_session = outcome == "approved_session"
+        if for_session and pending.get("session_choice") is not True:
+            outcome, for_session = "unavailable", False  # It was not among the choices.
+        approved = for_session or outcome == "approved"
         self.store.set_pending(self.session, None)
-        if outcome in ("approved", "denied"):
+        if approved or outcome == "denied":
             self.store.event(
                 self.session,
                 "human_answer",
@@ -667,8 +687,13 @@ class HookAdapter:
                     "batch": pending["id"],
                     "answer": "Y" if approved else "N",
                     "transport": pending.get("approval_transport", "mcp_elicitation"),
+                    **({"scope": "session"} if for_session else {}),
                 },
             )
+        if for_session:
+            action = Action(**pending["actions"][0])
+            launch = self.config.get("launch")
+            session_rules.remember(self.store, self.session, pending, action, pending["workspace"], launch)
         if approved:
             self.release(pending, "human")
         else:
@@ -743,7 +768,7 @@ class HookAdapter:
                             answer = question.result()
                             # Preserve existing callback callers using bools.
                             outcome = "approved" if answer is True else "denied" if answer is False else answer
-                            if outcome not in ("approved", "denied", "dismissed"):
+                            if outcome not in ("approved", "approved_session", "denied", "dismissed"):
                                 raise FirewallError("Invalid native approval outcome.")
                         except (Exception, asyncio.CancelledError) as exc:
                             outcome = "unavailable"
@@ -810,12 +835,12 @@ def _finished(adapter, event, result, metadata):
 def record_event(config, event, data):
     """One lifecycle event, from its arrival to its journal entries. No model, no network."""
     profile, data = _expected(config, event, data)
-    adapter = HookAdapter(config, profile=profile)
+    adapter, metadata = HookAdapter(config, profile=profile), {}
     try:
         metadata = _started(adapter, event, data)
         return _finished(adapter, event, adapter.record(data), metadata)
     except Exception as exc:
-        adapter.activity("technical_refusal", event=event, error=type(exc).__name__)
+        adapter.activity(**refusal_record(event, exc, metadata))
         raise
     finally:
         adapter.close()
@@ -866,7 +891,7 @@ async def callback(config, expected_event, data, *, confirm=None, two_step=False
     profile, data = _expected(config, expected_event, data)
     reviewer = session_reviewer(config) if answer is None else None  # An answer needs no model.
     adapter = HookAdapter(config, reviewer, confirm, profile, two_step=two_step)
-    checking = _CHECKING.set(adapter)
+    checking, metadata = _CHECKING.set(adapter), {}
     try:
         metadata = _started(adapter, expected_event, data)
         # Only this review (an MCP tool hook) can wait for the user.
@@ -876,7 +901,7 @@ async def callback(config, expected_event, data, *, confirm=None, two_step=False
             return result
         return _finished(adapter, expected_event, result, metadata)
     except Exception as exc:
-        adapter.activity("technical_refusal", event=expected_event, error=type(exc).__name__)
+        adapter.activity(**refusal_record(expected_event, exc, metadata))
         raise
     finally:
         _CHECKING.reset(checking)
