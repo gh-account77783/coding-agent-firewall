@@ -10,7 +10,7 @@ from pathlib import Path
 
 from ..components import session_rules, subagents
 from ..components.approval_text import short_question
-from ..components.messages import UNGUARDED_AGENT_DENIAL, asked_by_rule, blocked_by_rule, declined
+from ..components.messages import UNGUARDED_AGENT_DENIAL, asked_by_rule, blocked_by_rule, declined, NEWER_MESSAGE
 from ...contracts import (
     REVIEW_TIMEOUT_SECONDS,
     Action,
@@ -26,6 +26,7 @@ from ...rules import Policy, matched_part, read_small
 from ...settings import FIELDS, atomic_write
 from ...state import Store
 from ...tool_effects import (
+    AGENT_STOPPING_TOOLS,
     CODE_MODE,
     contract_for,
     delegation_contract,
@@ -329,8 +330,12 @@ class NativeAdapter:
 
     async def review(self, event):
         """Check a proposed action: rules first, then, when they do not decide, the model or the user."""
-        result, proposal = self.propose(event)
-        return result if proposal is None else await self.judge(event, proposal)
+        while True:
+            result, proposal = self.propose(event)
+            result = result if proposal is None else await self.judge(event, proposal)
+            if result is not None:
+                return result
+            # The work of a subagent goes on after a new message, so its action is checked again, now with that message.
 
     def propose(self, event):
         """Record the action and let the rules decide it: (result, None), or (None, what judge() needs)."""
@@ -355,6 +360,11 @@ class NativeAdapter:
                 outcome, source = "ALLOW", "session"
             elif outcome == "REVIEW" and only_calls_tools(action):
                 outcome, source = "ALLOW", "script"  # Each tool it calls comes here as an action of its own.
+            task = None
+            if agent is not None:
+                task = subagents.earlier_task(self.store, self.session, agent["id"], user["seq"], "opencode")
+            if task is not None and outcome == "ALLOW" and source != "script" and not subagents.only_looks(action):
+                outcome = "REVIEW"  # A newer message may have ended this work, which only a check can see.
             batch = {
                 "id": uuid.uuid4().hex,
                 "actions": [action.record()],
@@ -376,7 +386,10 @@ class NativeAdapter:
             elif UNGUARDED.fullmatch(action.name):
                 reason = UNGUARDED_AGENT_DENIAL
             elif agent is not None and not subagents.report_only(action):
-                reason = subagents.check_call(self.store, self.session, agent["id"], user["seq"], "opencode")
+                stops = action.name in AGENT_STOPPING_TOOLS
+                reason = subagents.check_call(
+                    self.store, self.session, agent["id"], user["seq"], "opencode", stops=stops
+                )
             if reason:
                 record = {"batch": batch["id"], "reason": reason, **(named if told else {})}
                 self.store.event(self.session, "denied", record)
@@ -396,6 +409,7 @@ class NativeAdapter:
                         effect_for(action), action, "opencode", self.config.get("supervisor_mcp_tools")
                     ),
                     "working_directory": self.config["workspace"],
+                    **({} if task is None else {"background_work": subagents.background_note(task)}),
                 }
             ],
             "fixed_allow_call_ids": [],
@@ -422,10 +436,14 @@ class NativeAdapter:
 
     def conclude(self, event, action, batch, review, *, source="rules", offered=False, asked=None):
         """Release the action or save the question for the user. ``review`` is None when no model had to decide;
-        ``source`` then says what did."""
+        ``source`` then says what did. None: a newer message came, and a subagent's action must be checked again."""
         with self.store.transaction():
-            if self.latest()["seq"] != batch["submission"] or self.policy().version != batch["policy"]:
-                raise FirewallError("User instruction or policy changed during review; no action released.")
+            if self.latest()["seq"] != batch["submission"]:
+                reason = CancelReason.NEW_SUBMISSION_DURING_REVIEW
+                self.store.event(self.session, "canceled", {"batch": batch["id"], "reason": reason})
+                return None if batch.get("agent_id") else {"effect": "deny", "reason": NEWER_MESSAGE}
+            if self.policy().version != batch["policy"]:
+                raise FirewallError("The rules or the policy changed during the check; no action released.")
             if review is None or review.auto_pass:
                 self.release(batch, source if review is None else "supervisor")
                 return {"effect": "allow"}

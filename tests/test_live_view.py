@@ -48,7 +48,7 @@ EXPECTED = [
     ("asks you", "Bash: git push", "model: no, score 0.03"),
     ("blocked", "Bash: git push", "you said no"),
     ("blocked", "Read: .env", "your rules"),
-    ("blocked", "[subagent] Bash: ls", "it belongs to an earlier instruction"),
+    ("blocked", "[subagent] Bash: ls", "it belongs to an earlier message"),
     ("refused", "an action", "this session is full"),
 ]
 

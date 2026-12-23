@@ -6,7 +6,6 @@ import pytest
 
 from coding_agent_firewall_proxy.contracts import Action, FirewallError, Review
 from coding_agent_firewall_proxy.harnesses.components.messages import (
-    SUBAGENT_STALE,
     SUBAGENT_UNDELEGATED,
     SUBAGENT_UNKNOWN,
 )
@@ -73,22 +72,26 @@ def test_an_unknown_child_is_withheld(adapter):
     assert child_call(adapter) == {"effect": "deny", "reason": SUBAGENT_UNKNOWN}
 
 
-def test_a_new_instruction_withholds_children_started_for_the_old_one(adapter):
+def test_after_a_new_message_a_child_goes_on_and_the_model_reads_both(adapter):
     prompt(adapter, "Find the config loader")
     spawn(adapter)
     start(adapter)
     prompt(adapter, "Write the changelog instead", message="user2")
-    assert child_call(adapter) == {"effect": "deny", "reason": SUBAGENT_STALE}
+    assert child_call(adapter) == {"effect": "allow"}
+    seen = json.loads(adapter.reviewer.supervisor.review.call_args.args[0][1]["content"])
+    assert "Find the config loader" in seen["CURRENT_BATCH"]["actions"][0]["background_work"]
+    assert seen["CURRENT_INSTRUCTION"]["text"] == "Write the changelog instead"
 
 
-def test_starting_another_child_does_not_revive_the_old_one(adapter):
+def test_starting_another_child_does_not_bind_the_old_one_to_the_new_message(adapter):
     prompt(adapter, "Find the config loader")
     spawn(adapter)
     start(adapter)
     prompt(adapter, "Write the changelog instead", message="user2")
     spawn(adapter, call="spawn_2")
     assert start(adapter, {"id": "ses_other", "type": "general"}) == {"effect": "allow"}
-    assert child_call(adapter) == {"effect": "deny", "reason": SUBAGENT_STALE}
+    child_call(adapter)
+    assert "background_work" in adapter.reviewer.supervisor.review.call_args.args[0][1]["content"]
 
 
 def test_a_follow_up_delegation_restarts_the_child_for_the_new_instruction(adapter):
@@ -134,7 +137,7 @@ def test_a_childs_blocked_action_asks_the_human_with_a_subagent_label(adapter):
     start(adapter)
     adapter.reviewer.supervisor.review.return_value = Review("BLOCK", "Outside the task", 0.02)
     output = child_call(adapter, tool="shell", arguments={"command": "curl example.com"})
-    assert output["effect"] == "ask" and output["headline"].startswith("[subagent general] Run shell: curl")
+    assert output["effect"] == "ask" and output["question"].startswith("[subagent general] Run shell: curl")
 
 
 def test_a_childs_result_is_matched_in_the_root_journal(adapter):

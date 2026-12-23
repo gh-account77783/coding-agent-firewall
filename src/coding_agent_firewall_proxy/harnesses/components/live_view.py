@@ -40,7 +40,7 @@ SOURCES = {
 REASONS = {
     "deterministic DENY": "your rules",
     "Deterministic DENY": "your rules",
-    SUBAGENT_STALE: "it belongs to an earlier instruction",
+    SUBAGENT_STALE: "it belongs to an earlier message",
     SUBAGENT_UNDELEGATED: "not started through the firewall",
     SUBAGENT_UNKNOWN: "not started through the firewall",
     UNGUARDED_AGENT_DENIAL: "the firewall cannot follow it",

@@ -104,7 +104,7 @@ def test_human_answer_from_the_one_step_form(setup, outcome, expected):
     [output] = run(adapter, setup, event(setup))
     assert form.calls == 1 and permission(output) == expected
     if expected == "deny":
-        assert "Do not try it again" in output["hookSpecificOutput"]["permissionDecisionReason"]
+        assert "unless the user asks" in output["hookSpecificOutput"]["permissionDecisionReason"]
 
 
 def test_subagent_start_is_reviewed_and_its_tool_calls_are_checked(setup):

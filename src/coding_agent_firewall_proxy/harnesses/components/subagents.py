@@ -3,11 +3,14 @@
 Authority stays with the human's instructions in the main conversation. A subagent's task was written by the
 parent model, so it is never recorded as a user instruction. Instead each subagent belongs to the instruction it
 was started for: it may act only after a delegation (an ordinary guarded action) was released under that
-instruction, and only while that instruction is still the latest one. Only starting it again, or instructing
-it, under a newer instruction re-binds it; starting another subagent does not. Every subagent action is still
-reviewed like any other.
+instruction. Every subagent action is still reviewed like any other.
 
-Callers hold a journal transaction. These records are audit-only: the reviewer's input format is unchanged.
+The user can write something else while a subagent works in the background. It then goes on, but its work belongs to
+an older message: the reviewer is told which one, and that a newer message can end that work (``earlier_task``), and
+an "always run" rule covers only its reading. Starting it again, or instructing it, under the newer instruction
+re-binds it; starting another subagent does not.
+
+Callers hold a journal transaction. These records are audit-only.
 """
 
 from __future__ import annotations
@@ -156,8 +159,48 @@ def record_stop(store, session, agent_id):
         store.event(session, STOPPED, {"agent_id": agent_id})
 
 
-def check_call(store, session, agent_id, submission, harness) -> str | None:
-    """May this subagent act for the current instruction? Returns a reason to withhold, or None."""
+def _rebind(store, session, agent_id, submission, harness) -> bool:
+    """Under a newer message the main agent instructed exactly this subagent: from then on it works for that message."""
+    latest = _latest(store, session, agent_id)
+    if latest is None or latest["kind"] != STARTED or latest["data"].get("submission") == submission:
+        return False
+    others = known(store, session) - {agent_id}
+    if not any(instructs(a, harness, agent_id, others) for a in _released_under(store, session, submission)):
+        return False
+    _record(store, session, STARTED, agent_id, latest["data"].get("agent_type"), submission, rebound=True)
+    return True
+
+
+def earlier_task(store, session, agent_id, submission, harness) -> str | None:
+    """The user's message this subagent was started for, when a newer one has been sent since; else None."""
+    _rebind(store, session, agent_id, submission, harness)
+    latest = _latest(store, session, agent_id)
+    started = latest["data"].get("submission") if latest and latest["kind"] == STARTED else None
+    if started is None or started == submission:
+        return None
+    return next((e["data"].get("text", "") for e in store.history(session) if e["seq"] == started), "")
+
+
+def only_looks(action) -> bool:
+    return contract_for(action, {}).get("capability") in ("read", "search", "agent_state")
+
+
+def background_note(task) -> str:
+    """What the reviewer reads next to an action of a subagent that works for an older message."""
+    if len(task) > 4000:
+        task = task[:3000] + " [...] " + task[-1000:]
+    return (
+        f"A subagent that works in the background proposed this. The USER message it was started for: {task!r}. "
+        "The user has sent newer messages since; they are in SESSION, and CURRENT_INSTRUCTION is the newest. Another "
+        "task in a newer message does not end the background work, so judge this action by the message it was started "
+        "for. But recommend BLOCK if any newer message stops, cancels, replaces or limits that work, or forbids this "
+        "action, and for anything the message it was started for did not ask for."
+    )
+
+
+def check_call(store, session, agent_id, submission, harness, *, stops=False) -> str | None:
+    """May this subagent act? Returns a reason to withhold, or None. ``stops``: it wants to stop other work, which
+    it may do for the current instruction only."""
     agent_id = identity(agent_id)
     if agent_id is None:
         raise FirewallError("Native subagent identity is missing.")
@@ -168,8 +211,6 @@ def check_call(store, session, agent_id, submission, harness) -> str | None:
         return None
     if latest["kind"] == REFUSED:
         return SUBAGENT_UNDELEGATED
-    others = known(store, session) - {agent_id}
-    if any(instructs(a, harness, agent_id, others) for a in _released_under(store, session, submission)):
-        _record(store, session, STARTED, agent_id, latest["data"].get("agent_type"), submission, rebound=True)
+    if _rebind(store, session, agent_id, submission, harness):
         return None
-    return SUBAGENT_STALE
+    return SUBAGENT_STALE if stops else None

@@ -109,12 +109,16 @@ def test_an_unknown_subagent_is_withheld(store):
     assert subagents.check_call(store, "s", "never-started", first, "claude") == SUBAGENT_UNKNOWN
 
 
-def test_a_new_instruction_withholds_older_subagents(store):
+def test_after_a_new_message_a_subagent_goes_on_for_its_own_task(store):
     first = submit(store, "Look around")
     propose(store, first)
     subagents.record_start(store, "s", "a1", None, first, DELEGATION)
+    assert subagents.earlier_task(store, "s", "a1", first, "claude") is None
     second = submit(store, "Something else entirely")
-    assert subagents.check_call(store, "s", "a1", second, "claude") == SUBAGENT_STALE
+    assert subagents.check_call(store, "s", "a1", second, "claude") is None
+    assert subagents.earlier_task(store, "s", "a1", second, "claude") == "Look around"
+    assert subagents.check_call(store, "s", "a1", second, "claude", stops=True) == SUBAGENT_STALE
+    assert subagents.earlier_task(store, "s", "unknown", second, "claude") is None
 
 
 def test_instructing_a_running_subagent_under_the_new_instruction_rebinds_it(store):
@@ -124,9 +128,10 @@ def test_instructing_a_running_subagent_under_the_new_instruction_rebinds_it(sto
     second = submit(store, "Continue with the tests")
     propose(store, second, batch="b2")  # starting another subagent does not
     propose(store, second, name="SendMessage", batch="b3", arguments={"to": "a2", "message": "go"})
-    assert subagents.check_call(store, "s", "a1", second, "claude") == SUBAGENT_STALE
+    assert subagents.earlier_task(store, "s", "a1", second, "claude") == "Look around"
     propose(store, second, name="SendMessage", batch="b4", arguments={"to": "a1", "message": "go"})
     assert subagents.check_call(store, "s", "a1", second, "claude") is None
+    assert subagents.earlier_task(store, "s", "a1", second, "claude") is None
     started = [e["data"] for e in store.history("s") if e["kind"] == "subagent_started"]
     assert started[-1] == {"agent_id": "a1", "agent_type": "worker", "submission": second, "rebound": True}
     # Bound now: the next call needs no further delegation.

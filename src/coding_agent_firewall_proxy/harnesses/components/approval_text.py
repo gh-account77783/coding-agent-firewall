@@ -90,7 +90,7 @@ def action_summary(action, workspace=None, limit=SUMMARY_LIMIT, sized=False):
     elif isinstance(arguments, str):
         detail = arguments  # Custom tools such as a patch carry raw text.
     if detail is not None:
-        text = printable(detail)
+        text = printable(detail.strip("\r\n"))
     elif isinstance(arguments, dict):
         # No obvious key argument: every field with its value, as far as the line reaches.
         values = (json.dumps(value, ensure_ascii=False) for value in arguments.values())
