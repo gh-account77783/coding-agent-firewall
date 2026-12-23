@@ -4,6 +4,43 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.1] - 2026-12-23
+
+Fewer repeated questions, and fixes for problems found by testing 0.3.0 like a new user.
+
+### Added
+
+- **"Every time in this session"** is a third answer to a question. Exactly the same action then runs
+  again without asking, until you close the agent. It covers this one command in this folder only, and
+  your rules stay stronger. In `configure` you can turn such a command into a lasting rule.
+- **Models that always think before they answer** can check actions. They get room to think, only
+  their final answer counts, and setup tells you that they are slow. For OpenAI's thinking models
+  the test in setup finds the form of request they accept. This was tested with a thinking model at
+  another service, not yet at OpenAI.
+- **A model that does not fit in memory is named as the reason.** Setup, `doctor` and the start of a
+  session tell you when a local model needs more memory than is free. When Ollama cannot load it, the
+  question says so.
+- `coding-agent-firewall pending` shows the complete action behind an open question, for every agent
+  and without options.
+
+### Fixed
+
+- **OpenCode: MCP tools work in its default mode.** The tools were called from a script with the same
+  ID as the script, so the firewall blocked every call as a repetition, also after you approved it.
+  Now each call is checked as an action of its own. A script that only calls tools no longer asks.
+- **`doctor --live` no longer says that you are asked about every action** when you chose that the
+  yes of a model without scores is enough.
+- **All ready-made packs can be saved together.** Both Git packs with the others were larger than the
+  limit for rules files, and setup could not save.
+- **Claude Code: a message sent while the last answer is still being finished** is accepted. Before,
+  the work on it was refused.
+- The count at the end of a session includes actions that were refused because the firewall could not
+  check them. The live view names their tool and the reason.
+- Questions about MCP tools show the input and not only the names of its fields.
+- When OpenCode closes, the command to continue contains the real session ID.
+
+An earlier version cannot read settings saved by this one.
+
 ## [0.3.0] - 2026-12-23
 
 More choice in who checks your agent's actions, fewer questions, and faster checks.
