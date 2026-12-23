@@ -156,4 +156,4 @@ def test_a_long_command_stays_on_one_line(monkeypatch, capsys):
     monkeypatch.setenv("COLUMNS", "100")
     live_view.show((0, "allowed", "Bash: " + "git add shop.py && " * 9, "model: yes, score 1.00"))
     line = capsys.readouterr().out.rstrip("\n")
-    assert len(line) < 100 and line.endswith("...   model: yes, score 1.00")
+    assert len(line) < 100 and " ... " in line and line.endswith("   model: yes, score 1.00")

@@ -45,7 +45,12 @@ def test_a_form_that_cannot_be_shown_leaves_no_open_question(setup, monkeypatch)
     monkeypatch.setattr("coding_agent_firewall_proxy.reviewers.factory.create_reviewer", lambda *a, **kw: reviewer)
     adapter = native_hooks.HookAdapter(setup, reviewer)
     asyncio.run(prompt(adapter, setup))
-    patch = "*** Begin Patch\n*** Add File: a.md\n" + "+a line of text\n" * 5000 + "*** End Patch"
+    patch = "*** Begin Patch\n*** Add File: a.md\n+a line of text\n*** End Patch"
+
+    def broken(*arguments):
+        raise FirewallError("The question cannot be shown.")
+
+    monkeypatch.setattr(mcp_approval, "approval_form", broken)
     data = event(setup, tool_name="apply_patch", tool_input={"command": patch})
     ctx = SimpleNamespace(
         request_context=SimpleNamespace(meta={"threadId": data["session_id"]}),
@@ -56,7 +61,7 @@ def test_a_form_that_cannot_be_shown_leaves_no_open_question(setup, monkeypatch)
     try:
         result = asyncio.run(mcp_approval.review_event(setup, data, ctx))
         assert result["hookSpecificOutput"]["permissionDecision"] == "deny"
-        assert "display limit" in result["hookSpecificOutput"]["permissionDecisionReason"]
+        assert "cannot be shown" in result["hookSpecificOutput"]["permissionDecisionReason"]
         assert adapter.store.pending(adapter.session) is None
         events = adapter.store.history(adapter.session)
         assert events and not any(e["kind"] == "release_attempted" for e in events)

@@ -1,10 +1,10 @@
-"""One approval headline for every harness form.
+"""The text of a question, for every agent.
 
-Every firewall form starts with the same two lines: what will run, and what the
-reviewer (or an always-ask rule) said. Claude Code shows only about three lines
-of a form, so it stops there plus the choice; Codex and OpenCode show the whole
-text, so the full details follow. Only display text is built here; the exact
-action stays authoritative in the journal.
+Every question starts with the same two parts: what will run, and what the model or an always-ask rule said.
+Claude Code shows about three lines of a question. Codex and OpenCode do not scroll, and in a small window a long
+text pushes the answers out of sight, so they show the start and the end of a long action. Whatever is left out is
+said, and ``coding-agent-firewall pending`` shows all of it. Only display text is built here; the exact action
+stays authoritative in the journal.
 """
 
 from __future__ import annotations
@@ -13,10 +13,15 @@ import json
 from pathlib import Path
 import re
 
-from ...contracts import ASK_MODE_NOTE, dumps
+from ...contracts import ASK_MODE_NOTE, Action, dumps
+from ...rules import without_cd
+from ...tool_effects import action_command
 
 SUMMARY_LIMIT = 100
 REASON_LIMIT = 120
+# Codex and OpenCode: how much of a long action a question shows, so that its answers stay visible in 80 x 24.
+ROOM, WIDTH = 5, 66
+PENDING = "coding-agent-firewall pending"
 KEY_ARGUMENTS = ("command", "cmd", "file_path", "filePath", "path", "url", "query", "prompt", "pattern")
 PATH_ARGUMENTS = ("file_path", "filePath", "path")
 
@@ -29,6 +34,27 @@ def printable(text):
 def clip(text, limit):
     text = " ".join(text.split())
     return text if len(text) <= limit else text[:limit] + "..."
+
+
+def middle(text, limit):
+    """A text on one line. When it is too long its middle is left out, never its end: that is where a push hides."""
+    text = " ".join(text.split())
+    if len(text) <= limit:
+        return text
+    tail = (limit - 5) * 9 // 20
+    return text[: limit - 5 - tail].rstrip() + " ... " + text[-tail:].lstrip()
+
+
+def without_folder(action, workspace):
+    """The arguments without a leading "cd" into the project folder itself: it changes nothing, and it hides the rest."""
+    arguments = action.get("arguments")
+    if not workspace or not isinstance(arguments, dict) or not isinstance(action.get("name"), str):
+        return arguments
+    command = action_command(Action("shown", action["name"], action.get("kind", "function"), arguments, {}))
+    if command is None or command[1] is not None:
+        return arguments
+    short = without_cd(command[0], workspace)
+    return {key: short if value == command[0] else value for key, value in arguments.items()} if short else arguments
 
 
 def key_argument(arguments, workspace=None):
@@ -48,9 +74,11 @@ def key_argument(arguments, workspace=None):
     return None, None
 
 
-def action_summary(action, workspace=None):
-    """(one line naming the tool and its key argument, whether that shows everything)."""
-    arguments = action.get("arguments")
+def action_summary(action, workspace=None, limit=SUMMARY_LIMIT, sized=False):
+    """(one line naming the tool and its key argument, whether that shows everything). ``sized`` counts the name of
+    the tool towards the limit and says how much there is of an argument that does not fit."""
+    arguments = without_folder(action, workspace)
+    name = str(action.get("name", "tool"))
     detail, complete = None, False
     if isinstance(arguments, dict):
         key, detail = key_argument(arguments, workspace)
@@ -70,29 +98,24 @@ def action_summary(action, workspace=None):
         complete = text == " ".join(text.split())
     else:
         text = dumps(arguments)
-    clipped = clip(text, SUMMARY_LIMIT)
     if arguments == {}:
-        return str(action.get("name", "tool")), True
-    return f"{action.get('name', 'tool')}: {clipped}", complete and clipped == text
+        return name, True
+    size, room = "", limit - (len(name) if sized else 0)
+    if sized and len(" ".join(text.split())) > room:
+        lines = len(str(detail).splitlines())
+        size = f" (part of {f'{lines} lines' if lines > 1 else f'{len(str(detail)):,} characters'})"
+        room -= len(size)
+    shown = middle(text, max(20, room))
+    return f"{name}{size}: {shown}", complete and shown == text
 
 
-def cut_text(action, workspace=None):
-    """How much there is of a key argument too long for one line, such as a script, or nothing when it fits."""
-    arguments = action.get("arguments")
-    text = key_argument(arguments, workspace)[1] if isinstance(arguments, dict) else arguments
-    if not isinstance(text, str) or len(" ".join(text.split())) <= SUMMARY_LIMIT:
-        return ""
-    lines = len(text.splitlines())
-    return f"ONLY THE START of {f'{lines} lines, ' if lines > 1 else ''}{len(text):,} characters"
-
-
-def verdict_line(saved):
+def verdict_line(saved, limit=REASON_LIMIT):
     """What the model thinks and why the user is asked, in one line."""
     cause = saved.get("confirmation_cause", "")
     if "NOT REVIEWED" in saved.get("review_summary", ""):
-        return cause or "Your rules say to always ask you about this."
+        return printable(middle(saved.get("rule") or cause or "Your rules say to always ask you about this.", limit))
     answer = {"PASS": "Model: yes", "BLOCK": "Model: no"}.get(saved.get("recommendation"))
-    reason = printable(clip(str(saved.get("reason") or "").replace(ASK_MODE_NOTE, ""), REASON_LIMIT))
+    reason = printable(clip(str(saved.get("reason") or "").replace(ASK_MODE_NOTE, ""), limit))
     if answer is None:
         return " ".join(filter(None, ("The model could not check this.", reason)))
     score = re.search(r"PASS score: ([0-9.]+)", saved.get("review_summary", ""))
@@ -128,21 +151,34 @@ def full_action(actions):
     return lines
 
 
-def form_details(saved, actions, complete):
-    """What follows the headline where the whole form is visible (Codex and OpenCode)."""
-    return "\n".join(
-        [
-            *(["Everything this action contains:", *full_action(actions), ""] if not complete else []),
-            f"Project folder: {printable(str(saved.get('workspace') or 'unknown'))}",
-            "Your agent's own permission checks still apply.",
-        ]
-    )
+def excerpt(lines):
+    """The start and the end of these lines, as many as fit a small window, and whether that is all of them."""
+    rows = [line[at : at + WIDTH] for line in lines for at in range(0, max(1, len(line)), WIDTH)]
+    if len(rows) <= ROOM:
+        return rows, True
+    start = ROOM // 2
+    return [*rows[:start], f"  ... {len(rows) - ROOM + 1} lines not shown ...", *rows[start + 1 - ROOM :]], False
 
 
-def headline(saved, actions):
-    """([action line, verdict line], whether the action line shows everything)."""
-    summaries = [action_summary(action, saved.get("workspace")) for action in actions]
-    # First, so it stays visible where the harness cuts the line.
-    cut = next(filter(None, (cut_text(action, saved.get("workspace")) for action in actions)), "")
-    run = agent_label(saved) + (f"({cut}) " if cut else "") + "Run " + "; ".join(text for text, _ in summaries) + "?"
-    return [run, verdict_line(saved)], len(summaries) == 1 and summaries[0][1]
+def headline(saved, actions, limit=SUMMARY_LIMIT, sized=False):
+    """(the line that says what will run, whether it shows everything)."""
+    label = agent_label(saved) + "Run "
+    room = limit - len(label) - 3 if sized else limit
+    summaries = [action_summary(action, saved.get("workspace"), room, sized) for action in actions]
+    return label + "; ".join(text for text, _ in summaries) + "?", len(summaries) == 1 and summaries[0][1]
+
+
+def short_question(saved, actions):
+    """The question where its answers stand below it and nothing scrolls (Codex and OpenCode)."""
+    line, complete = headline(saved, actions)
+    if complete:
+        return [line, verdict_line(saved)]
+    shown = [{**action, "arguments": without_folder(action, saved.get("workspace"))} for action in actions]
+    rows, whole = excerpt(full_action(shown))
+    names = "; ".join(str(action.get("name", "tool")) for action in actions)
+    return [
+        f"{agent_label(saved)}Run {names}?",
+        *rows,
+        *([] if whole else [f"Read all of it in another terminal: {PENDING}"]),
+        verdict_line(saved),
+    ]

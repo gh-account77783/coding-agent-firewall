@@ -23,7 +23,7 @@ import uuid
 import weakref
 
 from . import session_rules, subagents
-from .messages import MIXED_AGENT_PROMPT, UNGUARDED_AGENT_DENIAL
+from .messages import MIXED_AGENT_PROMPT, UNGUARDED_AGENT_DENIAL, asked_by_rule, blocked_by_rule, declined
 from ...contracts import (
     REVIEW_TIMEOUT_SECONDS,
     Action,
@@ -37,9 +37,16 @@ from ...contracts import (
     loads,
     refusal_record,
 )
-from ...rules import Policy, read_small
+from ...rules import Policy, matched_part, read_small
 from ...state import Store
-from ...tool_effects import delegation_contract, delegation_names, review_batch, runs_elsewhere, with_added_tools
+from ...tool_effects import (
+    AGENT_ASKING_TOOLS,
+    delegation_contract,
+    delegation_names,
+    review_batch,
+    runs_elsewhere,
+    with_added_tools,
+)
 
 # asyncio, the reviewer and its HTTP client take most of the time a process needs to start. Most events are only
 # written down by a short-lived process, so these modules are imported where an action is checked.
@@ -240,7 +247,6 @@ OUTCOMES = ("approved", "approved_session", "denied", "dismissed", "unavailable"
 FEEDBACK = {
     "approved_session": "You allowed this exact action for the rest of this session; native permissions still apply.",
     "approved": "You approved this exact action once; native permissions still apply.",
-    "denied": "The user denied this exact action. It was not executed. Do not retry it unless the user asks.",
     "dismissed": "The user dismissed the approval form. The action was not executed. Do not retry it unless the "
     "user asks.",
     "unavailable": "Native approval failed or disconnected. No tool was released.",
@@ -486,8 +492,11 @@ class HookAdapter:
                 return {}
             if event == "PermissionRequest":
                 action = action_for({**data, "tool_use_id": "native-permission"})
-                if self.policy(data.get("cwd")).decide(action) == "DENY":
-                    return self.decision(event, False, "Deterministic firewall DENY; edit operator rules to change it.")
+                outcome, rule = self.policy(data.get("cwd")).explain(action)
+                if outcome == "DENY":
+                    from ...permission_packs import rule_name
+
+                    return self.decision(event, False, blocked_by_rule(rule_name(rule)))
                 return {}  # Never auto-grant native sandbox/network escalation.
             raise FirewallError("Unsupported native hook event.")
 
@@ -535,7 +544,8 @@ class HookAdapter:
             if self.store.released(self.session, action.call_id):
                 raise FirewallError("Native tool call ID was already released; replay denied.")
             policy = self.policy(data["cwd"])
-            outcome, source, launch = policy.decide(action), "rules", self.config.get("launch")
+            outcome, rule = policy.explain(action)
+            source, launch = "rules", self.config.get("launch")
             offered = session_rules.offered(action, outcome, launch)
             if offered and session_rules.allows(self.store, self.session, action, data["cwd"], policy.version, launch):
                 outcome, source = "ALLOW", "session"
@@ -568,9 +578,12 @@ class HookAdapter:
             history = self.store.supervisor_compact_history(self.session) if outcome == "REVIEW" else []
             self.store.event(self.session, "proposed", batch)
             if outcome == "DENY":
-                self.store.event(self.session, "denied", {"batch": batch["id"], "reason": "deterministic DENY"})
+                from ...permission_packs import rule_name
+
+                record = {"batch": batch["id"], "reason": "deterministic DENY", "rule": rule_name(rule)}
+                self.store.event(self.session, "denied", record)
                 return self.decision(
-                    "PreToolUse", False, "Deterministic firewall DENY; chat cannot override this rule."
+                    "PreToolUse", False, blocked_by_rule(record["rule"], matched_part(rule, action)[:200])
                 )
             withheld = None
             if runs_elsewhere(action, self.profile.name):
@@ -617,8 +630,16 @@ class HookAdapter:
             if review is None or review.auto_pass:
                 self.release(batch, source if review is None else "supervisor")
                 self.store.check_storage(self.session)
+                if action.name in AGENT_ASKING_TOOLS:
+                    return {}  # No answer from the firewall, so the agent's own question to the user appears.
                 return self.decision("PreToolUse", True, "Firewall approved this tool; native permissions still apply.")
             from ...reviewing import approval_feedback
+
+            asked = {}
+            if outcome == "CONFIRM":
+                from ...permission_packs import rule_name
+
+                asked = {"rule": asked_by_rule(rule_name(rule), matched_part(rule, action)[:200])}
 
             pending = {
                 **batch,
@@ -631,6 +652,7 @@ class HookAdapter:
                 "approval_transport": "mcp_input_required" if self.two_step else "mcp_elicitation",
                 "workspace": data["cwd"],
                 "session_choice": offered,
+                **asked,
                 **approval_feedback(review),
             }
             self.store.set_pending(self.session, pending)
@@ -699,7 +721,7 @@ class HookAdapter:
         else:
             self.store.event(self.session, "canceled", {"batch": pending["id"], "reason": "native approval " + outcome})
         self.store.check_storage(self.session)
-        return self.decision("PreToolUse", approved, FEEDBACK[outcome])
+        return self.decision("PreToolUse", approved, FEEDBACK.get(outcome) or declined(pending))
 
     def answer_pending(self, data, state, outcome):
         """Round two: release only for the exact, live, unanswered two-step approval of this same call."""

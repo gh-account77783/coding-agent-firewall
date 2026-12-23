@@ -16,6 +16,7 @@ from coding_agent_firewall_proxy.harnesses.codex.hook_adapter import HookAdapter
 from coding_agent_firewall_proxy.harnesses.codex.hook_launcher import approval_routing, validate_hook_args
 from coding_agent_firewall_proxy.harnesses.codex.hooks import callback, hook_overrides, main
 from coding_agent_firewall_proxy.harnesses.codex import mcp_approval
+from coding_agent_firewall_proxy.harnesses.components.mcp_approval import approval_message
 from coding_agent_firewall_proxy.state import Store
 from codex_approval_helpers import Dialog
 from test_codex_hooks import Reviewer, event, prompt, rule, setup  # noqa: F401 - pytest fixture
@@ -43,7 +44,7 @@ def test_native_form_accepts_only_exact_affirmative_response(action, content, ou
     ctx = SimpleNamespace(session=SimpleNamespace(elicit_form=elicit), request_id=42)
     saved = {
         "id": "exact-batch",
-        "actions": [{"command": "echo exact\u001b[31m"}],
+        "actions": [{"name": "Bash", "arguments": {"command": "echo exact\u001b[31m"}}],
         "recommendation": "BLOCK",
         "reason": "Needs explicit permission",
     }
@@ -61,11 +62,11 @@ def test_native_form_accepts_only_exact_affirmative_response(action, content, ou
 
 
 def test_no_silent_action_truncation():
-    with pytest.raises(FirewallError, match="display limit"):
-        asyncio.run(mcp_approval.confirm_action(None, {"id": "large", "actions": [{"arguments": "x" * 64_000}]}))
+    message, _ = approval_message({"id": "large", "actions": [{"arguments": "x" * 64_000}]}, "codex")
+    assert len(message) < 1_000 and " lines not shown ..." in message and "coding-agent-firewall pending" in message
 
 
-def test_exact_arguments_are_displayed_once_with_workspace():
+def test_exact_arguments_are_displayed_once():
     captured = []
 
     async def elicit(message, schema, **kwargs):
@@ -75,7 +76,6 @@ def test_exact_arguments_are_displayed_once_with_workspace():
     ctx = SimpleNamespace(session=SimpleNamespace(elicit_form=elicit), request_id=1)
     saved = {
         "id": "batch",
-        "workspace": "fixture-workspace",
         "actions": [
             {
                 "name": "Write",
@@ -86,7 +86,6 @@ def test_exact_arguments_are_displayed_once_with_workspace():
     }
     assert asyncio.run(mcp_approval.confirm_action(ctx, saved)) == "dismissed"
     assert captured[0].count("EXACT_CONTENT_CANARY") == 1
-    assert "fixture-workspace" in captured[0]
 
 
 @pytest.mark.parametrize(

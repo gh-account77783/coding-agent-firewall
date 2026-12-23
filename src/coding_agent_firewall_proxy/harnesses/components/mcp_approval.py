@@ -8,13 +8,14 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import textwrap
 
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.request_state import RequestStateSecurity
 from mcp_types import ElicitRequest, ElicitRequestFormParams, ElicitResult, InputRequiredResult
 from mcp_types.version import MODERN_PROTOCOL_VERSIONS
 
-from .approval_text import action_summary as action_summary, form_details, headline
+from .approval_text import PENDING, action_summary as action_summary, clip, headline, short_question, verdict_line
 from .native_hooks import (
     APPROVAL_LIMIT,
     REVIEW_TOOL,
@@ -55,22 +56,17 @@ ONE_STEP_SESSION_SCHEMA = {
     "type": "object",
     "properties": {"session": {"type": "boolean", "title": "Every time in this session", "default": False}},
 }
-MAX_APPROVAL_TEXT = 64_000
 CHOICES = {
-    "codex": "Approve once = run it this one time. Deny or Esc = block it. Typing yes in the chat does nothing.",
+    "codex": "Approve once = this one time. Deny or Esc = block it.",
     "claude": "Accept = run once. Decline or Esc = deny.",
 }
 SESSION_CHOICES = {
-    "codex": "Approve once = run it this one time. Every time = also run exactly this again without asking, until you "
-    "close Codex. Deny or Esc = block it. Typing yes in the chat does nothing.",
+    "codex": "Every time = exactly this again, until you close Codex. Deny or Esc = block it.",
     "claude": "Accept = run once, or every time if you switch that on. Decline = deny.",
 }
-# Replaces the choices where the form cannot show everything; the whole line fits 80 columns.
-FULL_ACTION_HINT = "Accept = run it. Full action: coding-agent-firewall pending"
-# Claude Code cuts a form line at the terminal width; a longer first line counts as not completely shown.
-CLAUDE_LINE = 70
-# Codex shows only as many lines of a form as fit its window and does not scroll to the rest.
-CODEX_HINT = "If the end is not visible here, read all of it first: coding-agent-firewall pending"
+# Claude Code shows three lines of a question and cuts each at the width of the window.
+CLAUDE_LINE = 74
+FULL_ACTION_HINT = f"Read all of it in another terminal: {PENDING}"
 
 
 def choices(saved, harness):
@@ -78,21 +74,18 @@ def choices(saved, harness):
 
 
 def claude_message(saved, actions):
-    """Exactly three lines: Claude Code shows only about three lines of a form
-    message (the rest cannot be expanded) and cuts each at the terminal width.
-    The full action stays in the journal and `pending`."""
-    lines, complete = headline(saved, actions)
-    complete = complete and len(lines[0]) <= CLAUDE_LINE
-    return "\n".join([*lines, choices(saved, "claude") if complete else FULL_ACTION_HINT])
+    """Exactly three lines: Claude Code shows only about three lines of a form message (the rest cannot be
+    expanded) and cuts each at the terminal width. A long reason goes on in the third line, unless that
+    must say where the whole action is; `pending` shows both in full."""
+    line, complete = headline(saved, actions, CLAUDE_LINE, sized=True)
+    if not complete:
+        return "\n".join([line, clip(verdict_line(saved), CLAUDE_LINE - 3), FULL_ACTION_HINT])
+    first, *rest = textwrap.wrap(verdict_line(saved, 2 * CLAUDE_LINE), CLAUDE_LINE)
+    return "\n".join([line, first, clip(" ".join(rest), CLAUDE_LINE - 3) or choices(saved, "claude")])
 
 
 def codex_message(saved, actions):
-    lines, complete = headline(saved, actions)
-    return "\n".join(
-        lines
-        + ([] if complete else [CODEX_HINT])
-        + [choices(saved, "codex"), "", form_details(saved, actions, complete)]
-    )
+    return "\n".join([*short_question(saved, actions), choices(saved, "codex")])
 
 
 INVALID_ANSWER = "Native approval returned an invalid answer; no action released."
@@ -105,8 +98,6 @@ def approval_message(saved, harness):
     # once, including its entire arguments, rather than duplicating file bodies.
     actions = [{key: value for key, value in action.items() if key != "original"} for action in saved["actions"]]
     message = (claude_message if harness == "claude" else codex_message)(saved, actions)
-    if len(message) > MAX_APPROVAL_TEXT:
-        raise FirewallError("Exact action exceeds the native approval display limit; no action approved.")
     if saved.get("session_choice") is True:
         return message, ONE_STEP_SESSION_SCHEMA if harness == "claude" else SESSION_SCHEMA
     return message, ONE_STEP_SCHEMA if harness == "claude" else CONFIRMATION_SCHEMA

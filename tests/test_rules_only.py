@@ -72,7 +72,7 @@ def test_opencode_asks_too(tmp_path, no_network):
 
     send(operation="prompt", text="Run the tests.", messageID="m1")
     result = send(operation="review", id="c1", tool="shell", input={"command": "npm test"})
-    assert result["effect"] == "ask" and "Your rules leave this to you." in result["headline"]
+    assert result["effect"] == "ask" and "Your rules leave this to you." in result["question"]
 
 
 def test_setup_skips_every_question_about_a_model(monkeypatch, tmp_path, capsys):

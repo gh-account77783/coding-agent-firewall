@@ -2,7 +2,6 @@
 
 from ..components.mcp_approval import (  # noqa: F401 - compatibility exports
     CONFIRMATION_SCHEMA as CONFIRMATION_SCHEMA,
-    MAX_APPROVAL_TEXT as MAX_APPROVAL_TEXT,
     check_origin as check_origin,
     confirm_action as confirm_action,
     create_server as create_server,

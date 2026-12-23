@@ -187,9 +187,9 @@ export async function setup(ctx, config, send = helper(config)) {
         let settled = false, failure, answer;
         const prompt = {
           header: "Firewall approval",
-          // Same text as the Codex form; the exact JSON is shown if the bridge sent no text.
-          question: `${result.headline ?? "Run this action?"}\nApprove once = run it this one time. ${result.session_choice
-            ? "Every time = also run exactly this again without asking, until you close OpenCode. " : ""}Deny or Esc = block it. Typing yes in the chat does nothing.\n\n${result.details ?? "Everything this action contains:\n  " + resource}`,
+          // Same text as the Codex form, short enough that the answers below it stay visible in a small window.
+          // The exact JSON is shown if the bridge sent no text.
+          question: result.question ?? `Run this action?\n${resource}`,
           options: [{ label: "Deny", description: "Block this action" },
                     { label: "Approve once", description: "Run this action one time" },
                     ...(result.session_choice ? [{ label: EVERY_TIME, description: "Until you close OpenCode" }] : [])],

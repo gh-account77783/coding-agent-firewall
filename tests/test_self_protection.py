@@ -155,4 +155,4 @@ def test_claude_adapter_denies_an_edit_of_its_own_hook_config(tmp_path, monkeypa
     finally:
         adapter.close()
     assert output["hookSpecificOutput"]["permissionDecision"] == "deny"
-    assert "Deterministic firewall DENY" in output["hookSpecificOutput"]["permissionDecisionReason"]
+    assert "Changing this firewall's own rules" in output["hookSpecificOutput"]["permissionDecisionReason"]

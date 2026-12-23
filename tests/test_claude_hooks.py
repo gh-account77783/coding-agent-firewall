@@ -104,7 +104,7 @@ def test_human_answer_from_the_one_step_form(setup, outcome, expected):
     [output] = run(adapter, setup, event(setup))
     assert form.calls == 1 and permission(output) == expected
     if expected == "deny":
-        assert "Do not retry" in output["hookSpecificOutput"]["permissionDecisionReason"]
+        assert "Do not try it again" in output["hookSpecificOutput"]["permissionDecisionReason"]
 
 
 def test_subagent_start_is_reviewed_and_its_tool_calls_are_checked(setup):
@@ -186,9 +186,12 @@ def test_one_step_form_maps_accept_decline_and_escape():
     lines = seen["message"].splitlines()
     assert lines == [
         "Run Bash: rm -rf build?",
-        "Model: no, score 0.01. Deletes the build folder, which the user did not ask for.",
-        "Accept = run once. Decline or Esc = deny.",
+        "Model: no, score 0.01. Deletes the build folder, which the user did not",
+        "ask for.",  # The reason goes on in the third line; the buttons explain themselves.
     ]
+    saved["reason"] = "Not asked for."
+    asyncio.run(mcp_approval.confirm_action(ctx("accept"), saved, "claude"))
+    assert seen["message"].splitlines()[2] == "Accept = run once. Decline or Esc = deny."
 
 
 def test_form_points_to_the_full_action_when_it_cannot_show_it(tmp_path):
@@ -198,17 +201,17 @@ def test_form_points_to_the_full_action_when_it_cannot_show_it(tmp_path):
     assert len(lines) == 3
     assert lines[0] == f"Run Write: {Path('docs/a.md')} (5 characters of content)?"
     assert lines[1] == "The model could not check this."
-    assert lines[2].endswith("Full action: coding-agent-firewall pending") and len(lines[2]) < 76
+    assert lines[2].endswith("terminal: coding-agent-firewall pending") and len(lines[2]) < 76
     # Real backslashes stay readable; control characters are escaped, never sent raw to the terminal.
     windows = {"name": "Bash", "arguments": {"command": "type C:\\dir\\f.txt\x1b[31m"}}
     assert mcp_approval.action_summary(windows) == ("Bash: type C:\\dir\\f.txt\\x1b[31m", True)
     long = {"name": "Bash", "arguments": {"command": "echo " + "x" * 400}}
     text, complete = mcp_approval.action_summary(long)
-    assert text.endswith("...") and len(text) < 120 and not complete
+    assert text.endswith("x") and " ... " in text and len(text) < 120 and not complete
     script = {"name": "Bash", "arguments": {"command": "tail -5 a.txt\n" + "echo x > b.txt\n" * 40}}
     first = mcp_approval.claude_message({"actions": [script]}, [script]).splitlines()[0]
-    codex = mcp_approval.codex_message({"actions": [script]}, [script]).splitlines()
-    assert codex[0] == first and codex[2].endswith("read all of it first: coding-agent-firewall pending")
+    codex = mcp_approval.codex_message({"actions": [script]}, [script])
+    assert "Read all of it in another terminal: coding-agent-firewall pending" in codex.splitlines()
     # Claude Code itself cuts a line wider than the terminal, so such a line needs the hint too.
     wide = {
         "name": "Bash",
@@ -216,7 +219,14 @@ def test_form_points_to_the_full_action_when_it_cannot_show_it(tmp_path):
     }
     assert mcp_approval.action_summary(wide)[1]
     assert mcp_approval.claude_message({"actions": [wide]}, [wide]).endswith("coding-agent-firewall pending")
-    assert first.startswith("(ONLY THE START of 41 lines, 614 characters) Run Bash: tail -5")
+    assert first.startswith("Run Bash (part of 41 lines): tail -5 a.txt") and first.endswith("echo x > b.txt?")
+    assert len(first) <= 74
+    # What a "cd" into the project folder itself hides is shown instead; any other folder stays visible.
+    push = {"name": "Bash", "arguments": {"command": f'cd "{tmp_path.as_posix()}" && git push origin main'}}
+    question = mcp_approval.claude_message({"workspace": str(tmp_path), "actions": [push]}, [push])
+    assert question.splitlines()[0] == "Run Bash: git push origin main?"
+    other = mcp_approval.claude_message({"workspace": str(tmp_path / "x"), "actions": [push]}, [push])
+    assert other.splitlines()[0].startswith("Run Bash (part of ") and ": cd " in other.splitlines()[0]
     # A long project folder is not part of what is shown, so nothing of this path is hidden.
     deep = tmp_path / ("folder" * 20)
     write = {"name": "Write", "arguments": {"file_path": str(deep / "a.md"), "content": "hello"}}
@@ -224,7 +234,7 @@ def test_form_points_to_the_full_action_when_it_cannot_show_it(tmp_path):
     assert first == "Run Write: a.md (5 characters of content)?"
 
 
-def test_codex_form_starts_with_the_same_headline_then_full_details():
+def test_codex_form_starts_with_the_same_headline():
     saved = {
         "id": "batch",
         "actions": [{"name": "Bash", "arguments": {"command": "rm -rf build"}}],
@@ -235,8 +245,7 @@ def test_codex_form_starts_with_the_same_headline_then_full_details():
     claude = mcp_approval.claude_message(saved, saved["actions"]).splitlines()
     codex = mcp_approval.codex_message(saved, saved["actions"]).splitlines()
     assert codex[:2] == claude[:2]
-    assert codex[2].startswith("Approve once = run it this one time. Deny or Esc = block it.")
-    assert "Everything this action contains" not in "\n".join(codex)  # The first line already shows all of it.
+    assert codex[2:] == ["Approve once = this one time. Deny or Esc = block it."]
 
 
 def test_pending_without_config_lists_waiting_approvals(tmp_path, capsys):

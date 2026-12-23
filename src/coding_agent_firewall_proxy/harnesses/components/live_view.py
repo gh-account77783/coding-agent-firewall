@@ -15,7 +15,7 @@ import time
 from prompt_toolkit import print_formatted_text
 from prompt_toolkit.formatted_text import FormattedText
 
-from .approval_text import action_summary, clip, printable
+from .approval_text import action_summary, clip, middle, printable
 from .messages import SUBAGENT_STALE, SUBAGENT_UNDELEGATED, SUBAGENT_UNKNOWN, UNGUARDED_AGENT_DENIAL
 from ...contracts import NO_MODEL_NOTE, FirewallError
 from ...state import Store
@@ -83,13 +83,14 @@ class Session:
             return "you", printable(" ".join(str(data.get("text", "")).split())), ""
         if kind == "proposed":
             who = "[subagent] " if data.get("agent_id") else ""
-            names = [action_summary(action, self.workspace)[0] for action in data.get("actions", [])]
+            names = [action_summary(action, self.workspace, 400)[0] for action in data.get("actions", [])]
             self.actions[data.get("id")] = who + "; ".join(names)
         elif kind == "review":
             self.reviews[batch] = verdict(data)
         elif kind == "denied":
             reason = str(data.get("reason", ""))
-            return "blocked", self.action(batch), REASONS.get(reason, reason)
+            rule = data.get("rule")
+            return "blocked", self.action(batch), f"your rule {rule}" if rule else REASONS.get(reason, reason)
         elif kind == "waiting_for_user":
             return "asks you", self.action(batch), self.reviews.get(batch, "")
         elif kind == "authorized":
@@ -119,7 +120,7 @@ def show(row):
     clock = time.strftime("%H:%M:%S", time.localtime(created))
     space = max(30, shutil.get_terminal_size((100, 24)).columns - 24)
     reason = clip(printable(reason), max(20, space // 2))
-    action = clip(action, max(20, space - len(reason) - 6))  # 3 for the space between them, 3 for a final "..."
+    action = middle(action, max(20, space - len(reason) - 3))
     if not sys.stdout.isatty():
         print(f"  {clock}  {outcome:<9} {action}" + (f"   {reason}" if reason else ""), flush=True)
         return
