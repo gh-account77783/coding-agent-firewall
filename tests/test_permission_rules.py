@@ -455,3 +455,16 @@ def test_going_to_the_project_folder_first_changes_nothing_for_an_allow_rule(tmp
     ):
         assert decide(command) == "REVIEW", command
     assert decide(f'cd "{here}" && git reset --hard') == "DENY"
+
+
+def test_every_pack_together_with_own_rules_can_be_saved_and_read(tmp_path):
+    from coding_agent_firewall_proxy.permission_packs import PACKS, apply_packs
+
+    rules = apply_packs({"version": 2, "allow": [], "ask": [], "deny": []}, list(PACKS))
+    rules["allow"] += [{"tool": f"mcp__s{n}__*", "kind": "function"} for n in range(100)]
+    path = tmp_path / "rules.json"
+    path.write_text(json.dumps(rules, indent=2), encoding="utf-8")
+    assert path.stat().st_size > 70_000 and Policy.load(path, None).rules["allow"]
+    path.write_text(" " * (256 * 1024 + 1))
+    with pytest.raises(FirewallError, match="exceeds 256 KiB"):
+        Policy.load(path, None)
