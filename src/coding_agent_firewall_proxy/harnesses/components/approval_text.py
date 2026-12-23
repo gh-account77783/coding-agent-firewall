@@ -71,6 +71,8 @@ def action_summary(action, workspace=None):
     else:
         text = dumps(arguments)
     clipped = clip(text, SUMMARY_LIMIT)
+    if arguments == {}:
+        return str(action.get("name", "tool")), True
     return f"{action.get('name', 'tool')}: {clipped}", complete and clipped == text
 
 
