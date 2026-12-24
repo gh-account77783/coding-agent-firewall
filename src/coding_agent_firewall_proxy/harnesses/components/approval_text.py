@@ -2,7 +2,8 @@
 
 Every question starts with the same two parts: what will run, and what the model or an always-ask rule said.
 Claude Code shows about three lines of a question. Codex and OpenCode do not scroll, and in a small window a long
-text pushes the answers out of sight, so they show the start and the end of a long action. Whatever is left out is
+text pushes the answers out of sight, so a question is made for the size of the window and shows the start and the end
+of a long action. "Every time in this session" is offered only where the whole action can be read. Whatever is left out is
 said, and ``coding-agent-firewall pending`` shows all of it. Only display text is built here; the exact action
 stays authoritative in the journal.
 """
@@ -12,15 +13,17 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import re
+import textwrap
 
-from ...contracts import ASK_MODE_NOTE, Action, dumps
+from ...contracts import ASK_MODE_NOTE, MISSING_SCORE_NOTE, RULE_CONFIRMATION_NOTE, Action, dumps
 from ...rules import without_cd
 from ...tool_effects import action_command
 
 SUMMARY_LIMIT = 100
 REASON_LIMIT = 120
-# Codex and OpenCode: how much of a long action a question shows, so that its answers stay visible in 80 x 24.
-ROOM, WIDTH = 5, 66
+# Codex and OpenCode: the lines of the window that a question cannot use (its frame, the keys, what stays above it), and
+# the columns. Seen in Codex 0.177 and OpenCode 2.2.5 at 60x20, 80x24 and 110x36.
+TAKEN = {"codex": (9, 6), "opencode": (9, 9)}
 PENDING = "coding-agent-firewall pending"
 KEY_ARGUMENTS = ("command", "cmd", "file_path", "filePath", "path", "url", "query", "prompt", "pattern")
 PATH_ARGUMENTS = ("file_path", "filePath", "path")
@@ -109,17 +112,14 @@ def action_summary(action, workspace=None, limit=SUMMARY_LIMIT, sized=False):
         lines = len(str(detail).splitlines())
         size = f" (part of {f'{lines} lines' if lines > 1 else f'{len(str(detail)):,} characters'})"
         room -= len(size)
-    shown = middle(text, max(20, room))
+    shown = middle(text, max(12, room))
     return f"{name}{size}: {shown}", complete and shown == text
 
 
-def verdict_line(saved, limit=REASON_LIMIT):
-    """What the model thinks and why the user is asked, in one line."""
-    cause = saved.get("confirmation_cause", "")
-    if "NOT REVIEWED" in saved.get("review_summary", ""):
-        return printable(middle(saved.get("rule") or cause or "Your rules say to always ask you about this.", limit))
+def model_answer(saved, limit, cause=""):
+    """What the model said about the action, and why."""
     answer = {"PASS": "Model: yes", "BLOCK": "Model: no"}.get(saved.get("recommendation"))
-    reason = printable(clip(str(saved.get("reason") or "").replace(ASK_MODE_NOTE, ""), limit))
+    reason = printable(clip(plain_reason(saved), limit))
     if answer is None:
         return " ".join(filter(None, ("The model could not check this.", reason)))
     score = re.search(r"PASS score: ([0-9.]+)", saved.get("review_summary", ""))
@@ -127,6 +127,34 @@ def verdict_line(saved, limit=REASON_LIMIT):
         answer += f", score {float(score.group(1)):.2f}"
     # "No" needs no further cause; the reason says why.
     return " ".join(filter(None, (answer + ".", "" if answer.startswith("Model: no") else cause, reason)))
+
+
+def plain_reason(saved):
+    """The model's reason without the notes the journal adds to it."""
+    reason = str(saved.get("reason") or "")
+    for note in (ASK_MODE_NOTE, MISSING_SCORE_NOTE, RULE_CONFIRMATION_NOTE):
+        reason = reason.replace(note, "")
+    return reason.strip()
+
+
+def verdict_lines(saved, limit=REASON_LIMIT):
+    """Why the user is asked, the most important thing first, each on a line of its own."""
+    cause = saved.get("confirmation_cause", "")
+    if saved.get("rule"):
+        model = model_answer(saved, limit) if saved.get("checked") else ""
+        return [
+            *filter(
+                None, (printable(middle(saved["rule"], limit)), printable(clip(saved.get("also") or "", limit)), model)
+            )
+        ]
+    if "NOT REVIEWED" in saved.get("review_summary", ""):
+        return [printable(middle(cause or "Your rules say to always ask you about this.", limit))]
+    return [model_answer(saved, limit, cause)]
+
+
+def verdict_line(saved, limit=REASON_LIMIT):
+    """The same in one line."""
+    return " ".join(line if line[-1:] in ".!?" else line + "." for line in verdict_lines(saved, limit))
 
 
 def agent_label(saved):
@@ -155,13 +183,28 @@ def full_action(actions):
     return lines
 
 
-def excerpt(lines):
-    """The start and the end of these lines, as many as fit a small window, and whether that is all of them."""
-    rows = [line[at : at + WIDTH] for line in lines for at in range(0, max(1, len(line)), WIDTH)]
-    if len(rows) <= ROOM:
+def rows_of(text, width):
+    """How many rows a text takes, wrapped at this width."""
+    return sum(len(textwrap.wrap(line, width)) or 1 for line in text.split("\n"))
+
+
+def read_all(width):
+    long = f"Read all of it in another terminal: {PENDING}"
+    return long if len(long) <= width else f"All of it: {PENDING}"
+
+
+def excerpt(lines, room, width):
+    """The start and the end of these lines, as many as there is room for, and whether that is all of them. A line that
+    goes on in the next row is moved in, so that no part of an action can pass for a line of the question."""
+    rows = []
+    for line in lines:
+        rows.append(line[:width])
+        rows += ["    " + line[at : at + width - 4] for at in range(width, len(line), width - 4)]
+    if len(rows) <= room:
         return rows, True
-    start = ROOM // 2
-    return [*rows[:start], f"  ... {len(rows) - ROOM + 1} lines not shown ...", *rows[start + 1 - ROOM :]], False
+    room = max(3, room)
+    start = room // 2
+    return [*rows[:start], f"  ... {len(rows) - room + 1} lines not shown ...", *rows[start + 1 - room :]], False
 
 
 def headline(saved, actions, limit=SUMMARY_LIMIT, sized=False):
@@ -172,17 +215,73 @@ def headline(saved, actions, limit=SUMMARY_LIMIT, sized=False):
     return label + "; ".join(text for text, _ in summaries) + "?", len(summaries) == 1 and summaries[0][1]
 
 
-def short_question(saved, actions):
-    """The question where its answers stand below it and nothing scrolls (Codex and OpenCode)."""
+def short_question(saved, actions, client, window=(80, 24)):
+    """(the lines of a question where its answers stand below it and nothing scrolls (Codex and OpenCode), whether
+    "every time in this session" may be offered: the whole action and all answers can be read)."""
+    taken, margin = TAKEN[client]
+    width = max(30, min(window[0] - margin, 100))
+    verdict = verdict_lines(saved)
+    offered = saved.get("session_choice") is True
+    # One row for each answer; Codex explains them in two more.
+    room = window[1] - taken - 2 - (2 if client == "codex" else 0) - sum(rows_of(line, width) for line in verdict)
     line, complete = headline(saved, actions)
     if complete:
-        return [line, verdict_line(saved)]
+        return [line, *verdict], offered and rows_of(line, width) < room
     shown = [{**action, "arguments": without_folder(action, saved.get("workspace"))} for action in actions]
-    rows, whole = excerpt(full_action(shown))
     names = "; ".join(str(action.get("name", "tool")) for action in actions)
-    return [
-        f"{agent_label(saved)}Run {names}?",
-        *rows,
-        *([] if whole else [f"Read all of it in another terminal: {PENDING}"]),
-        verdict_line(saved),
-    ]
+    lines, hint = full_action(shown), read_all(width)
+    if offered:
+        rows, whole = excerpt(lines, room - 2, width)
+        if whole and room > 4:
+            return [f"{agent_label(saved)}Run {names}?", *rows, *verdict], True
+    rows, whole = excerpt(lines, min(room - 1 - rows_of(hint, width), 12), width)
+    return [f"{agent_label(saved)}Run {names}?", *rows, *([] if whole else [hint]), *verdict], False
+
+
+def claude_question(saved, actions, window=(80, 24)):
+    """The same for Claude Code, whose question shows three lines, each cut at the width of the window. A command that
+    needs two of them gets them: seeing all of it says more than the model's reason, which `pending` shows in full."""
+    width = max(40, min(window[0], 160) - 6)
+    offered = saved.get("session_choice") is True
+    line, complete = headline(saved, actions, width, sized=True)
+    verdict = verdict_lines(saved, 2 * width)
+    if len(verdict) > 1:  # An always-ask rule about one part of a command that does more.
+        rule, *rest = verdict
+        rest = clip(" ".join(part if part[-1:] in ".!?" else part + "." for part in rest), width - 3)
+        return [
+            line,
+            rest,
+            middle(rule, width) if complete else rule.split(" always asks")[0] + f". All: {PENDING}",
+        ], False
+    if not complete:
+        full, shown = headline(saved, actions, 2 * width)
+        if shown and len(full) <= 2 * width - 2:
+            return [full[:width], "| " + full[width:], clip(verdict[0], width - 3)], offered
+        return [line, clip(verdict[0], width - 3), read_all(width)], False
+    first, *rest = textwrap.wrap(verdict[0], width)
+    return [line, first, *([clip(" ".join(rest), width - 3)] if rest else [])], offered
+
+
+CHOICES = {
+    "codex": "Approve once = this one time. Deny or Esc = block it.",
+    "claude": "Accept = run once. Decline or Esc = deny.",
+}
+SESSION_CHOICES = {
+    "codex": "Every time = exactly this again, until you close Codex. Deny or Esc = block it.",
+    "claude": "Accept = run once, or every time if you switch that on. Decline = deny.",
+}
+
+
+def question(client, saved, window=(80, 24)):
+    """(text of the question, whether it offers "every time in this session"). ``saved["session_choice"]`` says
+    whether the action may have that answer at all; it is given only to somebody who can read what it is for."""
+    # Original wire envelopes stay in the journal; each action is shown once.
+    actions = [{key: value for key, value in action.items() if key != "original"} for action in saved["actions"]]
+    if client == "claude":
+        lines, every_time = claude_question(saved, actions, window)
+        lines += [(SESSION_CHOICES if every_time else CHOICES)[client]] if len(lines) < 3 else []
+    else:
+        lines, every_time = short_question(saved, actions, client, window)
+        if client == "codex":
+            lines.append((SESSION_CHOICES if every_time else CHOICES)[client])
+    return "\n".join(lines), every_time

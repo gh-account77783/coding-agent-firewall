@@ -15,7 +15,7 @@ from test_ollama_models import LocalModel
 
 
 def confirmation_explained(text):
-    assert "probabilities" in text or "Operator settings require confirmation" in text
+    assert "gave no score" in text or "Operator settings require confirmation" in text
 
 
 async def native_flow(harness, root, reviewer, approved, rules, *, review_timeout=5):

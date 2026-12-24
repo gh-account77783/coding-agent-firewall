@@ -9,8 +9,15 @@ import uuid
 from pathlib import Path
 
 from ..components import session_rules, subagents
-from ..components.approval_text import short_question
-from ..components.messages import UNGUARDED_AGENT_DENIAL, asked_by_rule, blocked_by_rule, declined, NEWER_MESSAGE
+from ..components.approval_text import question
+from ..components.messages import (
+    NEWER_MESSAGE,
+    UNGUARDED_AGENT_DENIAL,
+    also_deletes,
+    asked_by_rule,
+    blocked_by_rule,
+    declined,
+)
 from ...contracts import (
     REVIEW_TIMEOUT_SECONDS,
     Action,
@@ -22,12 +29,13 @@ from ...contracts import (
     loads,
     refusal_record,
 )
-from ...rules import Policy, matched_part, read_small
+from ...rules import Policy, matched_part, other_parts, read_small
 from ...settings import FIELDS, atomic_write
 from ...state import Store
 from ...tool_effects import (
     AGENT_STOPPING_TOOLS,
     CODE_MODE,
+    action_command,
     contract_for,
     delegation_contract,
     delegation_names,
@@ -378,11 +386,11 @@ class NativeAdapter:
             self.store.event(self.session, "proposed", batch)
             reason, told, named = None, None, {}
             if outcome in ("DENY", "CONFIRM"):
-                from ...permission_packs import rule_name
+                from ...permission_packs import instead_of, rule_name
 
                 named, part = {"rule": rule_name(rule)}, matched_part(rule, action)[:200]
             if outcome == "DENY":
-                reason, told = "Deterministic DENY", blocked_by_rule(named["rule"], part)
+                reason, told = "Deterministic DENY", blocked_by_rule(named["rule"], part, instead_of(rule))
             elif UNGUARDED.fullmatch(action.name):
                 reason = UNGUARDED_AGENT_DENIAL
             elif agent is not None and not subagents.report_only(action):
@@ -396,9 +404,17 @@ class NativeAdapter:
                 return {"effect": "deny", "reason": told or reason}, None
         if outcome == "ALLOW":
             return self.conclude(event, action, batch, None, source=source), None
+        asked, checked = {}, outcome == "REVIEW"
+        if outcome == "CONFIRM":
+            asked = {"rule": asked_by_rule(named["rule"], part)}
+            if other_parts(rule, action, self.config["workspace"]) != []:
+                # A rule that asks about one part of a command says nothing about the rest, so the model reads that too.
+                checked = self.config.get("supervisor_provider") != "none"
+                asked.update(does_more=True, checked=checked, also=also_deletes(action_command(action)[0]))
         reviewed = {
             # Who proposed the action is for the journal and the form; the reviewer's input is unchanged.
             **{key: value for key, value in batch.items() if key not in ("agent_id", "agent_type")},
+            "rule_outcomes": ["REVIEW"],
             "actions": [
                 {
                     "call_id": action.call_id,
@@ -415,10 +431,10 @@ class NativeAdapter:
             "fixed_allow_call_ids": [],
         }
         # What the model reads about the session; a rule decides without it.
-        history = self.store.supervisor_compact_history(self.session) if outcome == "REVIEW" else []
+        history = self.store.supervisor_compact_history(self.session) if checked else []
         # The current proposal already has its explicit CURRENT_BATCH slot.
         history = [e for e in history if not (e.get("kind") == "action" and e.get("batch") == batch["id"])]
-        asked = asked_by_rule(named["rule"], part) if outcome == "CONFIRM" else None
+        reviewed = None if outcome == "CONFIRM" and not checked else reviewed
         return None, (action, batch, outcome, policy, history, reviewed, offered, asked)
 
     async def judge(self, event, proposal):
@@ -459,23 +475,26 @@ class NativeAdapter:
                 "reason": review.confirmation_reason,
                 "recommendation": review.recommendation,
                 "session_choice": offered,
-                **({"rule": asked} if asked else {}),
+                **(asked or {}),
                 **approval_feedback(review),
             }
+            from ..components.launching import window_of
+
+            pending["question"], pending["session_choice"] = question(
+                "opencode", {**pending, "workspace": self.config["workspace"]}, window_of(self.config)
+            )
             # Save the exact event: later approval must prove byte-equivalent JSON
             # identity, policy and latest submission. Never trust an upstream echo.
             self.store.set_pending(self.session, pending)
             self.store.event(self.session, "waiting_for_user", {"batch": batch["id"]})
             self.store.check_storage(self.session)
-            shown = {**pending, "workspace": self.config["workspace"]}
             return {
                 "effect": "ask",
                 "batch": batch["id"],
                 "reason": review.confirmation_reason,
                 "recommendation": review.recommendation,
                 "deadline": pending["deadline"],
-                "session_choice": offered,
+                "session_choice": pending["session_choice"],
                 "review_summary": pending["review_summary"],
-                # Same text as the Codex form.
-                "question": "\n".join(short_question(shown, batch["actions"])),
+                "question": pending["question"],
             }

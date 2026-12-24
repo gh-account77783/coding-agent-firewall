@@ -4,9 +4,9 @@ import json
 import math
 import re
 
-from ..contracts import FirewallError, Review, loads
+from ..contracts import MISSING_SCORE_NOTE, FirewallError, Review, loads
 
-MISSING_SCORE = "Human confirmation required: response lacks comparable PASS/BLOCK label probabilities."
+MISSING_SCORE = MISSING_SCORE_NOTE
 
 
 def decision_content(data):
@@ -172,6 +172,6 @@ def parse_review(data, *, allow_unscored=False):
         None,
         "Not reviewed: the model used up its room before it answered. One that thinks less would help."
         if isinstance(data, dict) and data.get("done_reason") == "length"
-        else "Not reviewed: supervisor output or comparable PASS/BLOCK probabilities were unavailable.",
+        else "Not reviewed: the answer of the model could not be used.",
         auto_approval_eligible=False,
     )

@@ -56,7 +56,7 @@ def tell(config, kind, native, **extra):
 
 
 def tool(config, native, form, reviewer=None, call="toolu_1"):
-    adapter = HookAdapter(follow(config), reviewer or Reviewer(Review("BLOCK", "no", 0.0)), form)
+    adapter = HookAdapter(follow(config), reviewer or Reviewer(Review("PASS", "no score")), form)
     call = data(config, "PreToolUse", native, tool_name="Bash", tool_input={"command": "npm test"}, tool_use_id=call)
     try:
         return asyncio.run(adapter.process(call))["hookSpecificOutput"]["permissionDecision"]

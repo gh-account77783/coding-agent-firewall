@@ -209,6 +209,7 @@ def launch_hooks(command, args, native_args, env):
                 return run_native(
                     command + ["--no-daemon", "-c", 'web_search="disabled"'] + overrides + native_args,
                     env=hook_environment(path, env),
+                    directory=directory,
                 )
         finally:
             observed, journals, directory, manifest = finish_launch(directory, name, manifest)

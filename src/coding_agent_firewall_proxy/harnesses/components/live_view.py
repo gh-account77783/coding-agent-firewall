@@ -17,7 +17,7 @@ from prompt_toolkit.formatted_text import FormattedText
 
 from .approval_text import action_summary, clip, middle, printable
 from .messages import SUBAGENT_STALE, SUBAGENT_UNDELEGATED, SUBAGENT_UNKNOWN, UNGUARDED_AGENT_DENIAL
-from ...contracts import NO_MODEL_NOTE, FirewallError
+from ...contracts import NO_MODEL_NOTE, RULE_CONFIRMATION_NOTE, FirewallError
 from ...state import Store
 from ...ui import STYLE
 
@@ -49,11 +49,13 @@ REASONS = {
 
 def verdict(review):
     answer = {"PASS": "model: yes", "BLOCK": "model: no"}.get(review.get("recommendation"))
+    if answer is not None and review.get("approval_note") == RULE_CONFIRMATION_NOTE:
+        return f"your rules, {answer}"
     if answer is None:
         note = review.get("approval_note") or ""
         return (
             "your rules"
-            if "rules require" in note
+            if "rules require" in note or note == RULE_CONFIRMATION_NOTE  # Until 0.3.2 it had other words.
             else "no rule"
             if note == NO_MODEL_NOTE
             else "not checked by the model"

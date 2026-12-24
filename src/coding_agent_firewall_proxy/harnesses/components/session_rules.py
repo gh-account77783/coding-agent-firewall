@@ -9,7 +9,7 @@ Callers hold a journal transaction. The record is for the audit; the reviewer's 
 
 from __future__ import annotations
 
-from ...contracts import digest
+from ...contracts import Action, digest
 from ...tool_effects import action_command, action_write_paths, is_delegation, is_patch
 
 KIND = "session_rule"
@@ -39,6 +39,19 @@ def offered(action, outcome, launch) -> bool:
 def remember(store, session, pending, action, folder, launch):
     record = {"batch": pending["id"], "key": key(action, folder), "policy": pending["policy"], "launch": launch}
     store.event(session, KIND, record)
+
+
+def approved_before(store, session, action, folder) -> bool:
+    """Whether the user has said yes to exactly this action in this conversation."""
+    wanted, proposed = key(action, folder), {}
+    for event in store.history(session):
+        if event["kind"] == "proposed" and len(event["data"]["actions"]) == 1:
+            proposed[event["data"]["id"]] = event["data"]["actions"][0]
+        elif event["kind"] == "human_answer" and event["data"].get("answer") == "Y":
+            one = proposed.get(event["data"].get("batch"))
+            if one is not None and key(Action(**one), folder) == wanted:
+                return True
+    return False
 
 
 def allows(store, session, action, folder, policy_version, launch) -> bool:

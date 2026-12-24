@@ -8,7 +8,7 @@ import sqlite3
 import sys
 import time
 
-from .approval_text import full_action, headline, printable, verdict_line
+from .approval_text import full_action, headline, printable, verdict_lines
 from .hook_sessions import list_sessions
 from .native_hooks import follow, load_config, run_callback
 from ...contracts import FirewallError, dumps
@@ -28,7 +28,7 @@ def readable(saved, client):
     body = [
         folder,
         headline(saved, actions)[0],
-        verdict_line(saved, 4000),
+        *verdict_lines(saved, 4000),
         "",
         "Everything this action contains:",
         *full_action(actions),

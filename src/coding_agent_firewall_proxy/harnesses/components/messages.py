@@ -127,10 +127,13 @@ def ended(record, resume=None, *extra):
         show(line)
 
 
-def blocked_by_rule(name, part=""):
-    """What the agent, and so the user, reads about an action that a "never run" rule stopped."""
+def blocked_by_rule(name, part="", instead=""):
+    """What the agent, and so the user, reads about an action that a "never run" rule stopped. ``instead`` says what
+    the pack itself leaves open."""
     rule = f"the user's rule {name}" if name else "a rule the user made"
     about = f" ({part})" if part else ""
+    if instead:
+        return f"The firewall blocked this because of {rule}{about}. {instead}"
     return (
         f"The firewall blocked this because of {rule}{about}. A message in the chat cannot change that, "
         "so do not try it another way. If the user wants it, they can change the rule: coding-agent-firewall configure."
@@ -141,12 +144,32 @@ def asked_by_rule(name, part=""):
     return (f"Your rule {name}" if name else "A rule of your own") + " always asks" + (f": {part}" if part else ".")
 
 
+def also_deletes(command):
+    """Names the deletions in a command whose question is about another part of it."""
+    from ...shell_patterns import deletions
+
+    found = deletions(command)
+    return "It also deletes: " + "; ".join(found) if found else ""
+
+
 def declined(saved):
     """What the agent reads after the user's no. It learns what the check had objected to, so it need not guess."""
+    if (
+        saved.get("rule")
+        and saved.get("does_more")
+        and saved.get("recommendation") != "BLOCK"
+        and not saved.get("also")
+    ):
+        return (
+            f"The user said no in the firewall's question, so nothing of this command ran. {saved['rule']}. "
+            "The user was asked because of that part. Leave it out unless the user asks for it. If the rest is still "
+            "part of the task, propose it again without that part; it is checked on its own."
+        )
     reason = " ".join(str(saved.get("reason") or "").split())
     said = f' The check had objected: "{reason[:400]}"' if saved.get("recommendation") == "BLOCK" and reason else ""
     return (
         "The user said no to exactly this action, in the firewall's question. It did not run."
+        + (f" {saved['rule']}." if saved.get("rule") else "")
         + said
         + " Do not try it "
         "again or another way unless the user asks. Go on without it, or ask the user what they want instead."

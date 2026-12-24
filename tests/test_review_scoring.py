@@ -107,7 +107,7 @@ def test_missing_or_invalid_score_never_authorizes(mutation):
     mutation(data)
     result = parse_review(data, allow_unscored=True)
     assert result.recommendation == "PASS" and result.pass_score is None and not result.auto_pass
-    assert "probabilities" in result.confirmation_reason
+    assert "gave no score" in result.confirmation_reason
 
 
 def test_json_single_token_label_with_quotes_is_scored_at_actual_position():
