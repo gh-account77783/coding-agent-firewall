@@ -74,7 +74,7 @@ def test_picker_shows_verified_sessions_and_selects_one(tmp_path, monkeypatch, c
     monkeypatch.setattr("builtins.input", lambda _: next(choices))
     assert sessions.select_session(rows)["native_session"] == "native-one"
     output = capsys.readouterr().err
-    assert "firewall-one" in output and "original workspace" in output
+    assert "native-one" in output and "original workspace" in output
     assert "retired" not in output and "incomplete" not in output
 
 

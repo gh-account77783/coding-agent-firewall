@@ -8,6 +8,7 @@ to this launch only.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 from pathlib import Path
@@ -30,7 +31,7 @@ from ..components.launching import (
     state_root,
     write_private_json,
 )
-from ..components.messages import ended, kept_settings, started
+from ..components.messages import ended, kept_settings, show, started
 from ..components.native_hooks import CLAUDE, SERVER_NAME
 from ..components.records import remember_root
 from ..components.session_summary import closing_lines
@@ -129,7 +130,7 @@ def resolve_resume(args, mode, native_id):
     """The saved guarded conversation to resume, or None for a new one."""
     if mode is None and args.command != "resume":
         return None
-    from ..components.hook_sessions import list_sessions, select_session
+    from ..components.hook_sessions import described, list_sessions, select_session, with_work
 
     rows = list_sessions(Path(args.state_dir).expanduser().resolve(), harness=CLAUDE.provider)
     if mode == "continue":
@@ -138,8 +139,28 @@ def resolve_resume(args, mode, native_id):
         rows = [row for row in rows if row["workspace"] == here]
         if not rows:
             raise FirewallError("No guarded Claude Code conversation exists for this folder. Start a new one.")
-        return rows[0]
+        row = with_work(rows)[0]
+        newer = newer_unguarded(here, rows, row["worked"], os.environ)
+        show(f"Continuing your last conversation with the firewall here: {described(row)}")
+        if newer:
+            show(
+                f"A newer one in this folder, of {time.strftime('%Y-%m-%d %H:%M', time.localtime(newer))}, was held "
+                "without the firewall, or with another --state-dir, so it is not the one that opens."
+            )
+        return row
     return select_session(rows, native_id or args.native_session)
+
+
+def newer_unguarded(workspace, rows, worked, env):
+    """When Claude Code last wrote a conversation of this folder that has no record here, if that was after ``worked``.
+    Only names and times of its files are looked at, never what is in them."""
+    root = Path(env.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+    guarded, times = {row["native_session"] for row in rows}, []
+    for path in (root / "projects" / re.sub(r"[^A-Za-z0-9]", "-", workspace)).glob("*.jsonl"):
+        if re.fullmatch(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", path.stem) and path.stem not in guarded:
+            with contextlib.suppress(OSError):
+                times.append(path.stat().st_mtime)
+    return max((when for when in times if when > worked), default=None)
 
 
 def reserved_server_owners(workspace, env):

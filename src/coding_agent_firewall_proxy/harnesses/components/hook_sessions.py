@@ -85,6 +85,30 @@ def list_sessions(root, *, resumable_only=True, harness="codex-hooks"):
     return sorted(rows, key=lambda row: (-row["last_used"], row["session"]))
 
 
+def with_work(rows):
+    """The same rows with the user's first words and the time of the last work, the latest work first. The time a
+    window was closed says little: after /clear several conversations were closed at the same moment."""
+    found = []
+    for row in rows:
+        try:
+            first, worked = Store.inspect_work(Path(row["config"]).parent / "sessions.sqlite3", row["session"])
+        except (FirewallError, OSError, sqlite3.Error, AttributeError):
+            first, worked = "", None
+        found.append({**row, "first": first, "worked": worked or row["last_used"]})
+    return sorted(found, key=lambda row: (-row["worked"], row["session"]))
+
+
+def described(row):
+    """One line for a list: when it was last used for work, the project, and how it began."""
+    from .approval_text import clip, printable
+
+    folder = printable(clip(Path(row["workspace"]).name, 24))
+    words = printable(clip(row["first"], 60))
+    return f"{datetime.fromtimestamp(row['worked']):%Y-%m-%d %H:%M}  {folder:<16}  " + (
+        f'"{words}"' if words else "no message yet"
+    )
+
+
 def select_session(rows, native_id=None, firewall_id=None):
     if native_id is not None or firewall_id is not None:
         matches = [
@@ -107,13 +131,11 @@ def select_session(rows, native_id=None, firewall_id=None):
         raise FirewallError(
             "The session picker needs an interactive terminal. Supply resume NATIVE_SESSION_ID instead."
         )
-    print("Saved firewall sessions (most recent first):", file=sys.stderr)
+    rows = with_work(rows)
+    rows = [row for row in rows if row["first"]] or rows  # The agents cannot continue an empty conversation.
+    print("Your conversations with the firewall, by the time of the last work:", file=sys.stderr)
     for index, row in enumerate(rows, 1):
-        print(
-            f"{index}. {datetime.fromtimestamp(row['last_used']):%Y-%m-%d %H:%M}  "
-            f"{dumps(row['workspace'])}\n   Native: {dumps(row['native_session'])}  Firewall: {row['session']}",
-            file=sys.stderr,
-        )
+        print(f"{index:>3}. {described(row)}\n     {dumps(row['native_session'])}", file=sys.stderr)
     while True:
         try:
             choice = input("Select session number (q to cancel): ").strip()

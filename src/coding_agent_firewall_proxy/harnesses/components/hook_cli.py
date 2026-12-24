@@ -9,7 +9,7 @@ import sys
 import time
 
 from .approval_text import full_action, headline, printable, verdict_lines
-from .hook_sessions import list_sessions
+from .hook_sessions import described, list_sessions, with_work
 from .native_hooks import follow, load_config, run_callback
 from ...contracts import FirewallError, dumps
 from ...state import Store
@@ -177,12 +177,13 @@ def main(argv, *, prog, client, events, default_root, harness):
         if args.command == "list":
             root = Path(args.state_dir).expanduser().resolve() if args.state_dir else default_root
             rows = list_sessions(root, resumable_only=False, harness=harness)
-            for row in rows:
+            for row in rows if args.json else with_work(rows):
                 if args.json:
                     print(dumps({key: value for key, value in row.items() if key != "last_used"}))
                 else:
-                    when = time.strftime("%Y-%m-%d %H:%M", time.localtime(row["last_used"]))
-                    print(f"  {when}  {row['native_session'] or 'cannot be resumed':<38}  {row['workspace']}")
+                    print(
+                        f"  {described(row)}\n      {row['native_session'] or 'cannot be resumed'}  {row['workspace']}"
+                    )
             if not rows and not args.json:
                 print("  No sessions yet.")
             return 0
