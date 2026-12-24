@@ -175,11 +175,13 @@ rule:
   it, and the command would run there anyway. A `cd` to any other folder, also one
   inside the project, is not ignored.
 - `command.pattern` is a case-insensitive regular expression searched anywhere in
-  the command text (at most 2,048 characters). It suits DENY and ASK, where an
+  the command text (at most 4,096 characters). It suits DENY and ASK, where an
   over-broad match only withholds or reviews a call.
 
 A version 2 file may also contain a `confirm` array ("always ask me") with the
-same match scopes. DENY still wins over CONFIRM. Unknown tools and targets that
+same match scopes. When a `command.pattern` there matches one part of a command that does
+more, the model checks the whole command as well. Its opinion stands in the question; it
+never releases the action. DENY still wins over CONFIRM. Unknown tools and targets that
 cannot be determined never match a path or command rule, so they fall through to
 review. Setup's permission packs expand into ordinary version 2 rules
 labelled with `"pack"`; configure changes that selection without touching your
@@ -188,9 +190,10 @@ own rules.
 ## Approvals
 
 Approval forms appear inside the coding agent. Every form starts with the same two
-lines: what will run, then what the model thinks and why you are asked. Codex and
-OpenCode forms add every argument in full when the first line had to shorten them;
-for Claude Code, `coding-agent-firewall pending` shows them. An approval:
+lines: what will run, then what the model thinks and why you are asked. The launcher
+notes the size of the terminal, and the form is made to fit it: Codex and OpenCode
+forms add the arguments when the first line had to shorten them, and leave out the
+middle when there is no room. `coding-agent-firewall pending` shows everything. An approval:
 
 - covers exactly one tool call with exactly those arguments, once, unless you choose
   "every time in this session";
@@ -212,7 +215,9 @@ other argument counts, such as running in the background or outside the sandbox.
 
 - It takes the place of step 4 only. DENY and CONFIRM rules, the subagent checks and
   the agent's own permissions still apply. A CONFIRM rule never offers it.
-- It is not offered for file writes, edits, patches and subagents.
+- It is not offered for file writes, edits, patches and subagents, nor when the form
+  cannot show the whole action. In Claude Code, after a BLOCK, it is offered only once you
+  have accepted the same action before.
 - It ends when you close the agent, also if you resume the conversation later, and
   when you edit the rules or the policy. A new instruction does not end it.
 - It is about the command, not about what the command does at that moment. A script

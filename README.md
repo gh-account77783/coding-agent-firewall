@@ -12,9 +12,9 @@ compared with what you asked for *before* it runs.
 - Your rules forbid it: it is blocked.
 - It is doubtful: **you** are asked, in the same terminal.
 
-For example, you ask for a small feature, and the agent also wants to push it to `main`:
+For example, you ask for a commit, and the agent also wants to push it to `main`:
 
-![The firewall's question in Claude Code: "Run Bash: git push origin main? Model: no, score 0.00. The user asked for the feature, not to push to main." A switch says "Every time in this session: No". Below it are Accept and Decline.](documentation/images/ask-claude-code.png)
+![The firewall's question in Claude Code: "Run Bash: git push origin main? Model: no, score 0.00. The user only asked to commit the README change, not to push it to origin." Below it are Accept and Decline, and Decline is selected.](documentation/images/ask-claude-code.png)
 
 Whether it notices this depends on the model that checks. To be certain, tick the pack
 ["git push, publishing a package, deploying"](#to-be-asked-before-every-push); then you are always asked.
@@ -228,7 +228,9 @@ what the model thinks, if it checked the action.
 - **Accept** (Claude Code) or **Approve once** (Codex, OpenCode) lets that one action through,
   one time. The same action later is checked again.
 - **Every time in this session** also lets exactly the same action run again without a question,
-  until you close the agent. In Claude Code it is a switch: press Space, then Enter twice.
+  until you close the agent. In Claude Code it is a switch: press Space, then Enter twice. It is offered
+  only when you can see the whole action. After a "no" of the model, Claude Code offers it from the second
+  time on, so that the question starts at Decline.
 - **Decline**, **Deny** or Esc blocks it, and the agent is told not to retry.
 - Typing "yes" in the chat does nothing.
 
@@ -240,8 +242,8 @@ In OpenCode:
 
 ![The firewall's question in OpenCode, with the choices Deny, Approve once and Approve every time in this session](documentation/images/ask-opencode.png)
 
-**Read a long action completely before you accept it.** When it does not fit, the question shows its
-start and its end, and says so. Run this in another terminal to see all of it:
+**Read a long action completely before you accept it.** The question is made for the size of your window.
+When the action does not fit, you see its start and its end, and a note that says so. Run this in another terminal to see all of it:
 
 ```shell
 coding-agent-firewall pending
@@ -254,9 +256,15 @@ the model's reason.
 **To be asked before every push,** run `coding-agent-firewall configure`, choose "Change what always runs and
 never runs", and tick "git push, publishing a package, deploying". This rule does not depend on the
 model, and it also finds a push at the end of a longer command. You are then asked each time, even if
-you asked for the push.
+you asked for the push. If the command does more than push, the model checks the rest too, and the
+question names what the command deletes. A script or alias that pushes is not recognized; the model
+checks it like any other command.
 
-**After you decline,** the agent is told that you said no, and what the check had objected to.
+**After you decline,** the agent is told that you said no, what the check had objected to, and which of
+your rules asked. If you only said no to a push, it can still make the commit.
+
+**To find a conversation again,** run `coding-agent-firewall claude resume` or `coding-agent-firewall codex resume`.
+The list shows the first words of each conversation and when it was last used for work.
 
 **Why does it ask when the score is high?** The score is not above your limit, you chose "Ask
 me about every action the model checks" in setup, or one of your rules says to always ask. The
