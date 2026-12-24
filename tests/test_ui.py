@@ -102,7 +102,7 @@ def test_a_long_text_can_be_read_to_its_last_line():
         def last_visible_line(self):
             return 49
 
-    page = ui._Page(text)
+    page = ui._Page([("", line + "\n") for line in text])
     assert page.hidden() == ""  # nothing was drawn yet
     page.window.render_info = Info()
     assert page.hidden() == "\u2191 40 more above   \u2193 50 more below"
