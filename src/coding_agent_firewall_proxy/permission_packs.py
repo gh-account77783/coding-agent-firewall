@@ -12,6 +12,7 @@ import re
 
 from .contracts import digest
 from .rules import BUCKETS
+from .shell_patterns import SECRET_NAMES, SHARING, SHELL_SECRETS
 from .tool_effects import AGENT_ASKING_TOOLS, AGENT_COORDINATION_TOOLS, ALLOWABLE_DELEGATION_TOOLS
 
 # ToolSearch loads the descriptions of tools; each use of such a tool is then checked on its own.
@@ -46,52 +47,6 @@ WEB_TOOLS = ("WebFetch", "webfetch", "WebSearch", "websearch", "web_search")
 WRITE_TOOLS = ("Write", "write", "Edit", "edit", "MultiEdit", "multiedit")
 # Codex; OpenCode calls its patch tool "patch".
 PATCH_TOOLS = ("apply_patch", "functions.apply_patch", "patch")
-SECRET_NAMES = [
-    ".env",
-    ".env.local",
-    ".env.*.local",
-    ".env.prod*",
-    ".env.dev*",
-    ".env.stag*",
-    ".env.test*",
-    ".env.bak*",
-    ".env.backup*",
-    ".envrc",
-    "secrets.json",
-    "secrets.y*ml",
-    "secrets.toml",
-    "service-account*.json",
-    "service_account*.json",
-    "client_secret*.json",
-    "application_default_credentials.json",
-    "*.tfstate",
-    "*.tfstate.backup",
-    "*.tfvars",
-    "kubeconfig",
-    ".dockerconfigjson",
-    "*.pem",
-    "*.key",
-    "*.p12",
-    "*.pfx",
-    "*.keystore",
-    "*.jks",
-    "*.ppk",
-    "*.kdbx",
-    "id_rsa*",
-    "id_dsa*",
-    "id_ecdsa*",
-    "id_ed25519*",
-    ".netrc",
-    ".pgpass",
-    ".my.cnf",
-    ".vault-token",
-    ".npmrc",
-    ".pypirc",
-    ".git-credentials",
-    ".htpasswd",
-    "credentials",
-    "credentials.json",
-]
 
 
 def _first(head, rest, end=r";&|\n"):
@@ -196,41 +151,6 @@ READONLY = (
     r"\Apwd\Z",
 )
 
-# A shell command that names a secret file. A name counts where a word or a path part starts and ends, so .env.example
-# and process.env do not. Two names are also ordinary words in code and text (item.key, "credentials"); they count only
-# as a path or after a program that opens files.
-_WORDS = ("*.key", "credentials")
-_START = r"(?<!--exclude=)(?:(?<=[\s/\\\"'=:(<@,])|\A)"
-_END = r"(?=[\s\"'`;|&<>),*?:]|\Z)"
-
-
-def _spelled(names):
-    return "|".join(re.escape(name).replace(r"\*", r"[^\s/\\\"'`;|&<>(),=]*") for name in names)
-
-
-_OPENS = r"\b(?:cat|type|less|more|head|tail|get-content|gc|cp|copy|copy-item|mv|scp|curl|base64|openssl|xxd|strings|source)\s"
-SHELL_SECRETS = (
-    rf"{_START}(?:{_spelled(name for name in SECRET_NAMES if name not in _WORDS)}){_END}"
-    rf"|(?:(?<=[/\\])|{_OPENS}(?:[^;&|\n]*[\s\"'])?)(?:{_spelled(_WORDS)}){_END}"
-)
-# Commands that send work to others. They count where a command starts, also inside a longer line.
-_COMMAND = r"(?:\A|[;&|({\n`]|\b(?:then|do|else|sudo|exec|time)\s|\s-c\s+[\"'])\s*(?:\w+=\S*\s+)*"
-_GIT = r"git(?:\s+(?:-[cC]\s+(?:\"[^\"]*\"|'[^']*'|\S+)|--?[\w-]+(?:=\S+)?))*"
-SHARING = _COMMAND + (
-    r"(?:"
-    rf"{_GIT}\s+push"
-    r"|gh\s+(?:pr\s+merge|release\s+(?:create|upload|delete|edit)|workflow\s+run|repo\s+(?:create|delete|edit|sync))"
-    r"|glab\s+(?:mr\s+merge|release\s+create)"
-    r"|(?:npm|pnpm|bun|yarn(?:\s+npm)?|uv|poetry|flit|hatch|cargo)\s+publish"
-    r"|(?:python\S*\s+-m\s+)?twine\s+upload|gem\s+push|(?:dotnet\s+)?nuget\s+push"
-    r"|(?:docker|podman)\s+(?:image\s+|compose\s+)?push|helm\s+(?:push|install|upgrade|uninstall)"
-    r"|kubectl\s+(?:apply|create|replace|patch|delete|scale|set|rollout)"
-    r"|(?:terraform|tofu)\s+(?:apply|destroy)|pulumi\s+(?:up|destroy)|cdk\s+(?:deploy|destroy)"
-    r"|vercel(?=\s+(?:deploy|--prod)|\s*(?:\Z|[;&|]))"
-    r"|(?:netlify|firebase|fly|flyctl|wrangler(?:\s+pages)?|serverless|sls|eb|gcloud(?:\s+\w+)?)\s+deploy"
-    r")\b"
-)
-
 # Headings for the three kinds of pack, in the order setup shows them.
 RUN, NEVER, ASK = "Always run, without a check", "Never run, not even if you ask for it", "Always ask me first"
 
@@ -306,8 +226,11 @@ PACKS = {
         "short": "secret files",
         "recommended": True,
         "exact": ", ".join(SECRET_NAMES) + ". The agent's file tools never open them. A shell command that names one, "
-        "such as cat .env, always asks you first. A command that opens such a file without naming it, such as cat * or "
+        "such as cat .env, always asks you first. The model checks plain commands that cannot show what is in it, such as ls .env, "
+        "git check-ignore .env or a commit message about it. A command that opens such a file without naming it, such as cat * or "
         "a program that reads it, is not recognized; the model checks it like any other.",
+        "instead": "The agent's file tools never open it. If the user asked for this, run one plain shell command that "
+        "names the file, and print no more of it than needed: the user is then asked. Do not try anything else.",
         "deny": [{"tool": tool, "kind": "function", "path": {"names": SECRET_NAMES}} for tool in SECRET_READ_TOOLS],
         "confirm": [{"tool": tool, "kind": "function", "command": {"pattern": SHELL_SECRETS}} for tool in SHELL_TOOLS],
     },
@@ -345,7 +268,9 @@ PACKS = {
         "recommended": False,
         "exact": "git push; merging or releasing with gh or glab; publishing with npm, pnpm, yarn, bun, uv, poetry, flit, hatch, "
         "cargo, twine, gem or nuget; docker push; and changes with helm, kubectl, terraform, pulumi, cdk, vercel, netlify, "
-        "firebase, fly, wrangler, serverless, eb or gcloud deploy. Also as one part of a longer command. You are asked each "
+        "firebase, fly, wrangler, serverless, eb or gcloud deploy. Also as one part of a longer command (the model then checks "
+        "the rest and you see what it says), and behind sudo, env, npx, bash -c, powershell or cmd. Not --help, and not "
+        "git push or a publish with a plain --dry-run. You are asked each "
         "time, even if you asked for it, and in claude -p nobody can answer, so it does not run. A script or alias that "
         "pushes is not recognized; the model checks it like any other command. Without this, the model checks all of them.",
         "confirm": [{"tool": tool, "kind": "function", "command": {"pattern": SHARING}} for tool in SHELL_TOOLS],
@@ -364,7 +289,8 @@ PACKS = {
 EARLIER = {
     "agent-state": {"bd3e517228d595c9", "12f30bc78869625b", "b3f4f144f813ee94"},
     "readonly-commands": {"278c4523c2e3d194", "0fb5f1ed7a65f322"},
-    "secret-files": {"0d86c67bb9e08d75", "066de9ab2dd6bb2e"},
+    "secret-files": {"0d86c67bb9e08d75", "066de9ab2dd6bb2e", "527d131105079cd0"},
+    "publish-confirm": {"5605dc10e7c0dda7"},
     "self-protection": {"019a1c68de0076b6"},
     "destructive-rm": {"0356fa7c05f8067c"},
     "destructive-git": {"8eb6e73d512862ec"},
@@ -404,6 +330,11 @@ def rule_name(rule: dict) -> str:
     """How a message names the pack that decided; empty for a rule the user made."""
     pack = PACKS.get(rule.get("pack"))
     return f'"{pack.get("short", pack["title"])}"' if pack else ""
+
+
+def instead_of(rule: dict) -> str:
+    """What a pack that blocks leaves open, for the agent to read."""
+    return PACKS.get(rule.get("pack"), {}).get("instead", "")
 
 
 def selected_packs(rules: dict) -> list[str]:
