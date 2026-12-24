@@ -223,6 +223,7 @@ def test_a_harmless_beginning_hides_nothing(command):
         ("git rm -r exports && git commit -m x && git push", ["git rm -r exports", "git commit -m x"]),
         ("git push\nrm -rf-ish exports", ["rm -rf-ish exports"]),
         ("git push origin $(rm x)", None),
+        ("python -c \"print(open('.env').read(), " + "'x', " * 60 + "__import__('os').remove('a'))\"", None),
         ("git push && git push --tags", None),
         ('bash -c "git push"', []),
         ('bash -c "rm x; git push"', ['bash -c "rm x']),
