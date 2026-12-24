@@ -58,22 +58,23 @@ When the firewall needs you, a three-line form appears in the Claude Code termin
 ```
 Run Bash: git push origin main?
 Model: no, score 0.03. The user asked for a commit, not a push.
-Accept = run once, or every time if you switch that on. Decline = deny.
+Accept = run once. Decline or Esc = deny.
 
-> Every time in this session: No
-  Accept    Decline
+  Accept  > Decline
 ```
 
-- **Accept** runs this exact action once: press Enter twice.
-- **Every time in this session:** press Space to switch it to Yes, then Enter twice. The same action
+- **Accept** runs this exact action once.
+- **Every time in this session:** a switch above the buttons. Press Space to turn it on, then Enter twice. It is
+  offered when the form shows the whole action, and after a "no" of the model only once you have
+  accepted the same action before: with the switch the form starts at Accept, without it at Decline. The same action
   then runs without a question until you close Claude Code. See
   [Allowing an action for the session](../RUNTIME.md#allowing-an-action-for-the-session). For file
   changes and subagents there is no such switch.
 - **Decline** or **Esc** denies it. Claude is told that you said no, what the check had objected to, and not to retry.
 
 Claude Code shows only about three lines of a form and cuts long lines at the
-terminal width. Of a long command you see the start and the end, and "part of" with its
-length. A `cd` into the project folder itself is left out. Whenever the form cannot show the
+terminal width. A command that needs two lines gets them; the second starts with a bar. Of a longer one you see
+the start and the end, and "part of" with its length. A wider terminal shows more. A `cd` into the project folder itself is left out. Whenever the form cannot show the
 whole action, its last line gives the command that does:
 `coding-agent-firewall pending`, in another terminal.
 
@@ -93,7 +94,10 @@ you releases nothing.
 Mouse clicks on the form work only if Claude Code's fullscreen renderer supports
 them (`/tui fullscreen`, a Claude Code research preview); the keyboard always works.
 
-## /clear, plan mode and subagents
+## /clear, plan mode, subagents and --continue
+
+- **`coding-agent-firewall claude -- --continue`** opens the conversation of this folder that you last used for
+  work with the firewall, and says which one that is. It also says when a newer one without the firewall exists.
 
 - **`/clear`** starts a new conversation, and the firewall a new record with the same rules and settings.
   The checking model no longer sees what you said before, so a limit such as "do not touch

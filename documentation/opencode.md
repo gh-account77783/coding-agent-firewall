@@ -32,14 +32,14 @@ another one.
 ## When it asks you
 
 The question opens in OpenCode. It shows the action, what the model thinks and why you are asked.
-Of a long action you see the start and the end, so that the answers fit into the window;
+The question is made for the size of your window. Of a long action you see the start and the end; if you make the window smaller while a question is open, answers can still slip out of sight, so make it larger again before you choose;
 `coding-agent-firewall pending` in another terminal shows all of it.
 
 - **Approve once** runs this exact action one time.
 - **Approve every time in this session** also runs exactly the same action again without asking,
   until you close OpenCode. See
   [Allowing an action for the session](../RUNTIME.md#allowing-an-action-for-the-session). It is not
-  offered for file changes and subagents.
+  offered for file changes and subagents, and only when the question shows the whole action.
 - **Deny** or Esc blocks it. The agent is told that you said no, what the check had objected to, and not to
   retry.
 - Typing "yes" in the chat does nothing.
