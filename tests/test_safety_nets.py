@@ -1,5 +1,6 @@
 """Rules that ask the user about a push or a secret file, whatever the model thinks, and what they tell him."""
 
+import asyncio
 import json
 
 import pytest
@@ -135,15 +136,22 @@ def test_without_a_model_the_deletion_is_still_named(setup):  # noqa: F811
     assert "Model" not in saved["question"]
 
 
-def test_a_check_that_fails_still_asks(setup):  # noqa: F811
+@pytest.mark.parametrize("hangs", [False, True])
+def test_a_check_that_fails_or_hangs_still_asks(setup, monkeypatch, hangs):  # noqa: F811
+    from coding_agent_firewall_proxy import reviewing
+
+    monkeypatch.setattr(reviewing, "OPINION_SECONDS", 0.1)
+
     class Broken(Reviewer):
         async def review(self, messages):
+            if hangs:
+                await asyncio.sleep(60)
             raise OSError
 
     use(setup, NETS)
     form = Form("denied")
     run(HookAdapter(setup, Broken(), form), setup, event(setup, tool_input={"command": LONG}))
-    assert "The model could not check this. The model did not answer." in question("codex", form.saved)[0]
+    assert "The model could not check this. The model did not answer in time." in question("codex", form.saved)[0]
 
 
 def test_a_no_to_a_push_leaves_the_commit(setup):  # noqa: F811

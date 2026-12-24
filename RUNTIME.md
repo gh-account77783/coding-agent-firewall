@@ -181,7 +181,7 @@ rule:
 A version 2 file may also contain a `confirm` array ("always ask me") with the
 same match scopes. When a `command.pattern` there matches one part of a command that does
 more, the model checks the whole command as well. Its opinion stands in the question; it
-never releases the action. DENY still wins over CONFIRM. Unknown tools and targets that
+never releases the action, and the question waits for it 30 seconds at most. DENY still wins over CONFIRM. Unknown tools and targets that
 cannot be determined never match a path or command rule, so they fall through to
 review. Setup's permission packs expand into ordinary version 2 rules
 labelled with `"pack"`; configure changes that selection without touching your
