@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.4] - 2026-12-24
+
+### Fixed
+
+- **A deletion in a command you declined no longer comes back without a question.** You declined a command that
+  deleted a folder and pushed; the agent took only the push as refused and proposed the rest again, and the folder was
+  deleted when the model agreed. A command runs as a whole or not at all, so the firewall cannot know which part you
+  did not want. If the same deletion is proposed again before your next message, it now asks you once more, whatever
+  the model says, and the agent is told that your reason is not known. Works in Claude Code, Codex and OpenCode.
+  A deletion inside a script is not recognized.
+
 ## [0.3.3] - 2026-12-24
 
 You see what you approve: fixes for questions that hid something, found in a long trial of 0.3.2.
