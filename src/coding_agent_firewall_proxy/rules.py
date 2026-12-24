@@ -28,6 +28,7 @@ RULE_KEYS = {
     2: {"tool", "kind", "arguments", "constraints", "path", "command", "pack"},
 }
 SCOPES = ("arguments", "constraints", "path", "command")
+MAX_PATTERN = 4096
 # A command prefix applies only to one plain command: no quoting, escaping,
 # variables, redirection, pipes, separators or substitution in any shell.
 SIMPLE_COMMAND = re.compile(r"[A-Za-z0-9_\-./:=+ \t]+")
@@ -203,8 +204,8 @@ def validate_command(spec) -> None:
             raise FirewallError("A command prefix is 1-16 plain tokens (letters, digits and _-./:=+).")
     else:
         pattern = spec["pattern"]
-        if not isinstance(pattern, str) or not 0 < len(pattern) <= 2048:
-            raise FirewallError("A command pattern is a regular expression of at most 2,048 characters.")
+        if not isinstance(pattern, str) or not 0 < len(pattern) <= MAX_PATTERN:
+            raise FirewallError(f"A command pattern is a regular expression of at most {MAX_PATTERN:,} characters.")
         try:
             _compiled(pattern)
         except re.error as exc:
@@ -373,12 +374,44 @@ def matched_part(rule: dict, action: Action) -> str:
     hit = _compiled(rule["command"]["pattern"]).search(found[0])
     if hit is None:
         return ""
-    text = hit.group().strip(" ;&|(){}`\t\r\n")
-    if found[0][: hit.end()].endswith(text) and not re.search(
-        r"[^\s;&|(){}`][ \t]*\Z", found[0][: hit.end() - len(text)]
+    named = hit.groupdict()
+    if named.get("part"):
+        return named["part"].strip()
+    text = (named.get("command") or hit.group()).strip(" ;&|(){}`\t\r\n")
+    before = found[0][: hit.end() - len(text)]
+    if found[0][: hit.end()].endswith(text) and (
+        named.get("command") or not re.search(r"[^\s;&|(){}`][ \t]*\Z", before)
     ):
         text += re.match(r"[^;&|\n]*", found[0][hit.end() :]).group()  # A whole command: also what follows it.
-    return re.sub(r"(?:\s*\d?>|[\s)}`]+)\Z", "", text).strip()
+    text = re.sub(r"(?:\s*\d?>|[\s)}`]+)\Z", "", text).strip()
+    # The quote that closes one opened before this part, as in bash -c "git push".
+    return text[:-1] if text[-1:] in ("'", '"') and text.count(text[-1]) % 2 else text
+
+
+# What a longer command may contain besides the part a rule is about without anything more happening: looking at the
+# state of git, and cutting the output.
+_ONLY_SHOWS = re.compile(
+    r"\s*git (?:status|show|log|diff)(?: (?:--short|-s|-sb|--stat|--oneline|--staged|--cached|-\d{1,2}|HEAD))*\s*"
+)
+_ONLY_CUTS = re.compile(r"(?:\s*2>&1)?(?:\s*\|\s*(?:tail|head)(?:\s+(?:-n\s*)?-?\d+)?)?\s*\Z")
+
+
+def other_parts(rule: dict, action: Action, workspace: str | None = None) -> list[str] | None:
+    """The other commands in a line of which a pattern rule names one part, in their order; empty when that part is
+    all. None when it cannot be told apart: something is run inside of something else, or quotes contain separators.
+
+    Only for whether the model is asked too, and for the text of the question. It never decides that an action runs."""
+    found = action_command(action)
+    if found is None or "pattern" not in rule.get("command", {}):
+        return []
+    text = _ONLY_CUTS.sub("", without_cd(found[0], workspace) if workspace else found[0]).strip()
+    parts = [part.strip() for part in re.split(r"&&|\|\||[;&|\n]", text)]
+    parts = [part for part in parts if part and not _ONLY_SHOWS.fullmatch(part)]
+    if len(parts) > 1:
+        pattern = _compiled(rule["command"]["pattern"])
+        others = [part for part in parts if not pattern.search(part)]
+        return others or None  # Each part alone is one the rule asks about, such as two pushes.
+    return None if re.search(r"\$\(|`|[<>]\(|[{}]", text) else []
 
 
 def without_cd(text: str, workspace: str) -> str:
