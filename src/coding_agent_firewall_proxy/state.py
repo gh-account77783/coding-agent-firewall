@@ -178,6 +178,18 @@ class Store:
             ]
             return {"binding": binding, "pending": loads(row[0]) if row[0] else None, "events": list(reversed(events))}
 
+    @staticmethod
+    def inspect_work(path: Path, session: str) -> tuple[str, float | None]:
+        """(the user's first message, when the last message or action was) without opening a writer."""
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=0.1)) as db:
+            first = db.execute(
+                "SELECT data FROM events WHERE session=? AND kind='user' ORDER BY seq LIMIT 1", (session,)
+            ).fetchone()
+            last = db.execute(
+                "SELECT MAX(created) FROM events WHERE session=? AND kind IN ('user','proposed')", (session,)
+            ).fetchone()
+        return (str(loads(first[0]).get("text", "")) if first else "", last[0])
+
     def set_pending(self, session: str, value: dict | None):
         self.db.execute("UPDATE sessions SET pending=? WHERE id=?", (dumps(value) if value else None, session))
 

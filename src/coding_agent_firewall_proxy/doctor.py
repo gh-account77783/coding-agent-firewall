@@ -114,25 +114,29 @@ def check_reviewer(config, live):
         fix = "coding-agent-firewall configure" if online else f"start Ollama; if needed, ollama pull {model}"
         return line(False, f"The model {model} cannot be used. {reason}".strip(), fix)
     where = "online service" if online else "this computer"
-    line(True, f"Model {model} ({where})" + ("" if live or not online else ". Not contacted; doctor --live tests it"))
+    if not online:
+        line(True, f"Model {model} ({where})")
+    elif not live:
+        line(None, f"Model {model} ({where}) is configured. Not contacted; doctor --live tests it")
     if not online and (problem := too_large(config)):
         return line(False, problem, "coding-agent-firewall configure")
     if live:
+        answered = f"Model {model} ({where}): test review answered" if online else "Test review answered"
         if review.recommendation is None:
             return line(
                 False,
-                "The test review did not work. " + review.reason,
+                f"The test review with {model} did not work. " + review.reason,
                 "run doctor --live again; if it keeps failing, coding-agent-firewall configure",
             )
         if review.pass_score is not None:
-            return line(True, "Test review answered with a score")
+            return line(True, answered + " with a score")
         if trusts_unscored(config):
-            return line(True, "Test review answered. It gives no score, and you chose that its yes is enough")
+            return line(True, answered + ". It gives no score, and you chose that its yes is enough")
         # In ask mode no score is requested, and the user is asked every time anyway.
         if config.get("supervisor_approval_mode") != "ask":
             config["supervisor_approval_mode"] = "ask"  # Only for what show_choices prints: this is what will happen.
-            return line(True, "Test review answered without a score, so you are asked about every action it checks")
-        return line(True, "Test review answered")
+            return line(True, answered + " without a score, so you are asked about every action it checks")
+        return line(True, answered)
     return True
 
 
