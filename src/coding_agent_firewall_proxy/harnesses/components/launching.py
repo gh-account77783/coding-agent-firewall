@@ -182,12 +182,70 @@ def check_configuration(args, env):
     ]
 
 
-def run_native(argv, *, env, cwd=None):
+WINDOW = "window.json"  # In the folder of a launch: how large the terminal is now.
+
+
+def window_size():
+    """(columns, lines) of the terminal, or None without one."""
+    for stream in (sys.__stdout__, sys.__stderr__, sys.__stdin__):
+        with contextlib.suppress(OSError, ValueError, AttributeError):
+            size = os.get_terminal_size(stream.fileno())
+            if size.columns > 0 and size.lines > 0:
+                return size.columns, size.lines
+    return None
+
+
+@contextlib.contextmanager
+def watching_window(directory):
+    """Keep the size of the terminal in the launch folder while the agent runs. The launcher shares the agent's
+    terminal; the processes that write the questions have none, and a question must fit."""
+    import threading
+
+    stop, path = threading.Event(), Path(directory) / WINDOW
+
+    def note(known=None):
+        size = window_size()
+        if size and size != known:
+            with contextlib.suppress(OSError):
+                write_private_json(path, {"columns": size[0], "lines": size[1]})
+                return size
+        return known
+
+    path.unlink(missing_ok=True)
+    known = note()
+
+    def watch(known):
+        while not stop.wait(0.5):
+            known = note(known)
+
+    watcher = threading.Thread(target=watch, args=(known,), daemon=True)
+    if known:
+        watcher.start()
+    try:
+        yield
+    finally:
+        stop.set()
+
+
+def window_of(config):
+    """(columns, lines) for a question of this session; a usual small window when nothing is known."""
+    try:
+        size = loads(read_small(Path(config.get("launched_by") or config["directory"]) / WINDOW, label="Window size"))
+        columns, lines = size["columns"], size["lines"]
+        if type(columns) is int and type(lines) is int and columns > 0 and lines > 0:
+            return columns, lines
+    except (FirewallError, KeyError, TypeError, ValueError):
+        pass
+    return 80, 24
+
+
+def run_native(argv, *, env, directory, cwd=None):
     """Run the coding agent to completion; Ctrl+C gives it a moment to exit, then stops it."""
     native = None
     try:
-        native = subprocess.Popen(argv, env=env, **({"cwd": cwd} if cwd is not None else {}))
-        return native.wait()
+        with watching_window(directory):
+            native = subprocess.Popen(argv, env=env, **({"cwd": cwd} if cwd is not None else {}))
+            return native.wait()
     except KeyboardInterrupt:
         if native is not None:
             try:

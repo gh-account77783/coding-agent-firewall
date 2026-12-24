@@ -3,7 +3,7 @@
 import pytest
 
 from coding_agent_firewall_proxy.contracts import ASK_MODE_NOTE, Review
-from coding_agent_firewall_proxy.harnesses.components import mcp_approval
+from coding_agent_firewall_proxy.harnesses.components.approval_text import question
 from coding_agent_firewall_proxy.reviewing import approval_feedback
 
 
@@ -47,7 +47,7 @@ def form(review, action, workspace="C:/project"):
         "recommendation": review.recommendation,
         **approval_feedback(review),
     }
-    return mcp_approval.codex_message(saved, [action])
+    return question("codex", {**saved, "actions": [action]})[0]
 
 
 def test_ask_mode_never_claims_that_a_high_score_runs_on_its_own():
@@ -66,13 +66,13 @@ def test_a_long_action_shows_its_start_and_its_end_and_leaves_room_for_the_answe
     text = form(Review("PASS", "ok", 0.5), {"name": "Bash", "arguments": {"command": command}})
     lines = text.splitlines()
     assert "    | git add ." in lines and "    | git push origin main" in lines
-    assert "  ... 59 lines not shown ..." in lines
+    assert "  ... 56 lines not shown ..." in lines
     assert "Read all of it in another terminal: coding-agent-firewall pending" in lines
-    assert len(lines) <= 10 and all(len(line) <= 80 for line in lines)
+    assert len(lines) <= 13 and all(len(line) <= 80 for line in lines)
     # A command that fits is shown whole, on as many lines as it needs.
     command = "echo " + "x" * 150 + "  two  spaces"
     text = form(Review("PASS", "ok", 0.5), {"name": "Bash", "arguments": {"command": command}})
-    assert f"  command: {command}" in text.replace("\n", "") and "not shown" not in text
+    assert f"  command: {command}" in text.replace("\n    ", "") and "not shown" not in text
     # Even a difference in spaces only is shown exactly.
     assert "command: rm  -r x" in form(
         Review("PASS", "ok", 0.5), {"name": "Bash", "arguments": {"command": "rm  -r x"}}

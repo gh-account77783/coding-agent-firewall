@@ -39,6 +39,8 @@ PASS_GATE_MINIMUM = 0.5  # below this a PASS label could never be the model's pr
 
 # Added to a review's explanation when the user chose to approve every checked action.
 ASK_MODE_NOTE = "Operator settings require confirmation after model review."
+RULE_CONFIRMATION_NOTE = "Your rules ask you about this."
+MISSING_SCORE_NOTE = "The model gave no score, so you decide."
 # Added when the user chose to work without a model.
 NO_MODEL_NOTE = "No model is used, so you decide."
 

@@ -168,7 +168,7 @@ def launch(command, native, args, env):
     directory = Path(args.state_dir).expanduser().resolve() / "workspaces" / digest(str(workspace))[:24]
     path = directory / "native-config.json"
     previous = loads(path.read_bytes()) if path.exists() else {}
-    from ..components.launching import resolve_settings, state_option
+    from ..components.launching import resolve_settings, state_option, watching_window
     from ...settings import load_settings
     from .native import load_session_settings, save_session_settings, session_directory
 
@@ -239,7 +239,7 @@ def launch(command, native, args, env):
         remember_root(args.state_dir, "opencode")
         started(config, "opencode status --watch" + option, *kept_settings(args))
         began = time.time()
-        with model_memory.holding(config):
+        with model_memory.holding(config), watching_window(directory):
             child = subprocess.Popen(command + ["--standalone"] + native, env=child_env, cwd=workspace)
             try:
                 return child.wait()

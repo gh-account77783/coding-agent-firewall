@@ -28,6 +28,7 @@ from .messages import (
     MIXED_AGENT_PROMPT,
     NEWER_MESSAGE,
     UNGUARDED_AGENT_DENIAL,
+    also_deletes,
     asked_by_rule,
     blocked_by_rule,
     declined,
@@ -45,11 +46,12 @@ from ...contracts import (
     loads,
     refusal_record,
 )
-from ...rules import Policy, matched_part, read_small
+from ...rules import Policy, matched_part, other_parts, read_small
 from ...state import Store
 from ...tool_effects import (
     AGENT_ASKING_TOOLS,
     AGENT_STOPPING_TOOLS,
+    action_command,
     delegation_contract,
     delegation_names,
     review_batch,
@@ -99,6 +101,9 @@ class Profile:
     late_turns: bool
     # Claude Code shows a message of the SessionStart hook inside the conversation.
     greets: bool
+    # The form of Claude Code starts at Decline, unless it has the switch "every time in this session": then a second
+    # Enter accepts. So after a no of the model the switch comes only once the user has said yes to the same action.
+    asks_twice: bool
 
 
 # Lifecycle events that carry no turn of their own.
@@ -127,6 +132,7 @@ CODEX = Profile(
     agent_prompts=False,
     late_turns=False,
     greets=False,
+    asks_twice=False,
 )
 CLAUDE = Profile(
     name="claude",
@@ -149,6 +155,7 @@ CLAUDE = Profile(
     agent_prompts=True,
     late_turns=True,
     greets=True,
+    asks_twice=True,
 )
 PROFILES = {profile.name: profile for profile in (CODEX, CLAUDE)}
 
@@ -594,17 +601,19 @@ class HookAdapter:
                 if isinstance(kind, str) and kind:
                     batch["agent_type"] = kind[:256]
             started = subagents.known(self.store, self.session)
+            more = outcome == "CONFIRM" and other_parts(rule, action, data["cwd"]) != []
+            # A rule that asks about one part of a command says nothing about the rest, so the model reads that too.
+            checked = outcome == "REVIEW" or (more and self.config.get("supervisor_provider") != "none")
             # What the model reads about the session, without this proposal. A rule decides without it.
-            history = self.store.supervisor_compact_history(self.session) if outcome == "REVIEW" else []
+            history = self.store.supervisor_compact_history(self.session) if checked else []
             self.store.event(self.session, "proposed", batch)
             if outcome == "DENY":
-                from ...permission_packs import rule_name
+                from ...permission_packs import instead_of, rule_name
 
                 record = {"batch": batch["id"], "reason": "deterministic DENY", "rule": rule_name(rule)}
                 self.store.event(self.session, "denied", record)
-                return self.decision(
-                    "PreToolUse", False, blocked_by_rule(record["rule"], matched_part(rule, action)[:200])
-                )
+                part = matched_part(rule, action)[:200]
+                return self.decision("PreToolUse", False, blocked_by_rule(record["rule"], part, instead_of(rule)))
             withheld = None
             if runs_elsewhere(action, self.profile.name):
                 withheld = UNGUARDED_AGENT_DENIAL  # No rule can allow work the firewall cannot see.
@@ -618,8 +627,8 @@ class HookAdapter:
                 return self.decision("PreToolUse", False, withheld)
         # No SQLite writer transaction spans model inference or operator waiting.
         reviewed = None
-        if outcome == "REVIEW":  # Only reviewed actions get an effect contract and model input.
-            reviewed = review_batch(batch, "responses", {}, [action])
+        if checked:  # Only reviewed actions get an effect contract and model input.
+            reviewed = review_batch({**batch, "rule_outcomes": ["REVIEW"]}, "responses", {}, [action])
             if action.name in self.profile.delegation:
                 contract = delegation_contract(action, self.profile.name, started)
                 if contract is not None:
@@ -671,6 +680,10 @@ class HookAdapter:
                 from ...permission_packs import rule_name
 
                 asked = {"rule": asked_by_rule(rule_name(rule), matched_part(rule, action)[:200])}
+                if more:
+                    asked.update(does_more=True, checked=checked, also=also_deletes(action_command(action)[0]))
+            if offered and self.profile.asks_twice and review.recommendation == "BLOCK":
+                offered = session_rules.approved_before(self.store, self.session, action, data["cwd"])
 
             pending = {
                 **batch,
@@ -686,6 +699,12 @@ class HookAdapter:
                 **asked,
                 **approval_feedback(review),
             }
+            from .approval_text import question
+            from .launching import window_of
+
+            pending["question"], pending["session_choice"] = question(
+                self.profile.name, pending, window_of(self.config)
+            )
             self.store.set_pending(self.session, pending)
             self.store.event(self.session, "waiting_for_user", {"batch": batch["id"]})
             self.store.check_storage(self.session)

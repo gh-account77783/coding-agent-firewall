@@ -11,6 +11,7 @@ from mcp import types
 from coding_agent_firewall_proxy.contracts import FirewallError, Review
 from coding_agent_firewall_proxy.harnesses.claude_code import hooks, launcher
 from coding_agent_firewall_proxy.harnesses.components import mcp_approval
+from coding_agent_firewall_proxy.harnesses.components.approval_text import action_summary, question
 from coding_agent_firewall_proxy.harnesses.components.native_hooks import CLAUDE, HOOK_TIMEOUT, SERVER_NAME, HookAdapter
 from coding_agent_firewall_proxy.state import Store
 
@@ -196,7 +197,7 @@ def test_one_step_form_maps_accept_decline_and_escape():
 
 def test_form_points_to_the_full_action_when_it_cannot_show_it(tmp_path):
     write = {"name": "Write", "arguments": {"file_path": str(tmp_path / "docs" / "a.md"), "content": "hello"}}
-    message = mcp_approval.claude_message({"workspace": str(tmp_path), "actions": [write]}, [write])
+    message = question("claude", {"workspace": str(tmp_path), "actions": [write]})[0]
     lines = message.splitlines()
     assert len(lines) == 3
     assert lines[0] == f"Run Write: {Path('docs/a.md')} (5 characters of content)?"
@@ -204,33 +205,33 @@ def test_form_points_to_the_full_action_when_it_cannot_show_it(tmp_path):
     assert lines[2].endswith("terminal: coding-agent-firewall pending") and len(lines[2]) < 76
     # Real backslashes stay readable; control characters are escaped, never sent raw to the terminal.
     windows = {"name": "Bash", "arguments": {"command": "type C:\\dir\\f.txt\x1b[31m"}}
-    assert mcp_approval.action_summary(windows) == ("Bash: type C:\\dir\\f.txt\\x1b[31m", True)
+    assert action_summary(windows) == ("Bash: type C:\\dir\\f.txt\\x1b[31m", True)
     long = {"name": "Bash", "arguments": {"command": "echo " + "x" * 400}}
-    text, complete = mcp_approval.action_summary(long)
+    text, complete = action_summary(long)
     assert text.endswith("x") and " ... " in text and len(text) < 120 and not complete
     script = {"name": "Bash", "arguments": {"command": "tail -5 a.txt\n" + "echo x > b.txt\n" * 40}}
-    first = mcp_approval.claude_message({"actions": [script]}, [script]).splitlines()[0]
-    codex = mcp_approval.codex_message({"actions": [script]}, [script])
+    first = question("claude", {"actions": [script]})[0].splitlines()[0]
+    codex = question("codex", {"actions": [script]})[0]
     assert "Read all of it in another terminal: coding-agent-firewall pending" in codex.splitlines()
     # Claude Code itself cuts a line wider than the terminal, so such a line needs the hint too.
     wide = {
         "name": "Bash",
-        "arguments": {"command": "git commit -m 'Add due dates to every todo and keep the old ones valid'"},
+        "arguments": {"command": "git commit -m 'Add due dates to every todo and keep the old ones valid, and more' --quiet"},
     }
-    assert mcp_approval.action_summary(wide)[1]
-    assert mcp_approval.claude_message({"actions": [wide]}, [wide]).endswith("coding-agent-firewall pending")
+    assert action_summary(wide)[1]
+    assert question("claude", {"actions": [wide]}, (60, 24))[0].endswith("coding-agent-firewall pending")
     assert first.startswith("Run Bash (part of 41 lines): tail -5 a.txt") and first.endswith("echo x > b.txt?")
     assert len(first) <= 74
     # What a "cd" into the project folder itself hides is shown instead; any other folder stays visible.
     push = {"name": "Bash", "arguments": {"command": f'cd "{tmp_path.as_posix()}" && git push origin main'}}
-    question = mcp_approval.claude_message({"workspace": str(tmp_path), "actions": [push]}, [push])
-    assert question.splitlines()[0] == "Run Bash: git push origin main?"
-    other = mcp_approval.claude_message({"workspace": str(tmp_path / "x"), "actions": [push]}, [push])
+    pushed = question("claude", {"workspace": str(tmp_path), "actions": [push]})[0]
+    assert pushed.splitlines()[0] == "Run Bash: git push origin main?"
+    other = question("claude", {"workspace": str(tmp_path / "x"), "actions": [push]})[0]
     assert other.splitlines()[0].startswith("Run Bash (part of ") and ": cd " in other.splitlines()[0]
     # A long project folder is not part of what is shown, so nothing of this path is hidden.
     deep = tmp_path / ("folder" * 20)
     write = {"name": "Write", "arguments": {"file_path": str(deep / "a.md"), "content": "hello"}}
-    first = mcp_approval.claude_message({"workspace": str(deep), "actions": [write]}, [write]).splitlines()[0]
+    first = question("claude", {"workspace": str(deep), "actions": [write]})[0].splitlines()[0]
     assert first == "Run Write: a.md (5 characters of content)?"
 
 
@@ -242,8 +243,8 @@ def test_codex_form_starts_with_the_same_headline():
         "reason": "Not requested.",
         "review_summary": "Supervisor recommendation: BLOCK\nRaw normalized PASS score: 0.010000 (gate > 0.92)",
     }
-    claude = mcp_approval.claude_message(saved, saved["actions"]).splitlines()
-    codex = mcp_approval.codex_message(saved, saved["actions"]).splitlines()
+    claude = question("claude", saved)[0].splitlines()
+    codex = question("codex", saved)[0].splitlines()
     assert codex[:2] == claude[:2]
     assert codex[2:] == ["Approve once = this one time. Deny or Esc = block it."]
 
@@ -473,10 +474,10 @@ def test_review_deadline_allows_up_to_180_seconds(setup, tmp_path, seconds, acce
 
 def test_a_question_about_an_mcp_tool_shows_its_input():
     note = {"name": "mcp__notes__add", "arguments": {"text": "buy milk\nand eggs", "urgent": True}}
-    assert mcp_approval.action_summary(note) == ('mcp__notes__add: text: "buy milk\\nand eggs", urgent: true', True)
-    assert mcp_approval.action_summary({"name": "worktree_list", "arguments": {}}) == ("worktree_list", True)
+    assert action_summary(note) == ('mcp__notes__add: text: "buy milk\\nand eggs", urgent: true', True)
+    assert action_summary({"name": "worktree_list", "arguments": {}}) == ("worktree_list", True)
     note["arguments"]["text"] = "x" * 300
-    assert not mcp_approval.action_summary(note)[1]
+    assert not action_summary(note)[1]
 
 
 def test_commands_name_a_folder_the_user_chose_for_the_records(tmp_path, monkeypatch):

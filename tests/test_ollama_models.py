@@ -89,7 +89,7 @@ def test_native_local_model_preserves_advice_without_score(label, version):
         assert "think" not in payload and "tools" not in payload
         assert payload["options"]["num_ctx"] == 16896
         assert review.recommendation == label and review.pass_score is None
-        assert not review.auto_pass and "probabilities" in review.confirmation_reason
+        assert not review.auto_pass and "gave no score" in review.confirmation_reason
         assert review.record()["auto_approval_eligible"] is False
 
     run_review(fixture, inspect)

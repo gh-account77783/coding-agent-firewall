@@ -9,6 +9,7 @@ import pytest
 
 from coding_agent_firewall_proxy.contracts import Review
 from coding_agent_firewall_proxy.harnesses.components import launching, mcp_approval, records
+from coding_agent_firewall_proxy.harnesses.components.approval_text import question
 from coding_agent_firewall_proxy.harnesses.components.hook_sessions import list_sessions
 from coding_agent_firewall_proxy.harnesses.components.live_view import Session as View
 from coding_agent_firewall_proxy.harnesses.components.locking import run_lock
@@ -19,15 +20,16 @@ from setup_helpers import LOCAL, REST, RULES, isolate, run_setup
 from test_subagent_hooks import BLOCK, Form, Reviewer, Session, allowed, harness  # noqa: F401 - pytest fixture
 
 TESTS = {"command": "npm test"}
+UNSURE = Review("PASS", "Fits the request.")
 
 
 @pytest.fixture
 def asking(harness):  # noqa: F811
-    """A session whose model says no to everything, so that only the user's own answers let anything run."""
+    """A session whose model gives no score, so that only the user's own answers let anything run."""
     name, config = harness
     config["launch"] = "first"
     form = Form("approved_session", *["denied"] * 9)
-    session = Session((name, config), Reviewer(BLOCK), form)
+    session = Session((name, config), Reviewer(UNSURE), form)
     session.form = form
     session.prompt("Run the tests until they pass.")
     yield session
@@ -114,14 +116,19 @@ def test_the_reviewer_sees_a_word_it_knows(asking):
     assert "session_rule" not in json.dumps(seen)
 
 
+def shown(saved, client, window=(80, 24)):
+    text, offered = question(client, saved, window)
+    return mcp_approval.approval_message({**saved, "question": text, "session_choice": offered}, client)
+
+
 def test_forms_offer_it_and_only_the_exact_answer_counts():
     from mcp_types import ElicitResult
 
     saved = {"actions": [{"name": "Bash", "arguments": TESTS}], "session_choice": True, "recommendation": "PASS"}
-    text, schema = mcp_approval.approval_message(saved, "claude")
+    text, schema = shown(saved, "claude")
     assert len(text.splitlines()) == 3 and all(len(line) <= 80 for line in text.splitlines())
     assert schema["properties"]["session"]["default"] is False and "required" not in schema
-    codex, choices = mcp_approval.approval_message(saved, "codex")
+    codex, choices = shown(saved, "codex")
     assert choices["properties"]["decision"]["enum"] == ["Deny", "Approve once", mcp_approval.SESSION_ANSWER]
     assert "until you close Codex" in codex
 

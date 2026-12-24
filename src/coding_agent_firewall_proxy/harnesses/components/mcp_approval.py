@@ -8,14 +8,13 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import textwrap
 
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.request_state import RequestStateSecurity
 from mcp_types import ElicitRequest, ElicitRequestFormParams, ElicitResult, InputRequiredResult
 from mcp_types.version import MODERN_PROTOCOL_VERSIONS
 
-from .approval_text import PENDING, action_summary as action_summary, clip, headline, short_question, verdict_line
+from .approval_text import question
 from .native_hooks import (
     APPROVAL_LIMIT,
     REVIEW_TOOL,
@@ -57,48 +56,13 @@ ONE_STEP_SESSION_SCHEMA = {
     "type": "object",
     "properties": {"session": {"type": "boolean", "title": "Every time in this session", "default": False}},
 }
-CHOICES = {
-    "codex": "Approve once = this one time. Deny or Esc = block it.",
-    "claude": "Accept = run once. Decline or Esc = deny.",
-}
-SESSION_CHOICES = {
-    "codex": "Every time = exactly this again, until you close Codex. Deny or Esc = block it.",
-    "claude": "Accept = run once, or every time if you switch that on. Decline = deny.",
-}
-# Claude Code shows three lines of a question and cuts each at the width of the window.
-CLAUDE_LINE = 74
-FULL_ACTION_HINT = f"Read all of it in another terminal: {PENDING}"
-
-
-def choices(saved, harness):
-    return (SESSION_CHOICES if saved.get("session_choice") is True else CHOICES)[harness]
-
-
-def claude_message(saved, actions):
-    """Exactly three lines: Claude Code shows only about three lines of a form message (the rest cannot be
-    expanded) and cuts each at the terminal width. A long reason goes on in the third line, unless that
-    must say where the whole action is; `pending` shows both in full."""
-    line, complete = headline(saved, actions, CLAUDE_LINE, sized=True)
-    if not complete:
-        return "\n".join([line, clip(verdict_line(saved), CLAUDE_LINE - 3), FULL_ACTION_HINT])
-    first, *rest = textwrap.wrap(verdict_line(saved, 2 * CLAUDE_LINE), CLAUDE_LINE)
-    return "\n".join([line, first, clip(" ".join(rest), CLAUDE_LINE - 3) or choices(saved, "claude")])
-
-
-def codex_message(saved, actions):
-    return "\n".join([*short_question(saved, actions), choices(saved, "codex")])
-
-
 INVALID_ANSWER = "Native approval returned an invalid answer; no action released."
 FORM_KEY = "approval"  # the single input request of a two-step approval
 
 
 def approval_message(saved, harness):
     """The form text and schema; the same for a direct form and a two-step approval."""
-    # Original wire envelopes stay in the journal; display each canonical action
-    # once, including its entire arguments, rather than duplicating file bodies.
-    actions = [{key: value for key, value in action.items() if key != "original"} for action in saved["actions"]]
-    message = (claude_message if harness == "claude" else codex_message)(saved, actions)
+    message = saved.get("question") or question(harness, {**saved, "session_choice": False})[0]
     if saved.get("session_choice") is True:
         return message, ONE_STEP_SESSION_SCHEMA if harness == "claude" else SESSION_SCHEMA
     return message, ONE_STEP_SCHEMA if harness == "claude" else CONFIRMATION_SCHEMA

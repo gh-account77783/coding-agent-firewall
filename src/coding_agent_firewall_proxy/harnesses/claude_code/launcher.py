@@ -240,7 +240,8 @@ def run(command, args, native_args, env, name, directory, workspace, manifest):
     began = time.time()
     try:
         with model_memory.holding(config):
-            return run_native(command + launch_arguments(settings_path, mcp_path) + native_args, env=env, cwd=workspace)
+            argv = command + launch_arguments(settings_path, mcp_path) + native_args
+            return run_native(argv, env=env, directory=directory, cwd=workspace)
     finally:
         _, journals, directory, manifest = finish_launch(directory, name, manifest)
         native = manifest.get("native_session")

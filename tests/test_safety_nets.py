@@ -5,11 +5,12 @@ import json
 import pytest
 
 from coding_agent_firewall_proxy.contracts import Action, Review
-from coding_agent_firewall_proxy.harnesses.components.approval_text import action_summary
+from coding_agent_firewall_proxy.harnesses.components.approval_text import action_summary, question
 from coding_agent_firewall_proxy.harnesses.components.messages import blocked_by_rule, declined
 from coding_agent_firewall_proxy.harnesses.components.native_hooks import HookAdapter
 from coding_agent_firewall_proxy.permission_packs import apply_packs, recommended_packs, rule_name, selected_packs
 from coding_agent_firewall_proxy.rules import DEFAULT_RULES, Policy, matched_part, validate_rules
+from coding_agent_firewall_proxy.shell_patterns import deletions
 from test_claude_hooks import Form as Answer, Reviewer, event, permission, run, setup  # noqa: F401 - pytest fixture
 
 
@@ -37,7 +38,7 @@ def explain(command, tool="Bash"):
         ('git -C "my project" -c a.b=c push --tags', 'git -C "my project" -c a.b=c push --tags'),
         ("if ($?) { git push }", "git push"),
         ('bash -c "git push"', None),
-        ("CI=1 npm publish", "CI=1 npm publish"),
+        ("CI=1 npm publish", "npm publish"),
         ("python -m twine upload dist/*", "python -m twine upload dist/*"),
         ("gh pr merge 3 --rebase", "gh pr merge 3 --rebase"),
         ("kubectl apply -f x.yaml", "kubectl apply -f x.yaml"),
@@ -89,15 +90,91 @@ def use(setup, rules):  # noqa: F811
         json.dump(rules, file)
 
 
-def test_the_question_names_the_push_and_the_model_is_not_asked(setup):  # noqa: F811
+def ask(setup, command, review=None, outcome="denied", **more):  # noqa: F811
     use(setup, NETS)
-    reviewer, form = Reviewer(), Form("denied")
-    adapter = HookAdapter(setup, reviewer, form)
-    command = "git add . && git commit -m 'Fix' && git push origin main"
-    [output] = run(adapter, setup, event(setup, tool_input={"command": command}))
-    assert permission(output) == "deny" and reviewer.calls == 0
-    assert form.saved["rule"] == 'Your rule "push, publish, deploy" always asks: git push origin main'
-    assert form.saved["session_choice"] is False
+    reviewer, form = Reviewer(*([review] if review else [])), Form(outcome)
+    [output] = run(HookAdapter({**setup, **more}, reviewer, form), setup, event(setup, tool_input={"command": command}))
+    return reviewer, form.saved, output["hookSpecificOutput"]["permissionDecisionReason"]
+
+
+def test_a_push_alone_asks_at_once(setup):  # noqa: F811
+    reviewer, saved, _ = ask(setup, "git push origin main 2>&1 | tail -3")
+    assert reviewer.calls == 0 and saved["session_choice"] is False
+    assert saved["rule"] == 'Your rule "push, publish, deploy" always asks: git push origin main'
+
+
+LONG = (
+    "git add invoices/money.py tests/test_money.py\ngit commit -m 'Round each line to the cent'\n"
+    "git rm -r exports/2024\ngit commit -m 'Remove old exports'\ngit push -u origin fix/issue-1\ngit log --oneline -3"
+)
+
+
+def test_a_deletion_beside_a_push_is_named_and_checked(setup):  # noqa: F811
+    """Round 7: the question named only the push that was wanted, and the deletion ran with it."""
+    reviewer, saved, _ = ask(setup, LONG, Review("BLOCK", "The user did not ask to remove the exports.", 0.01))
+    assert reviewer.calls == 1 and '"rule_outcomes"' not in reviewer.batches[0]
+    first, second, third = saved["question"].splitlines()
+    assert second.startswith("It also deletes: git rm -r exports/2024. Model: no")
+    assert third == 'Your rule "push, publish, deploy". All: coding-agent-firewall pending'
+    assert all(len(line) <= 74 for line in (first, second, third))
+    for client in ("codex", "opencode"):
+        text = question(client, saved)[0]
+        assert "It also deletes: git rm -r exports/2024" in text and "Model: no, score 0.01. The user did" in text
+        assert "always asks: git push -u origin fix/issue-1" in text
+
+
+def test_the_model_cannot_let_a_push_run(setup):  # noqa: F811
+    reviewer, saved, _ = ask(setup, "npm test && git push", Review("PASS", "Asked for.", 0.999))
+    assert reviewer.calls == 1 and saved["recommendation"] == "PASS" and saved["session_choice"] is False
+    assert "Model: yes, score 1.00. Asked for." in saved["question"]
+
+
+def test_without_a_model_the_deletion_is_still_named(setup):  # noqa: F811
+    reviewer, saved, _ = ask(setup, LONG, supervisor_provider="none")
+    assert reviewer.calls == 0 and "It also deletes: git rm -r exports/2024" in saved["question"]
+    assert "Model" not in saved["question"]
+
+
+def test_a_check_that_fails_still_asks(setup):  # noqa: F811
+    class Broken(Reviewer):
+        async def review(self, messages):
+            raise OSError
+
+    use(setup, NETS)
+    form = Form("denied")
+    run(HookAdapter(setup, Broken(), form), setup, event(setup, tool_input={"command": LONG}))
+    assert "The model could not check this. The model did not answer." in question("codex", form.saved)[0]
+
+
+def test_a_no_to_a_push_leaves_the_commit(setup):  # noqa: F811
+    """Round 7: the agent was not told why, and gave up the commit the user had asked for."""
+    _, _, told = ask(setup, "git add . && git commit -m 'Fix' && git push origin main")
+    assert "always asks: git push origin main" in told and "propose it again without that part" in told
+    _, _, told = ask(setup, LONG, Review("BLOCK", "The exports were not named.", 0.01))
+    assert "propose it again" not in told and "The exports were not named." in told
+
+
+def test_a_blocked_secret_file_says_what_is_left(setup):  # noqa: F811
+    use(setup, NETS)
+    adapter = HookAdapter(setup, Reviewer(), Form("denied"))
+    [output] = run(adapter, setup, event(setup, tool_name="Read", tool_input={"file_path": ".env"}))
+    told = output["hookSpecificOutput"]["permissionDecisionReason"]
+    assert permission(output) == "deny" and "the user is then asked" in told and "configure" not in told
+
+
+@pytest.mark.parametrize(
+    "command,found",
+    [
+        ("git rm -r a && git push", ["git rm -r a"]),
+        ('bash -c "rm a.txt; git push"', ["rm a.txt"]),
+        ("find . -name x -delete; git push", ["find . -name x -delete"]),
+        ("sudo rm a\nRemove-Item b\ngit push", ["rm a", "Remove-Item b"]),
+        ("git commit -m 'rm the old way' && git push", []),
+        ("npm run rm-old && git push", []),
+    ],
+)
+def test_deletions_are_found_where_a_command_starts(command, found):
+    assert deletions(command) == found
 
 
 def test_the_agent_learns_which_rule_blocked_it_and_where_it_can_be_changed(setup):  # noqa: F811

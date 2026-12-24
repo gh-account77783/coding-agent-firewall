@@ -108,7 +108,9 @@ def last_action():
     rows = list(session.rows(own))
     outcome, why = (rows[-1][1], rows[-1][3]) if rows else ("not decided", "")
     outcome = "you were asked, and nobody answered" if outcome == "asks you" else outcome
-    reason = next((event["data"].get("reason") for event in own if event["kind"] == "review"), "")
+    review = next((event["data"] for event in own if event["kind"] == "review"), {})
+    said = review.get("recommendation") is not None  # Otherwise a rule or the firewall itself gave the reason.
+    reason = str(review.get("reason") or "") if said else ""
     clock = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(action["created"]))
     actions = [{key: value for key, value in one.items() if key != "original"} for one in action["data"]["actions"]]
     return [

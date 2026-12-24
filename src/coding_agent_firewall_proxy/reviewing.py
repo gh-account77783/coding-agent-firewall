@@ -1,15 +1,18 @@
 """Transport-independent preparation, scoring and audit of proposed actions."""
 
 import asyncio
+from dataclasses import replace
 
-from .contracts import ASK_MODE_NOTE, NO_MODEL_NOTE, FirewallError, Review
-
-
-RULE_CONFIRMATION_NOTE = "Operator rules require confirmation for this tool."
+from .contracts import ASK_MODE_NOTE, NO_MODEL_NOTE, RULE_CONFIRMATION_NOTE, FirewallError, Review
 
 
-def rule_confirmation() -> Review:
-    """A matching "confirm" (always ask me) rule: the human decides; no model review."""
+def rule_confirmation(checked: Review | None = None) -> Review:
+    """A matching "confirm" (always ask me) rule: the human decides. ``checked`` is what the model said about a command
+    that does more than the part the rule is about; it is shown, and it never releases anything."""
+    if checked is not None:
+        return replace(
+            checked, auto_approval_eligible=False, trusted_unscored=False, approval_note=RULE_CONFIRMATION_NOTE
+        )
     return Review(
         None,
         "Your rules require you to approve this tool (Always ask me). It was not sent to model review.",
@@ -41,7 +44,7 @@ def approval_feedback(review):
     )
     recommendation = (
         "NOT REVIEWED (your rule)"
-        if review.approval_note == RULE_CONFIRMATION_NOTE
+        if review.approval_note == RULE_CONFIRMATION_NOTE and review.recommendation is None
         else "NOT REVIEWED (no model)"
         if review.approval_note == NO_MODEL_NOTE
         else (review.recommendation or "UNAVAILABLE")
@@ -57,12 +60,19 @@ class ReviewService:
     async def judge(self, session, outcome, batch_id, policy, history, reviewed, *, timeout):
         """The review step every harness shares, after rules and before any approval form.
 
-        CONFIRM asks the human without a model. REVIEW sends tools outside the known effect
+        CONFIRM asks the human without a model, unless ``reviewed`` is given: then the command does more than the rule
+        is about, and the human also reads what the model says about it. REVIEW sends tools outside the known effect
         contracts to the human, and otherwise runs the reviewer within the deadline; a
         timeout or a connection failure also asks the human. ALLOW returns None.
         """
         if outcome == "CONFIRM":
-            review = rule_confirmation()
+            checked = None
+            if reviewed is not None:
+                try:
+                    checked = await asyncio.wait_for(self.opinion(session, policy, history, reviewed), timeout)
+                except (asyncio.TimeoutError, OSError):
+                    checked = Review(None, "The model did not answer.")
+            review = rule_confirmation(checked)
             self.record_review(session, batch_id, review, source="rules_confirm")
             return review
         if outcome != "REVIEW":
@@ -88,6 +98,9 @@ class ReviewService:
             review = Review(None, f"Reviewer unavailable ({type(exc).__name__}); no automatic approval.")
             self.record_review(session, batch_id, review, source="supervisor")
         return review
+
+    async def opinion(self, session, policy, history, reviewed):
+        return await self.supervisor.review(await self.context_messages(session, policy, history, reviewed))
 
     async def context_messages(self, session, policy, history, batch):
         from .supervisor import messages_for  # It loads the HTTP client, which deciding by rules never needs.
