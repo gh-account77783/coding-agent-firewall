@@ -261,7 +261,9 @@ question names what the command deletes. A script or alias that pushes is not re
 checks it like any other command.
 
 **After you decline,** the agent is told that you said no, what the check had objected to, and which of
-your rules asked. If you only said no to a push, it can still make the commit.
+your rules asked. If you only said no to a push, it can still make the commit. If the command you declined also
+deleted something and the agent tries the same deletion again before your next message, you are asked once
+more, whatever the model says. A deletion inside a script is not recognized.
 
 **To find a conversation again,** run `coding-agent-firewall claude resume` or `coding-agent-firewall codex resume`.
 The list shows the first words of each conversation and when it was last used for work.
