@@ -8,12 +8,13 @@ import time
 import uuid
 from pathlib import Path
 
-from ..components import session_rules, subagents
+from ..components import declined_deletions, session_rules, subagents
 from ..components.approval_text import question
 from ..components.messages import (
     NEWER_MESSAGE,
     UNGUARDED_AGENT_DENIAL,
     also_deletes,
+    asked_again,
     asked_by_rule,
     blocked_by_rule,
     declined,
@@ -373,6 +374,10 @@ class NativeAdapter:
                 task = subagents.earlier_task(self.store, self.session, agent["id"], user["seq"], "opencode")
             if task is not None and outcome == "ALLOW" and source != "script" and not subagents.only_looks(action):
                 outcome = "REVIEW"  # A newer message may have ended this work, which only a check can see.
+            again = []
+            if outcome == "REVIEW":
+                again = declined_deletions.come_back(self.store, self.session, action, folder, user["seq"])
+                outcome, offered = ("CONFIRM", False) if again else (outcome, offered)
             batch = {
                 "id": uuid.uuid4().hex,
                 "actions": [action.record()],
@@ -385,7 +390,7 @@ class NativeAdapter:
                 batch.update({"agent_id": agent["id"], **({"agent_type": agent["type"]} if agent["type"] else {})})
             self.store.event(self.session, "proposed", batch)
             reason, told, named = None, None, {}
-            if outcome in ("DENY", "CONFIRM"):
+            if outcome in ("DENY", "CONFIRM") and not again:
                 from ...permission_packs import instead_of, rule_name
 
                 named, part = {"rule": rule_name(rule)}, matched_part(rule, action)[:200]
@@ -405,7 +410,10 @@ class NativeAdapter:
         if outcome == "ALLOW":
             return self.conclude(event, action, batch, None, source=source), None
         asked, checked = {}, outcome == "REVIEW"
-        if outcome == "CONFIRM":
+        if again:
+            checked = self.config.get("supervisor_provider") != "none"
+            asked = {**asked_again(again), "checked": checked}
+        elif outcome == "CONFIRM":
             asked = {"rule": asked_by_rule(named["rule"], part)}
             if other_parts(rule, action, self.config["workspace"]) != []:
                 # A rule that asks about one part of a command says nothing about the rest, so the model reads that too.

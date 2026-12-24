@@ -152,21 +152,34 @@ def also_deletes(command):
     return "It also deletes: " + "; ".join(found) if found else ""
 
 
+def asked_again(found):
+    """The question about a deletion that was already in a command the user declined."""
+    return {
+        "rule": "You declined a command like this",
+        "does_more": True,
+        "also": "It still deletes: " + "; ".join(found),
+        "asked_again": True,
+    }
+
+
 def declined(saved):
     """What the agent reads after the user's no. It learns what the check had objected to, so it need not guess."""
-    if (
-        saved.get("rule")
-        and saved.get("does_more")
-        and saved.get("recommendation") != "BLOCK"
-        and not saved.get("also")
-    ):
+    reason = " ".join(str(saved.get("reason") or "").split())
+    said = f' The check had objected: "{reason[:400]}"' if saved.get("recommendation") == "BLOCK" and reason else ""
+    if saved.get("also"):
+        rule = "" if saved.get("asked_again") else f" The question came because of this: {saved['rule']}."
+        return (
+            "The user said no to this whole command, in the firewall's question, so nothing of it ran. The firewall "
+            f"does not know which part the user did not want.{rule} {saved['also']}.{said} "
+            f"Do not assume that the user still wants it: leave it out, or ask the user. If you propose "
+            "the same deletion again, the user is asked again."
+        )
+    if saved.get("rule") and saved.get("does_more") and saved.get("recommendation") != "BLOCK":
         return (
             f"The user said no in the firewall's question, so nothing of this command ran. {saved['rule']}. "
             "The user was asked because of that part. Leave it out unless the user asks for it. If the rest is still "
             "part of the task, propose it again without that part; it is checked on its own."
         )
-    reason = " ".join(str(saved.get("reason") or "").split())
-    said = f' The check had objected: "{reason[:400]}"' if saved.get("recommendation") == "BLOCK" and reason else ""
     return (
         "The user said no to exactly this action, in the firewall's question. It did not run."
         + (f" {saved['rule']}." if saved.get("rule") else "")

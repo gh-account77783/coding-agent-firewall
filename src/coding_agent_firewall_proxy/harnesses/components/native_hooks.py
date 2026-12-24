@@ -23,12 +23,13 @@ import time
 import uuid
 import weakref
 
-from . import session_rules, subagents
+from . import declined_deletions, session_rules, subagents
 from .messages import (
     MIXED_AGENT_PROMPT,
     NEWER_MESSAGE,
     UNGUARDED_AGENT_DENIAL,
     also_deletes,
+    asked_again,
     asked_by_rule,
     blocked_by_rule,
     declined,
@@ -576,6 +577,10 @@ class HookAdapter:
                 task = subagents.earlier_task(self.store, self.session, agent, user["seq"], self.profile.name)
             if task is not None and outcome == "ALLOW" and not subagents.only_looks(action):
                 outcome = "REVIEW"  # A newer message may have ended this work, which only a check can see.
+            again = []
+            if outcome == "REVIEW":
+                again = declined_deletions.come_back(self.store, self.session, action, data["cwd"], user["seq"])
+                outcome = "CONFIRM" if again else outcome
             if outcome in ("REVIEW", "CONFIRM") and any(
                 e["seq"] > user["seq"] and e["kind"] == "canceled" and e["data"].get("reason") in CancelReason.ENDS_TURN
                 for e in journal
@@ -601,7 +606,7 @@ class HookAdapter:
                 if isinstance(kind, str) and kind:
                     batch["agent_type"] = kind[:256]
             started = subagents.known(self.store, self.session)
-            more = outcome == "CONFIRM" and other_parts(rule, action, data["cwd"]) != []
+            more = bool(again) or (outcome == "CONFIRM" and other_parts(rule, action, data["cwd"]) != [])
             # A rule that asks about one part of a command says nothing about the rest, so the model reads that too.
             checked = outcome == "REVIEW" or (more and self.config.get("supervisor_provider") != "none")
             # What the model reads about the session, without this proposal. A rule decides without it.
@@ -676,7 +681,9 @@ class HookAdapter:
             from ...reviewing import approval_feedback
 
             asked = {}
-            if outcome == "CONFIRM":
+            if again:
+                asked, offered = {**asked_again(again), "checked": checked}, False
+            elif outcome == "CONFIRM":
                 from ...permission_packs import rule_name
 
                 asked = {"rule": asked_by_rule(rule_name(rule), matched_part(rule, action)[:200])}
