@@ -148,6 +148,10 @@ _DELETION = re.compile(
 )
 
 
+def deletions_at(command: str) -> list[tuple[int, str]]:
+    """The parts of a command that delete something, as far as their names say so, and where each starts."""
+    return [(hit.start("command"), hit["command"].strip(" )}`\"'")) for hit in _DELETION.finditer(command)]
+
+
 def deletions(command: str) -> list[str]:
-    """The parts of a command that delete something, as far as their names say so. For showing only."""
-    return [hit["command"].strip(" )}`\"'") for hit in _DELETION.finditer(command)]
+    return [text for _, text in deletions_at(command)]
