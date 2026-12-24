@@ -398,7 +398,7 @@ _ONLY_CUTS = re.compile(r"(?:\s*2>&1)?(?:\s*\|\s*(?:tail|head)(?:\s+(?:-n\s*)?-?
 
 def other_parts(rule: dict, action: Action, workspace: str | None = None) -> list[str] | None:
     """The other commands in a line of which a pattern rule names one part, in their order; empty when that part is
-    all. None when it cannot be told apart: something is run inside of something else, or quotes contain separators.
+    all. None when it cannot be told apart: something is run inside of something else, or the command is long.
 
     Only for whether the model is asked too, and for the text of the question. It never decides that an action runs."""
     found = action_command(action)
@@ -411,7 +411,8 @@ def other_parts(rule: dict, action: Action, workspace: str | None = None) -> lis
         pattern = _compiled(rule["command"]["pattern"])
         others = [part for part in parts if not pattern.search(part)]
         return others or None  # Each part alone is one the rule asks about, such as two pushes.
-    return None if re.search(r"\$\(|`|[<>]\(|[{}]", text) else []
+    # A long command does not fit into a question, so nobody could see what else it does.
+    return None if len(text) > 200 or re.search(r"\$\(|`|[<>]\(|[{}]", text) else []
 
 
 def without_cd(text: str, workspace: str) -> str:
