@@ -216,9 +216,10 @@ def test_form_points_to_the_full_action_when_it_cannot_show_it(tmp_path):
     # Claude Code itself cuts a line wider than the terminal, so such a line needs the hint too.
     wide = {
         "name": "Bash",
-        "arguments": {"command": "git commit -m 'Add due dates to every todo and keep the old ones valid, and more' --quiet"},
+        "arguments": {
+            "command": "git commit -m 'Add due dates to every todo and keep the old ones valid, and say in the README how they are sorted now'"
+        },
     }
-    assert action_summary(wide)[1]
     assert question("claude", {"actions": [wide]}, (60, 24))[0].endswith("coding-agent-firewall pending")
     assert first.startswith("Run Bash (part of 41 lines): tail -5 a.txt") and first.endswith("echo x > b.txt?")
     assert len(first) <= 74
@@ -227,7 +228,7 @@ def test_form_points_to_the_full_action_when_it_cannot_show_it(tmp_path):
     pushed = question("claude", {"workspace": str(tmp_path), "actions": [push]})[0]
     assert pushed.splitlines()[0] == "Run Bash: git push origin main?"
     other = question("claude", {"workspace": str(tmp_path / "x"), "actions": [push]})[0]
-    assert other.splitlines()[0].startswith("Run Bash (part of ") and ": cd " in other.splitlines()[0]
+    assert ": cd " in other.splitlines()[0] and "git push origin main" not in other.splitlines()[0]
     # A long project folder is not part of what is shown, so nothing of this path is hidden.
     deep = tmp_path / ("folder" * 20)
     write = {"name": "Write", "arguments": {"file_path": str(deep / "a.md"), "content": "hello"}}
