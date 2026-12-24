@@ -280,6 +280,65 @@ class _List:
         return [Window(FormattedTextControl(fragments), height=height, always_hide_cursor=True)]
 
 
+class _Page:
+    """A text that scrolls when it is longer than the window. ``fragments`` end in a line break each."""
+
+    def __init__(self, fragments, least=1):
+        self.line, self.last = 0, sum(text.count("\n") for _, text in fragments) - 1
+        if fragments and fragments[-1][1].endswith("\n"):  # No empty line at the end.
+            fragments = [*fragments[:-1], (fragments[-1][0], fragments[-1][1][:-1])]
+        # The window follows its cursor, which is never drawn.
+        self.window = Window(
+            FormattedTextControl(
+                fragments, focusable=True, show_cursor=False, get_cursor_position=lambda: Point(0, self.line)
+            ),
+            height=Dimension(min=min(least, self.last + 1), preferred=self.last + 1, max=self.last + 1),
+            always_hide_cursor=True,
+        )
+
+    def move(self, by):
+        info = self.window.render_info
+        if info is None:
+            return
+        edge = info.last_visible_line() if by > 0 else info.first_visible_line()
+        self.line = min(self.last, max(0, edge + by))
+
+    def turn(self, event):
+        info = self.window.render_info
+        size = max(1, info.window_height - 1) if info else 1
+        self.move(-size if event.key_sequence[0].key == "pageup" else size)
+
+    def hidden(self):
+        info = self.window.render_info
+        if info is None:
+            return ""
+        return _more(info.first_visible_line(), self.last - info.last_visible_line())
+
+
+class _Above:
+    """What stands above a list. In a small window it scrolls, and says how much of it is not to be seen."""
+
+    def __init__(self, screen, listing, bindings):
+        self.page, self.listing = _Page(_header(screen), least=2), listing
+        bindings.add("pageup")(self.page.turn)
+        bindings.add("pagedown")(self.page.turn)
+        hint = FormattedTextControl(
+            lambda: [
+                ("class:accent", f"{MARGIN}{self.page.hidden()}   PgUp/PgDn shows it" if self.page.hidden() else "")
+            ]
+        )
+        self.windows = [
+            self.page.window,
+            ConditionalContainer(
+                Window(hint, height=1, always_hide_cursor=True), Condition(lambda: bool(self.page.hidden()))
+            ),
+            Window(height=Dimension(min=0, preferred=1, max=1)),
+        ]
+
+    def hidden(self):
+        return self.page.hidden(), self.listing.hidden()
+
+
 def menu(screen, options, current=None):
     """Choose one option. Without a current value nothing is chosen until the user moves to an option."""
     options = list(options)
@@ -319,16 +378,17 @@ def menu(screen, options, current=None):
         else:
             event.app.exit(result=values[listing.index])
 
+    above = _Above(screen, listing, bindings)
     body = HSplit(
         [
-            _text_window(_header(screen)),
+            *above.windows,
             *listing.windows(),
             *listing.detail_window(),
             _message_window(message),
             _footer(screen, "↑↓ move", "Enter choose", gap=any(option.detail for option in options)),
         ]
     )
-    return _run(body, bindings, screen, listing=listing)
+    return _run(body, bindings, screen, listing=above)
 
 
 def ticks(screen, options, ticked):
@@ -358,15 +418,16 @@ def ticks(screen, options, ticked):
     def accept(event):
         event.app.exit(result=[option.value for option in options if option.value in ticked])
 
+    above = _Above(screen, listing, bindings)
     body = HSplit(
         [
-            _text_window(_header(screen)),
+            *above.windows,
             *listing.windows(),
             *listing.detail_window(),
             _footer(screen, "↑↓ move", "Space tick or untick", "Enter continue"),
         ]
     )
-    return _run(body, bindings, screen, listing=listing)
+    return _run(body, bindings, screen, listing=above)
 
 
 def text(screen, value="", *, check=None, path=False, secret=False):
@@ -410,53 +471,17 @@ def text(screen, value="", *, check=None, path=False, secret=False):
     return _run(body, bindings, screen, focus=field)
 
 
-class _Page:
-    """A text that scrolls when it is longer than the window."""
-
-    def __init__(self, text):
-        self.line = 0
-        # The window follows its cursor, which is never drawn.
-        self.window = Window(
-            FormattedTextControl(
-                [("", MARGIN + line + "\n") for line in text[:-1]] + [("", MARGIN + line) for line in text[-1:]],
-                focusable=True,
-                show_cursor=False,
-                get_cursor_position=lambda: Point(0, self.line),
-            ),
-            height=Dimension(min=1, preferred=len(text), max=len(text)),
-            always_hide_cursor=True,
-        )
-        self.last = len(text) - 1
-
-    def move(self, by):
-        info = self.window.render_info
-        if info is None:
-            return
-        edge = info.last_visible_line() if by > 0 else info.first_visible_line()
-        self.line = min(self.last, max(0, edge + by))
-
-    def hidden(self):
-        info = self.window.render_info
-        if info is None:
-            return ""
-        return _more(info.first_visible_line(), self.last - info.last_visible_line())
-
-
 def reader(screen, text):
     """Show all of a text, with scrolling where it does not fit. Enter and Esc both return."""
-    page, bindings = _Page(text), KeyBindings()
+    page, bindings = _Page([("", MARGIN + line + "\n") for line in text]), KeyBindings()
 
     @bindings.add("up")
     @bindings.add("down")
     def scroll(event):
         page.move(-1 if event.key_sequence[0].key == "up" else 1)
 
-    @bindings.add("pageup")
-    @bindings.add("pagedown")
-    def turn(event):
-        info = page.window.render_info
-        size = max(1, info.window_height - 1) if info else 1
-        page.move(-size if event.key_sequence[0].key == "pageup" else size)
+    bindings.add("pageup")(page.turn)
+    bindings.add("pagedown")(page.turn)
 
     @bindings.add("enter")
     def done(event):
