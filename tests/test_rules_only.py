@@ -9,7 +9,7 @@ import pytest
 
 from coding_agent_firewall_proxy import model_memory, settings
 from coding_agent_firewall_proxy.harnesses.components import live_view, messages
-from coding_agent_firewall_proxy.harnesses.components.approval_text import verdict_line
+from coding_agent_firewall_proxy.harnesses.components.approval_text import verdict_lines
 from coding_agent_firewall_proxy.harnesses.components.native_hooks import callback, load_config
 from coding_agent_firewall_proxy.harnesses.components.session_summary import summary
 from coding_agent_firewall_proxy.harnesses.opencode import bridge
@@ -52,7 +52,7 @@ def test_what_no_rule_covers_is_asked_without_a_model(setup, no_network, answer)
         assert not allowed(await callback(config, "PreToolUse", blocked, confirm=confirm)) and len(asked) == 1
 
     asyncio.run(session())
-    assert verdict_line(asked[0]) == "Your rules leave this to you."
+    assert verdict_lines(asked[0])[0] == "Your rules leave this to you."
     journal = Path(config["directory"]) / "sessions.sqlite3"
     events = Store.inspect_session(journal, config["session"], event_limit=100)["events"]
     rows = [row[1:] for row in live_view.Session(config["workspace"]).rows(events)]

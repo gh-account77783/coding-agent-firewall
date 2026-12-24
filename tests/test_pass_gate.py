@@ -8,7 +8,7 @@ import pytest
 from coding_agent_firewall_proxy import onboarding, settings
 from coding_agent_firewall_proxy.contracts import PASS_THRESHOLD, FirewallError, Review, pass_gate
 from coding_agent_firewall_proxy.harnesses.codex.hook_adapter import HookAdapter
-from coding_agent_firewall_proxy.harnesses.components.approval_text import verdict_line
+from coding_agent_firewall_proxy.harnesses.components.approval_text import verdict_lines
 from coding_agent_firewall_proxy.reviewers import factory
 from coding_agent_firewall_proxy.reviewers.advisory import CompatibilityError
 from coding_agent_firewall_proxy.reviewing import approval_feedback
@@ -132,7 +132,7 @@ def test_approval_text_shows_the_gate_in_force():
     review = Review("PASS", "Needs a human", 0.83, threshold=0.85)
     summary = approval_feedback(review)
     assert "gate > 0.85" in summary["review_summary"] and "0.85" in summary["confirmation_cause"]
-    line = verdict_line({**summary, "recommendation": "PASS"})
+    line = verdict_lines({**summary, "recommendation": "PASS"})[0]
     assert "above 0.85" in line
 
 

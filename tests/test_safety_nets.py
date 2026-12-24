@@ -124,6 +124,13 @@ def test_a_deletion_beside_a_push_is_named_and_checked(setup):  # noqa: F811
         assert "always asks: git push -u origin fix/issue-1" in text
 
 
+def test_a_long_deletion_does_not_hide_the_answer(setup):  # noqa: F811
+    command = "rm " + " ".join(f"exports/2024/{month}.csv" for month in range(12)) + " && git push"
+    _, saved, _ = ask(setup, command, Review("BLOCK", "Not asked for.", 0.01))
+    second = saved["question"].splitlines()[1]
+    assert second.startswith("It also deletes: rm exports/2024/0.csv") and "Model: no" in second and len(second) <= 74
+
+
 def test_the_model_cannot_let_a_push_run(setup):  # noqa: F811
     reviewer, saved, _ = ask(setup, "npm test && git push", Review("PASS", "Asked for.", 0.999))
     assert reviewer.calls == 1 and saved["recommendation"] == "PASS" and saved["session_choice"] is False

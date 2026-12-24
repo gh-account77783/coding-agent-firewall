@@ -152,11 +152,6 @@ def verdict_lines(saved, limit=REASON_LIMIT):
     return [model_answer(saved, limit, cause)]
 
 
-def verdict_line(saved, limit=REASON_LIMIT):
-    """The same in one line."""
-    return " ".join(line if line[-1:] in ".!?" else line + "." for line in verdict_lines(saved, limit))
-
-
 def agent_label(saved):
     """Marks an action a subagent proposed, so the human knows who is asking."""
     if not saved.get("agent_id"):
@@ -247,6 +242,8 @@ def claude_question(saved, actions, window=(80, 24)):
     verdict = verdict_lines(saved, 2 * width)
     if len(verdict) > 1:  # An always-ask rule about one part of a command that does more.
         rule, *rest = verdict
+        if len(rest) > 1:  # However much is deleted, the model's answer behind it stays visible.
+            rest[0] = clip(rest[0], width - 24)
         rest = clip(" ".join(part if part[-1:] in ".!?" else part + "." for part in rest), width - 3)
         return [
             line,
