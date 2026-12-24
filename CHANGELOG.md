@@ -4,6 +4,41 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.3] - 2026-12-24
+
+You see what you approve: fixes for questions that hid something, found in a long trial of 0.3.2.
+
+### Fixed
+
+- **A question about a push no longer hides the rest of the command.** With the pack "git push, publishing a
+  package, deploying", a command that also deleted files asked only about the push, and the model did not check
+  it. Now the model checks the whole command, and the question names what is deleted. The same holds for the pack for secret
+  files and for "always ask" rules of your own. A push alone still asks at once.
+- **"Every time in this session" can no longer be chosen without seeing it.** In a small OpenCode window it was out of
+  sight, but could be selected. Questions are now made for the size of your window, and this answer is offered
+  only when the whole action can be read.
+- **More ways to push or publish are recognized,** such as `git.exe push`, `pnpm -r publish`,
+  `npm --workspace a publish`, and a push behind `sudo -E`, `npx`, `powershell -Command` or `cmd /c`.
+- **After you decline a push, the agent still makes the commit.** It is told which part of the command your rule asked about.
+- An agent that may not open `.env` with its file tools is told that a shell command would ask you. Before, a
+  task such as "write a `.env.example`" was a dead end.
+- `pending` no longer says "The model wrote" when a rule decided.
+- `doctor` no longer calls an online model ok before it has been tested.
+- In a small window, setup says how much of a page is cut off, and Page Up and Page Down scroll it.
+
+### Changed
+
+- `git push --help`, `git push --dry-run` and a publish with a plain `--dry-run` no longer always ask; the model checks them.
+- Commands that name a secret file but cannot show what is in it, such as `ls .env`, `git check-ignore .env`, adding it
+  to `.gitignore` or a commit message about it, are checked by the model and no longer always ask.
+- In Claude Code, a question after a "no" of the model starts at Decline. The switch "Every time in this session" comes
+  once you have accepted the same action before.
+- The list of conversations to resume shows the first words of each and the time of the last work.
+  `claude -- --continue` says which conversation opens, and when a newer one without the firewall exists.
+- "Response lacks comparable PASS/BLOCK label probabilities" now reads "The model gave no score, so you decide."
+
+If you ticked these packs in an earlier version, you get the new rules without doing anything.
+
 ## [0.3.2] - 2026-12-23
 
 It fits the way you work: fixes for what got in the way of a whole working day with 0.3.1.
