@@ -23,7 +23,7 @@ SUMMARY_LIMIT = 100
 REASON_LIMIT = 120
 # Codex and OpenCode: the lines of the window that a question cannot use (its frame, the keys, what stays above it), and
 # the columns. Seen in Codex 0.177 and OpenCode 2.2.5 at 60x20, 80x24 and 110x36.
-TAKEN = {"codex": (9, 6), "opencode": (9, 9)}
+TAKEN = {"codex": (9, 6), "opencode": (10, 10)}
 PENDING = "coding-agent-firewall pending"
 KEY_ARGUMENTS = ("command", "cmd", "file_path", "filePath", "path", "url", "query", "prompt", "pattern")
 PATH_ARGUMENTS = ("file_path", "filePath", "path")
