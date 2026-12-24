@@ -13,7 +13,8 @@ You see what you approve: fixes for questions that hid something, found in a lon
 - **A question about a push no longer hides the rest of the command.** With the pack "git push, publishing a
   package, deploying", a command that also deleted files asked only about the push, and the model did not check
   it. Now the model checks the whole command, and the question names what is deleted. The same holds for the pack for secret
-  files and for "always ask" rules of your own. A push alone still asks at once.
+  files and for "always ask" rules of your own. A push alone still asks at once; otherwise the question waits at most 30
+  seconds for the model.
 - **"Every time in this session" can no longer be chosen without seeing it.** In a small OpenCode window it was out of
   sight, but could be selected. Questions are now made for the size of your window, and this answer is offered
   only when the whole action can be read.

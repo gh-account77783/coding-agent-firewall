@@ -6,6 +6,10 @@ from dataclasses import replace
 from .contracts import ASK_MODE_NOTE, NO_MODEL_NOTE, RULE_CONFIRMATION_NOTE, FirewallError, Review
 
 
+# The user is asked in any case, so an opinion about the rest of a command is not worth a long wait.
+OPINION_SECONDS = 30
+
+
 def rule_confirmation(checked: Review | None = None) -> Review:
     """A matching "confirm" (always ask me) rule: the human decides. ``checked`` is what the model said about a command
     that does more than the part the rule is about; it is shown, and it never releases anything."""
@@ -69,9 +73,10 @@ class ReviewService:
             checked = None
             if reviewed is not None:
                 try:
-                    checked = await asyncio.wait_for(self.opinion(session, policy, history, reviewed), timeout)
+                    opinion = self.opinion(session, policy, history, reviewed)
+                    checked = await asyncio.wait_for(opinion, min(timeout, OPINION_SECONDS))
                 except (asyncio.TimeoutError, OSError):
-                    checked = Review(None, "The model did not answer.")
+                    checked = Review(None, "The model did not answer in time.")
             review = rule_confirmation(checked)
             self.record_review(session, batch_id, review, source="rules_confirm")
             return review
