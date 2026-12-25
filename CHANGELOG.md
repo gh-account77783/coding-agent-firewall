@@ -4,6 +4,21 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.6] - 2026-12-25
+
+### Added
+
+- **An API key that is saved nowhere,** for a computer that is not yours or a cloud machine. Choose "Type it each time I
+  start an agent" in setup, with any online service. The firewall asks for the key at each start and keeps it only
+  until you close the agent. While the agent runs, its own commands could read the key, as with any environment variable.
+- **Google Gemini** is in setup's list of online services. In our test it returned no scores, so setup asks whether its yes
+  is enough for you.
+
+### Changed
+
+- When an online service refuses a request (HTTP 400), the message names the API key and the model as possible causes.
+  Google answers a wrong key this way.
+
 ## [0.3.5] - 2026-12-25
 
 ### Fixed
