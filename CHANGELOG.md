@@ -13,6 +13,9 @@ All notable changes to this project are documented here. The format follows
   said that the firewall was on. Found in a test that forced this failure; not seen in normal use. Now a plugin that cannot
   start blocks every action, the session has to confirm the firewall itself, and OpenCode is closed if it does not. If the
   plugin vanishes completely, `opencode run` may still act in the first seconds before it is closed; the message says so.
+- **Commands in subfolders work in Codex.** Codex 0.180.0 reports the folder of a command, and the firewall refused every
+  command that did not run in exactly the folder you started in ("identity is invalid"). Now they are checked like all
+  others, and the question names the folder. A command outside of the project folder is refused with the reason.
 - **Hooks you switched off stay off.** With `disableAllHooks` in Claude Code or `features.hooks = false` in Codex, the
   firewall's start switched all your hooks on again. Now it does not start and says where the setting is. The same if a
   file of your organization allows only its own hooks.

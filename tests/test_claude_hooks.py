@@ -138,7 +138,7 @@ def test_agent_directory_may_be_inside_the_workspace_but_not_outside(setup, tmp_
     [output] = run(adapter, setup, inside)
     assert permission(output) == "allow"
     adapter = HookAdapter(setup, Reviewer())
-    with pytest.raises(FirewallError, match="workspace identity"):
+    with pytest.raises(FirewallError, match="outside of the project folder"):
         run(adapter, setup, event(setup, cwd=str(tmp_path.parent)))
 
 
