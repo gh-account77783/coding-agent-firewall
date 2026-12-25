@@ -77,7 +77,8 @@ def stop_owned(process):
 def resolve_settings(args, previous, env):
     """Fill in what the command line left open. When a session is resumed and the user's settings have changed since it
     started, ask which ones to use; without a terminal to ask in, the session keeps its own."""
-    from ...onboarding import interactive, resume_choice
+    from ...onboarding import ask_session_key, interactive, resume_choice
+    from ...reviewers.factory import base_settings, extra_settings
     from ...settings import FIELDS, launch_defaults
 
     kept = launch_defaults(copy.copy(args), previous, env=env)
@@ -91,6 +92,7 @@ def resolve_settings(args, previous, env):
         else:
             kept.newer_settings = {}  # The user has just seen and decided it.
     vars(args).update(vars(kept))
+    ask_session_key({**extra_settings(args, previous, env), **base_settings(args, previous, env)}, env)
     return args
 
 
@@ -143,12 +145,14 @@ def check_configuration(args, env):
     """
     import asyncio
 
+    from ...onboarding import ask_session_key
     from ...reviewers.factory import base_settings, create_reviewer, extra_settings
     from ...reviewers.http import DIRECT
     from ...rules import Policy
     from ...settings import launch_defaults
 
     launch_defaults(args, env=env)
+    ask_session_key({**extra_settings(args, env=env), **base_settings(args, env=env)}, env)
     Policy.load(
         Path(args.rules).expanduser().resolve() if args.rules else None,
         Path(args.policy).expanduser().resolve() if args.policy else None,

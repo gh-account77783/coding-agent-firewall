@@ -56,6 +56,8 @@ EXTRA_FIELDS = (
     "thinking",
 )
 DEFAULT_KEY_ENVIRONMENT = "SUPERVISOR_API_KEY"
+# Chosen as the variable, this name means: ask for the key at each start and keep it only in that session's environment.
+SESSION_KEY = "CODING_AGENT_FIREWALL_SESSION_KEY"
 
 
 def add_arguments(parser):
@@ -176,6 +178,15 @@ def key_variable(config):
     if not is_online(config) or config.get("supervisor_credential_ref"):
         return None
     return config.get("supervisor_key_env") or DEFAULT_KEY_ENVIRONMENT
+
+
+def session_key_missing(config, env):
+    """Whether the user types the key at each start and has not done so in this terminal."""
+    return (
+        key_variable(config) == SESSION_KEY
+        and not config.get("supervisor_env_file")
+        and not env.get(SESSION_KEY, "").strip()
+    )
 
 
 def key_reader(config, env):

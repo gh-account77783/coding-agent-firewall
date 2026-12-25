@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+import os
 
 import httpx
 
@@ -23,6 +24,10 @@ def main(argv):
     from ..settings import launch_defaults
 
     launch_defaults(args)
+    if not args.json:
+        from ..onboarding import ask_session_key
+
+        ask_session_key(vars(args), os.environ)
 
     async def check():
         async with httpx.AsyncClient(mounts=DIRECT) as client:

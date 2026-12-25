@@ -3,6 +3,7 @@
 import asyncio
 import copy
 import json
+import os
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -12,6 +13,7 @@ from coding_agent_firewall_proxy import credentials, onboarding, settings
 from coding_agent_firewall_proxy.contracts import FirewallError, Review
 from coding_agent_firewall_proxy.permission_packs import PACKS, recommended_packs, selected_packs
 from coding_agent_firewall_proxy.reviewers import factory, ollama_library
+from coding_agent_firewall_proxy.reviewers.factory import SESSION_KEY
 from coding_agent_firewall_proxy.rules import DEFAULT_RULES
 from setup_helpers import BACK, DEFAULT, LOCAL, REST, RULES, installed, isolate, local_setup, run_setup, script
 from test_ollama_model_integration import native_flow
@@ -311,6 +313,72 @@ def test_a_typed_key_goes_to_the_password_store_only_when_saved(monkeypatch):
     assert seen.last("paste your API key")["secret"] is True
     assert written[0][1] == "private-key" and saved["supervisor_credential_ref"]
     assert all(b"private-key" not in path.read_bytes() for path in settings.config_directory().iterdir())
+
+
+def test_a_key_typed_at_each_start_is_saved_nowhere(monkeypatch, capsys):
+    from coding_agent_firewall_proxy import info
+    from coding_agent_firewall_proxy.harnesses.components.launching import resolve_settings
+
+    monkeypatch.setattr(credentials, "backend", lambda: pytest.fail("the password store must not be used"))
+    monkeypatch.setenv(SESSION_KEY, "")  # so that the key typed below is gone after the test
+    asked = ("paste your API key", "private-key")
+    answers = [*ONLINE, ("get your API key", "session"), asked, ("Test the service", "skip"), *RULES, *REST]
+    saved, seen = run_setup(monkeypatch, answers)
+    assert seen.last("paste your API key")["secret"] is True
+    assert saved["supervisor_key_env"] == SESSION_KEY and not saved["supervisor_credential_ref"]
+    assert all(
+        b"private-key" not in path.read_bytes() for path in settings.config_directory().rglob("*") if path.is_file()
+    )
+    assert "each time" in info.key_source(saved)
+
+    # Setup may go straight on to an agent, and then the key is still there.
+    monkeypatch.setattr(onboarding, "interactive", lambda: True)
+    seen, env = script(monkeypatch, []), dict(os.environ)
+    resolve_settings(SimpleNamespace(), {}, env)
+    assert env[SESSION_KEY] == "private-key" and not seen.screens
+    # In another terminal it is asked for again, also when a session is resumed.
+    for previous in ({}, saved):
+        monkeypatch.delenv(SESSION_KEY)
+        seen, env = script(monkeypatch, [asked]), {}
+        resolve_settings(SimpleNamespace(), previous, env)
+        assert env[SESSION_KEY] == "private-key" and "https://api.example/v1" in seen.last("paste your API key")["text"]
+    assert "private-key" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "choice, name",
+    [
+        ([("get your API key", "keep"), ("paste your API key", "again")], SESSION_KEY),
+        ([("get your API key", "variable"), ("Which environment variable", "MY_KEY")], "MY_KEY"),
+    ],
+)
+def test_a_key_for_each_start_can_be_kept_or_changed_later(monkeypatch, choice, name):
+    monkeypatch.setenv(SESSION_KEY, "")
+    typed = [("get your API key", "session"), ("paste your API key", "private-key"), ("Test the service", "skip")]
+    run_setup(monkeypatch, [*ONLINE, *typed, *RULES, *REST])
+    monkeypatch.setenv(SESSION_KEY, "")  # another terminal
+    change = [("Your choices", "where"), *[(title, DEFAULT) for title, _ in ONLINE], *choice]
+    saved, _ = run_setup(monkeypatch, [*change, ("Test the service", "skip"), ("Your choices", "save")], review=True)
+    assert saved["supervisor_key_env"] == name
+
+
+def test_without_a_terminal_a_key_for_each_start_is_not_asked_for(monkeypatch, capsys):
+    from coding_agent_firewall_proxy.harnesses.components.launching import resolve_settings
+    from coding_agent_firewall_proxy.harnesses.components.messages import started
+
+    monkeypatch.delenv(SESSION_KEY, raising=False)
+    monkeypatch.setattr(onboarding, "interactive", lambda: False)
+    config = {
+        "supervisor_provider": "openai-compatible",
+        "supervisor_url": "https://api.example/v1",
+        "supervisor_model": "m",
+        "supervisor_key_env": SESSION_KEY,
+    }
+    env = {}
+    resolve_settings(SimpleNamespace(), config, env)
+    assert env == {}
+    started(config, "x")
+    assert "asked about every such action" in capsys.readouterr().err
 
 
 def test_a_key_is_not_kept_for_another_address(monkeypatch):

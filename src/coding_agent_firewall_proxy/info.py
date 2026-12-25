@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 from . import __version__
 from .contracts import FirewallError, input_token_limit
-from .reviewers.factory import DEFAULT_KEY_ENVIRONMENT, base_settings, create_reviewer, extra_settings
+from .reviewers.factory import DEFAULT_KEY_ENVIRONMENT, SESSION_KEY, base_settings, create_reviewer, extra_settings
 from .settings import FIELDS, config_directory, launch_defaults, load_settings, is_online, when_it_asks
 
 
@@ -29,6 +29,8 @@ def key_source(config):
         return "your operating system's password store"
     if config.get("supervisor_env_file"):
         return f"the file {location(config['supervisor_env_file'])}, which holds it as plain text"
+    if config.get("supervisor_key_env") == SESSION_KEY:
+        return "not saved; you type it each time you start an agent"
     return "the environment variable " + (config.get("supervisor_key_env") or DEFAULT_KEY_ENVIRONMENT)
 
 
