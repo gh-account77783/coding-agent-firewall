@@ -25,8 +25,8 @@ the official npm package.
 
 ## Trust the hooks first
 
-The first time, Codex says "Hooks need review". Choose **Trust all and continue**. If your
-project has hooks of its own, look at them with "Review hooks" first.
+The first time, Codex says "Hooks need review". **Trust all and continue** trusts every hook that is waiting, not only
+the firewall's. If you or your project have hooks of your own, choose "Review hooks" and look at those first.
 
 Codex remembers your answer until the hooks change, for example after an update of the firewall.
 Then it asks again. If you missed the question, type `/hooks` in Codex. Until you trust the
@@ -61,6 +61,11 @@ questions, for example because your approval setting is `never`, the action does
 **Codex's own permission questions stay separate.** A yes from the firewall does not give an
 action access outside the sandbox or to the network. With `approvals_reviewer="auto_review"`,
 Codex answers its own questions automatically, but never the firewall's.
+
+**When the firewall does not start.** It stops with a message if you have switched hooks off in Codex
+(`features.hooks = false`), because switching them on would start your other hooks too; if you have an MCP server named
+`coding_agent_firewall`; or if a file of your organization allows only its own hooks. A policy that does not come from
+such a file cannot be seen.
 
 ## What is checked
 

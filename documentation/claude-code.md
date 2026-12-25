@@ -47,6 +47,9 @@ model-review and allow rules, then the reviewer model. See
   unusable, Claude Code blocks the tool (`onFailure: "block"`).
 - **Cannot be switched off by the project.** The launch sets
   `disableAllHooks: false` above project and local settings files.
+- **Does not start against your settings.** If hooks are already switched off (`disableAllHooks`) in your settings or the
+  project's, or a file of your organization allows only its own hooks, the firewall stops and says where. Switching hooks
+  on would start your other hooks too. A policy that comes from a server cannot be seen.
 - **Claude Code's own rules still apply.** When the firewall allows a tool, Claude
   Code still applies your settings' deny/ask rules and its protected paths (for
   example its own `.claude` settings).

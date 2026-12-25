@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [0.3.6] - 2026-12-25
 
+### Fixed
+
+- **OpenCode cannot go on unnoticed without the firewall.** The check before the start looked at another process than the
+  session itself. If the plugin failed only in the session, OpenCode ran everything unchecked although the start message
+  said that the firewall was on. Found in a test that forced this failure; not seen in normal use. Now a plugin that cannot
+  start blocks every action, the session has to confirm the firewall itself, and OpenCode is closed if it does not. If the
+  plugin vanishes completely, `opencode run` may still act in the first seconds before it is closed; the message says so.
+- **Hooks you switched off stay off.** With `disableAllHooks` in Claude Code or `features.hooks = false` in Codex, the
+  firewall's start switched all your hooks on again. Now it does not start and says where the setting is. The same if a
+  file of your organization allows only its own hooks.
+- **An MCP server of yours named `coding_agent_firewall` is not replaced in Codex.** The firewall asks you to rename it.
+- The start message says "Starting with the firewall" instead of "The firewall is on", because it is written before the
+  agent runs.
+- The README says that the project is independent of Anthropic, OpenAI and OpenCode, what it depends on, and that "Trust
+  all" in Codex also trusts other hooks.
+
 ### Added
 
 - **An API key that is saved nowhere,** for a computer that is not yours or a cloud machine. Choose "Type it each time I
@@ -13,9 +29,14 @@ All notable changes to this project are documented here. The format follows
   until you close the agent. While the agent runs, its own commands could read the key, as with any environment variable.
 - **Google Gemini** is in setup's list of online services. In our test it returned no scores, so setup asks whether its yes
   is enough for you.
+- **"Show the whole action" in OpenCode's questions.** When a question leaves out a part of the action or of the model's
+  reason, this answer shows all of it, part by part. Enter only goes to the next part; you can deny or approve from every
+  part. A second terminal is no longer needed for this.
 
 ### Changed
 
+- A question about a long action in OpenCode uses all the lines your window has, and no longer spends them on lines such as
+  a lone quotation mark. In `opencode mini`, the answers stay in view.
 - When an online service refuses a request (HTTP 400), the message names the API key and the model as possible causes.
   Google answers a wrong key this way.
 - `opencode hooks status --watch` opens the live view, as for Claude Code and Codex. Before, it ended with an error that

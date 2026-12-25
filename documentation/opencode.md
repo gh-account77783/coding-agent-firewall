@@ -32,9 +32,12 @@ another one.
 ## When it asks you
 
 The question opens in OpenCode. It shows the action, what the model thinks and why you are asked.
-The question is made for the size of your window. Of a long action you see the start and the end; if you make the window smaller while a question is open, answers can still slip out of sight, so make it larger again before you choose;
-`coding-agent-firewall pending` in another terminal shows all of it.
+The question is made for the size of your window. Of a long action you see the start and the end. If you make the window
+smaller while a question is open, answers can still slip out of sight, so make it larger again before you choose.
 
+- **Show the whole action** appears when something is left out, also when it is only the end of the model's reason. It
+  shows the model's whole reason and the whole action in parts. Enter goes to the next part; you can deny or approve from
+  every part. `coding-agent-firewall pending` in another terminal shows the same.
 - **Approve once** runs this exact action one time.
 - **Approve every time in this session** also runs exactly the same action again without asking,
   until you close OpenCode. See
@@ -69,8 +72,12 @@ an earlier action may already have run when a later one is blocked.
 - Other OpenCode plugins run with the same rights as the firewall's. Install only plugins you
   trust.
 
-Before your session starts, the firewall checks that its plugin is really loaded. If not,
-OpenCode does not start. If OpenCode then works in another folder than the one that was checked, every action is blocked.
+Before your session starts, the firewall checks that its plugin loads. If not, OpenCode does not start. Then the
+plugin has to confirm once more from the session itself, normally within two seconds:
+
+- If the plugin fails there, or OpenCode works in another folder than the one that was checked, it blocks every action.
+- If no confirmation comes, the firewall closes OpenCode and says so. With `run`, OpenCode begins to work at once, so an
+  action may run unchecked in the first seconds before that.
 
 One firewall process answers all events of an OpenCode server. If it ends, the action that is waiting
 for it is blocked, and the next event starts a new one.

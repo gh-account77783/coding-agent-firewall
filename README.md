@@ -45,8 +45,11 @@ The last command opens setup the first time, and after that a menu to start your
 first asks which AI model should check the actions: one
 [on this computer or an online one](#choose-who-checks-this-computer-or-online).
 
-Using Codex? When it says "Hooks need review", choose
-[**Trust all and continue**](#start-your-agent). Otherwise nothing is checked.
+Using Codex? When it says "Hooks need review", you have to
+[trust the firewall's hooks](#start-your-agent). Otherwise nothing is checked.
+
+Coding Agent Firewall is an independent project. It is not affiliated with, sponsored by or endorsed by
+Anthropic, OpenAI or the makers of OpenCode.
 
 ## Contents
 
@@ -75,8 +78,8 @@ it wants to take goes through this:
 
 ![How the firewall decides. First your rules: never run it means blocked, always ask me means you decide, always run it means it runs. If no rule covers the action, the AI model compares it with what you asked for: yes and sure means it runs, or you decide if you chose that in setup; no or not sure means you decide.](documentation/images/how-it-decides.png)
 
-**One terminal is enough for most work.** You need a second one to read an action that is too
-long for the question, or to [watch decisions live](#watch-every-decision-live).
+**One terminal is enough for most work.** You need a second one to [watch decisions live](#watch-every-decision-live)
+and, in Claude Code and Codex, to read an action that is too long for the question.
 
 The model that checks is separate from the model that writes your code. It sees your
 instructions, the agent's earlier actions and the new action, including the text the agent
@@ -183,7 +186,7 @@ Go to your project folder and run the line for your agent:
 | Agent | Command | The first time |
 | --- | --- | --- |
 | [Claude Code](https://github.com/gh-account77783/coding-agent-firewall/blob/master/documentation/claude-code.md) 2.1.328+ | `coding-agent-firewall claude` | Claude Code asks whether you trust the folder, as always |
-| [Codex](https://github.com/gh-account77783/coding-agent-firewall/blob/master/documentation/codex.md) | `coding-agent-firewall codex` | Sign in with ChatGPT, not with an API key. Codex then asks you to review hooks: choose **Trust all and continue**, see below. |
+| [Codex](https://github.com/gh-account77783/coding-agent-firewall/blob/master/documentation/codex.md) | `coding-agent-firewall codex` | Sign in with ChatGPT, not with an API key. Codex then asks you to review hooks, see below. |
 | [OpenCode](https://github.com/gh-account77783/coding-agent-firewall/blob/master/documentation/opencode.md) 2.x | `coding-agent-firewall opencode` | If you do not have version 2, run `coding-agent-firewall opencode setup` once. It installs a separate copy and needs npm. To use a copy you have: `coding-agent-firewall opencode setup --opencode-path PATH`. |
 
 Or run `coding-agent-firewall` on its own and pick from the menu:
@@ -191,13 +194,20 @@ Or run `coding-agent-firewall` on its own and pick from the menu:
 ![The start menu: start Claude Code, Codex or OpenCode with the firewall, change the settings, check that everything works, show all commands](documentation/images/start-menu.png)
 
 **In Codex, trust the firewall's hooks before you ask for any work.** Codex skips hooks you have
-not trusted, and then nothing is checked. If you missed this question, type `/hooks` in Codex. If
-your project has hooks of its own, look at those with "Review hooks" first.
+not trusted, and then nothing is checked. **Trust all and continue** trusts every hook that is waiting, not only
+the firewall's. If you or your project have hooks of your own, choose "Review hooks" and look at those first. If you
+missed the question, type `/hooks` in Codex.
 
 ![Codex asks "Hooks need review". The second choice, "Trust all and continue", is selected.](documentation/images/codex-trust-hooks.png)
 
 Started the normal way (`claude`, `codex`, `opencode`), your agent runs **without** the
 firewall.
+
+**What this does to your agent:** nothing lasting. The firewall starts the program you installed, unchanged, and connects
+through its hooks, MCP and plugins, for this session only. Your login, your settings files and your own hooks, plugins and
+MCP servers stay as they are. While the firewall runs, Codex's web search is off, and a few start options and OpenCode
+tools are blocked; the guide of each agent lists them. If you have switched hooks off in Claude Code or Codex, the firewall
+does not start, and says where the setting is.
 
 ## Watch every decision live
 
@@ -243,7 +253,8 @@ In OpenCode:
 ![The firewall's question in OpenCode, with the choices Deny, Approve once and Approve every time in this session](documentation/images/ask-opencode.png)
 
 **Read a long action completely before you accept it.** The question is made for the size of your window.
-When the action does not fit, you see its start and its end, and a note that says so. Run this in another terminal to see all of it:
+When the action does not fit, you see its start and its end, and a note that says how much is missing. In OpenCode, choose
+**Show the whole action** to read all of it, part by part. In Claude Code and Codex, run this in another terminal:
 
 ```shell
 coding-agent-firewall pending
@@ -449,6 +460,13 @@ More about models and online services: [Choosing a reviewer](https://github.com/
 
 ## Limits
 
+- **The message at the start is not proof.** It says how the session is meant to run. Whether actions are really
+  checked shows in the [live view](#watch-every-decision-live). An update of your agent, a policy of your
+  organization or another extension can get in the way.
+- **It depends on your agent's interfaces.** Most are documented; a few are not, or may change. In particular, Codex
+  has marked the option that the firewall uses to pass its hooks (`-c`) as deprecated. It still works in 0.180.0.
+- **The terms of your agent and your model service apply to you.** The firewall uses your own login only through the
+  program itself. No company has approved this project, and nobody can promise how a company applies its terms.
 - **Codex can skip the firewall.** If a Codex hook crashes, times out or is not trusted,
   Codex may run the action unchecked. Claude Code blocks the action instead.
 - **A model without scores cannot tell you that it is unsure.** If you decide that its yes is
