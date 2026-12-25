@@ -1,5 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { existsSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { setup } from "../../src/coding_agent_firewall_proxy/harnesses/opencode/plugin/index.mjs";
 
 function fixture({ effect = "ask", reply = "once", auto = false, fail = false } = {}) {
@@ -48,6 +51,19 @@ test("newer version cannot hide a missing tool interception interface", async ()
   const f = fixture(); f.ctx.app.version = "2.9.0";
   delete f.ctx.tool.hook;
   await assert.rejects(setup(f.ctx, { workspace: "fixture" }, f.send), /tool.hook/);
+});
+
+test("in another folder than the one the firewall protects, no tool runs", async () => {
+  const f = fixture({ effect: "allow" });
+  const ready = join(mkdtempSync(join(tmpdir(), "firewall-")), "ready.json");
+  const cleanup = await setup(f.ctx, { workspace: "protected", ready_path: ready }, f.send);
+  try {
+    // OpenCode goes on without a plugin whose setup fails, so the plugin stays and refuses.
+    await assert.rejects(f.hooks["execute.before"]({ sessionID: "s1", messageID: "m1", id: "c1", tool: "shell",
+      input: { command: "echo hi" } }), /protects protected.*works in fixture/s);
+    assert.equal(f.calls.length, 0);
+    assert.equal(existsSync(ready), false);   // the launcher's check before the start still fails
+  } finally { await cleanup(); }
 });
 
 for (const options of [{ effect: "allow" }, { effect: "deny" }, { reply: "once" },
