@@ -13,6 +13,7 @@ const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const MAX_SUBAGENT_DEPTH = 8;
 
 const EVERY_TIME = "Approve every time in this session";
+const SHOW = "Show the whole action", NEXT = "Next part", BACK = "Back to the question";
 const EFFECTS = ["allow", "ask", "deny"];
 const LARGEST_ANSWER = 1024 * 1024;
 
@@ -197,7 +198,9 @@ export async function setup(ctx, config, send = helper(config)) {
         const question = forms ? undefined : (await ctx.tool.list()).find(tool => tool.name === "question");
         if (!forms && !question) throw new Error("Native OpenCode question tool is unavailable; action withheld");
         const controller = new AbortController();
-        let settled = false, failure, answer;
+        let settled = false, failure, answer, assertion;
+        const parts = Array.isArray(result.parts) ? result.parts : [];
+        let page = 0;   // 0 is the question; reading its parts answers nothing
         const prompt = {
           header: "Firewall approval",
           // Same text as the Codex form, short enough that the answers below it stay visible in a small window.
@@ -205,17 +208,35 @@ export async function setup(ctx, config, send = helper(config)) {
           question: result.question ?? `Run this action?\n${resource}`,
           options: [{ label: "Deny", description: "" },
                     { label: "Approve once", description: "" },
-                    ...(result.session_choice ? [{ label: EVERY_TIME, description: "Until you close OpenCode" }] : [])],
+                    ...(result.session_choice ? [{ label: EVERY_TIME, description: "Until you close OpenCode" }] : []),
+                    ...(parts.length ? [{ label: SHOW, description: "" }] : [])],
           multiple: false,
         };
-        const assertion = (forms ? forms.ask(prompt, asker, controller.signal) :
-          question.execute({ questions: [prompt] }, { sessionID: asker.sessionID,
-            agent: asker.agent, messageID: asker.messageID, id: event.id,
-            signal: controller.signal, progress: async () => {} }))
-          .then(value => { answer = value; settled = true; }, error => { failure = error; settled = true; });
+        // Enter turns the page of a part, so that somebody who reads on cannot decide by accident.
+        const shown = () => page === 0 ? prompt : { ...prompt, question: parts[page - 1],
+          options: [{ label: page < parts.length ? NEXT : BACK, description: "" }, ...prompt.options.slice(0, 2)] };
+        const open = () => {
+          settled = false;
+          assertion = (forms ? forms.ask(shown(), asker, controller.signal) :
+            question.execute({ questions: [shown()] }, { sessionID: asker.sessionID,
+              agent: asker.agent, messageID: asker.messageID, id: event.id,
+              signal: controller.signal, progress: async () => {} }))
+            .then(value => { answer = value; settled = true; }, error => { failure = error; settled = true; });
+        };
+        const turned = () => {
+          const label = answer?.output?.answers;
+          if (failure || !parts.length || !equal(label, [[page === 0 ? SHOW : page < parts.length ? NEXT : BACK]])) return false;
+          page = (page + 1) % (parts.length + 1);
+          return true;
+        };
+        open();
         activity("native_form_open", event.id);
         try {
-          while (!settled) {
+          for (;;) {
+            if (settled) {
+              if (!turned()) break;
+              open();
+            }
             if (result.deadline != null && Date.now() / 1000 >= result.deadline)
               throw Object.assign(new Error("Native firewall approval expired"), { code: "expired" });
             const check = await emit("check", root, { batch, action });
@@ -224,7 +245,7 @@ export async function setup(ctx, config, send = helper(config)) {
           }
           if (failure) throw failure;
           const values = answer?.output?.answers;
-          const always = result.session_choice === true && equal(values, [[EVERY_TIME]]);
+          const always = page === 0 && result.session_choice === true && equal(values, [[EVERY_TIME]]);
           const approved = always || equal(values, [["Approve once"]]);
           if (!approved && !equal(values, [["Deny"]]))
             throw Object.assign(new Error("Native approval returned an invalid answer"), { code: "invalid" });

@@ -9,7 +9,7 @@ import uuid
 from pathlib import Path
 
 from ..components import declined_deletions, session_rules, subagents
-from ..components.approval_text import question
+from ..components.approval_text import MINI_LINES, question, whole_action
 from ..components.messages import (
     NEWER_MESSAGE,
     UNGUARDED_AGENT_DENIAL,
@@ -488,8 +488,11 @@ class NativeAdapter:
             }
             from ..components.launching import window_of
 
+            window = window_of(self.config)
+            if self.config.get("native_choice_forms") is False:
+                window = (window[0], min(window[1], MINI_LINES))
             pending["question"], pending["session_choice"] = question(
-                "opencode", {**pending, "workspace": self.config["workspace"]}, window_of(self.config)
+                "opencode", {**pending, "workspace": self.config["workspace"]}, window
             )
             # Save the exact event: later approval must prove byte-equivalent JSON
             # identity, policy and latest submission. Never trust an upstream echo.
@@ -503,6 +506,7 @@ class NativeAdapter:
                 "recommendation": review.recommendation,
                 "deadline": pending["deadline"],
                 "session_choice": pending["session_choice"],
+                "parts": whole_action({**pending, "workspace": self.config["workspace"]}, window),
                 "review_summary": pending["review_summary"],
                 "question": pending["question"],
             }

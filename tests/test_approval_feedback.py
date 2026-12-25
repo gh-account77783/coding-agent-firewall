@@ -65,7 +65,7 @@ def test_a_long_action_shows_its_start_and_its_end_and_leaves_room_for_the_answe
     command = "git add .\n" + "echo step\n" * 60 + "git push origin main"
     text = form(Review("PASS", "ok", 0.5), {"name": "Bash", "arguments": {"command": command}})
     lines = text.splitlines()
-    assert "    | git add ." in lines and "    | git push origin main" in lines
+    assert "  command: | git add ." in lines and "    | git push origin main" in lines
     assert "  ... 56 lines not shown ..." in lines
     assert "Read all of it in another terminal: coding-agent-firewall pending" in lines
     assert len(lines) <= 13 and all(len(line) <= 80 for line in lines)

@@ -294,3 +294,41 @@ test("the third answer is offered only when the firewall says so", async () => {
     } finally { await cleanup(); }
   }
 });
+
+test("the whole action can be read page by page before the answer, and reading answers nothing", async () => {
+  const SHOW = "Show the whole action", NEXT = "Next part", BACK = "Back to the question";
+  for (const [last, reply] of [["Approve once", "once"], ["Deny", "reject"]]) {
+    const f = fixture(), shown = [];
+    const answers = [SHOW, NEXT, BACK, SHOW, NEXT, last];
+    f.ctx.tool.list = async () => [{ name: "question", execute: async input => {
+      shown.push([input.questions[0].question, input.questions[0].options.map(x => x.label)]);
+      return { output: { answers: [[answers[shown.length - 1]]] } };
+    } }];
+    const send = async data => {
+      if (data.operation === "answer") { f.calls.push(data); return { effect: reply === "once" ? "allow" : "deny", reason: "no" }; }
+      return { ...await f.send(data), question: "Q", parts: ["one", "two"] };
+    };
+    const cleanup = await setup(f.ctx, { workspace: "fixture" }, send);
+    try {
+      await f.hooks.prompt({ sessionID: "s1", messageID: "m1", prompt: { text: "Go" } });
+      const run = f.hooks["execute.before"]({ sessionID: "s1", messageID: "m2", id: "c1", tool: "shell", input: { command: "x" } });
+      if (reply === "once") await run; else await assert.rejects(run);
+      assert.deepEqual(shown.map(x => x[0]), ["Q", "one", "two", "Q", "one", "two"]);
+      assert.deepEqual(shown[0][1], ["Deny", "Approve once", SHOW]);
+      // Enter turns the page; it never decides.
+      assert.deepEqual(shown[1][1], [NEXT, "Deny", "Approve once"]);
+      assert.deepEqual(shown[2][1], [BACK, "Deny", "Approve once"]);
+      assert.deepEqual(f.calls.filter(x => x.operation === "answer").map(x => x.reply), [reply]);
+    } finally { await cleanup(); }
+  }
+});
+
+test("an answer that was not offered is no answer", async () => {
+  const f = fixture();
+  f.ctx.tool.list = async () => [{ name: "question", execute: async () => ({ output: { answers: [["Next part"]] } }) }];
+  const cleanup = await setup(f.ctx, { workspace: "fixture" }, f.send);
+  try {
+    await f.hooks.prompt({ sessionID: "s1", messageID: "m1", prompt: { text: "Go" } });
+    await assert.rejects(f.hooks["execute.before"]({ sessionID: "s1", messageID: "m2", id: "c1", tool: "shell", input: {} }), /invalid answer/);
+  } finally { await cleanup(); }
+});

@@ -67,3 +67,35 @@ def test_opencode_unlimited_approval_has_no_deadline(tmp_path, monkeypatch):
         assert check["effect"] == "ask"
     finally:
         adapter.close()
+
+
+@pytest.mark.parametrize("forms, lines", [(True, 40), (False, 19)])
+def test_a_long_action_comes_with_its_parts_for_the_window_it_is_shown_in(tmp_path, forms, lines):
+    """`opencode mini` gives a question few lines in any window."""
+    (tmp_path / "window.json").write_text(json.dumps({"columns": 100, "lines": 40}))
+    rules = tmp_path / "rules.json"
+    rules.write_text(json.dumps(DEFAULT_RULES))
+    config = {
+        "directory": str(tmp_path),
+        "workspace": str(tmp_path),
+        "rules": str(rules),
+        "review_timeout": 0.05,
+        "approval_timeout": None,
+        "native_choice_forms": forms,
+    }
+    review = AsyncMock(return_value=Review("BLOCK", "fixture", 0.01))
+    adapter = NativeAdapter(config, "ses_fixture", type("Supervisor", (), {"deployment": {}, "review": review})())
+    command = "\n".join(f"echo {number}" for number in range(90))
+    try:
+        asyncio.run(adapter.process({"operation": "prompt", "text": "Run it", "messageID": "u1"}))
+        asked = [
+            asyncio.run(
+                adapter.process({"operation": "review", "tool": "shell", "input": {"command": text}, "id": text[-6:]})
+            )
+            for text in (command, "echo hi")
+        ]
+    finally:
+        adapter.close()
+    rows = [len(text.splitlines()) + 3 + 10 for text in (asked[0]["question"], *asked[0]["parts"])]
+    assert max(rows) == lines and "echo 45" in "".join(asked[0]["parts"])
+    assert asked[1]["effect"] == "ask" and asked[1]["parts"] == []

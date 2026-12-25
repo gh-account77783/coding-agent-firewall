@@ -21,9 +21,12 @@ from ...tool_effects import action_command
 
 SUMMARY_LIMIT = 100
 REASON_LIMIT = 120
+WHOLE = 100_000  # Longer than any reason or rule.
 # Codex and OpenCode: the lines of the window that a question cannot use (its frame, the keys, what stays above it), and
 # the columns. Seen in Codex 0.177 and OpenCode 2.2.5 at 60x20, 80x24 and 110x36.
 TAKEN = {"codex": (9, 6), "opencode": (10, 10)}
+MINI_LINES = 19  # `opencode mini` gives a question 11 lines in any window: as much as this window has room for.
+NOTHING = re.compile(r"""[\s|"'`@(){}\[\];,]*""")  # A row of this alone does not say what an action does.
 PENDING = "coding-agent-firewall pending"
 KEY_ARGUMENTS = ("command", "cmd", "file_path", "filePath", "path", "url", "query", "prompt", "pattern")
 PATH_ARGUMENTS = ("file_path", "filePath", "path")
@@ -188,18 +191,38 @@ def read_all(width):
     return long if len(long) <= width else f"All of it: {PENDING}"
 
 
-def excerpt(lines, room, width):
-    """The start and the end of these lines, as many as there is room for, and whether that is all of them. A line that
-    goes on in the next row is moved in, so that no part of an action can pass for a line of the question."""
+def folded(lines, width):
+    """These lines in rows of this width. A line that goes on in the next row is moved in, so that no part of an action
+    can pass for a line of the question."""
     rows = []
     for line in lines:
         rows.append(line[:width])
         rows += ["    " + line[at : at + width - 4] for at in range(width, len(line), width - 4)]
+    return rows
+
+
+def excerpt(lines, room, width):
+    """The start and the end of these lines, as many as there is room for, and whether that is all of them."""
+    rows = folded(lines, width)
     if len(rows) <= room:
         return rows, True
     room = max(3, room)
-    start = room // 2
-    return [*rows[:start], f"  ... {len(rows) - room + 1} lines not shown ...", *rows[start + 1 - room :]], False
+    told = folded(telling(lines), width)
+    start = min(room // 2, len(told))
+    end = told[start:][start + 1 - room :]
+    return [*told[:start], f"  ... {len(rows) - start - len(end)} lines not shown ...", *end], False
+
+
+def telling(lines):
+    """For a question with room for only a few lines: these without what tells nothing at the start and the end, such as
+    a lone quotation mark, and with the name of a block beside its first line."""
+    name = lines[0] if len(lines) > 1 and lines[0].endswith(":") and lines[1].startswith("    | ") else None
+    body = list(lines[1:] if name else lines)
+    while len(body) > 1 and NOTHING.fullmatch(body[0]):
+        del body[0]
+    while len(body) > 1 and NOTHING.fullmatch(body[-1]):
+        del body[-1]
+    return [f"{name} {body[0].strip()}", *body[1:]] if name else body
 
 
 def headline(saved, actions, limit=SUMMARY_LIMIT, sized=False):
@@ -219,6 +242,10 @@ def short_question(saved, actions, client, window=(80, 24)):
     offered = saved.get("session_choice") is True
     # One row for each answer; Codex explains them in two more.
     room = window[1] - taken - 2 - (2 if client == "codex" else 0) - sum(rows_of(line, width) for line in verdict)
+    # OpenCode has an answer more when something is left out: it shows all of it (`whole_action`). Codex has `pending`.
+    paged = client == "opencode"
+    more = paged and verdict != verdict_lines(saved, WHOLE)
+    room -= more
     line, complete = headline(saved, actions)
     if complete:
         return [line, *verdict], offered and rows_of(line, width) < room
@@ -229,8 +256,33 @@ def short_question(saved, actions, client, window=(80, 24)):
         rows, whole = excerpt(lines, room - 2, width)
         if whole and room > 4:
             return [f"{agent_label(saved)}Run {names}?", *rows, *verdict], True
-    rows, whole = excerpt(lines, min(room - 1 - rows_of(hint, width), 12), width)
-    return [f"{agent_label(saved)}Run {names}?", *rows, *([] if whole else [hint]), *verdict], False
+    if paged:
+        room -= 1 + (not more)
+        if room < 3:  # A small window: the action comes first, and the whole reason is one answer away.
+            verdict = [clip(line, width - 3) for line in verdict]
+            room = window[1] - taken - 4 - len(verdict)
+    rows, whole = excerpt(lines, room if paged else min(room - 1 - rows_of(hint, width), 12), width)
+    return [f"{agent_label(saved)}Run {names}?", *rows, *([] if whole or paged else [hint]), *verdict], False
+
+
+def whole_action(saved, window=(80, 24)):
+    """What an OpenCode question leaves out, in parts that each fit the window with three answers below: the model's
+    whole reason, then the whole action. Empty when the question already shows everything."""
+    taken, margin = TAKEN["opencode"]
+    width = max(30, min(window[0] - margin, 100))
+    actions = [{key: value for key, value in action.items() if key != "original"} for action in saved["actions"]]
+    text, _ = question("opencode", saved, window)
+    reason = verdict_lines(saved, WHOLE)
+    shown = headline(saved, actions)[1] or not re.search(r"^  \.\.\. \d+ lines not shown \.\.\.$", text, re.M)
+    if shown and reason == verdict_lines(saved):
+        return []
+    names = "; ".join(str(action.get("name", "tool")) for action in actions)
+    lines = [*reason, f"{agent_label(saved)}Run {names}?"]
+    rows = [row for line in lines for row in textwrap.wrap(line, width) or [""]]
+    rows += folded(full_action(actions), width)
+    size = max(3, window[1] - taken - 4)
+    pages = [rows[at : at + size] for at in range(0, len(rows), size)]
+    return ["\n".join([f"Part {at} of {len(pages)}", *page]) for at, page in enumerate(pages, 1)]
 
 
 def claude_question(saved, actions, window=(80, 24)):

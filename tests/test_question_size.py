@@ -7,7 +7,7 @@ import pytest
 
 from coding_agent_firewall_proxy.contracts import Review
 from coding_agent_firewall_proxy.harnesses.components import launching
-from coding_agent_firewall_proxy.harnesses.components.approval_text import TAKEN, question
+from coding_agent_firewall_proxy.harnesses.components.approval_text import TAKEN, question, whole_action
 from coding_agent_firewall_proxy.harnesses.components.native_hooks import HookAdapter
 from test_claude_hooks import Form as Answer, Reviewer, event, permission, run, setup  # noqa: F401 - pytest fixture
 
@@ -40,6 +40,43 @@ def test_question_and_answers_fit(client, window, command):
     if offered:  # Everything can be read: nothing of the command is missing.
         assert "not shown" not in text and "END" in text or command != COMMANDS["words"]
         assert "pending" not in text
+
+
+LONG_REASON = " ".join(f"because{number}" for number in range(60))
+
+
+@pytest.mark.parametrize("window", [(112, 18), *SIZES])
+@pytest.mark.parametrize("command", COMMANDS.values(), ids=COMMANDS)
+@pytest.mark.parametrize("reason", ["Not asked for.", LONG_REASON], ids=["short", "long"])
+def test_what_an_opencode_question_leaves_out_can_be_read_page_by_page(window, command, reason):
+    asked = saved(command, reason)
+    text, offered = question("opencode", asked, window)
+    pages = whole_action(asked, window)
+    taken, margin = TAKEN["opencode"]
+    width = window[0] - margin
+
+    def rows(shown):
+        return sum(len(textwrap.wrap(line, width)) or 1 for line in shown.splitlines())
+
+    squeezed = "".join(text.split())
+    if not pages:  # Nothing is missing, so there is nothing more to show.
+        assert "".join(command.split()) in squeezed.replace("|", "") and reason.split()[-1] in text
+        return
+    assert rows(text) + (3 if offered else 2) + 1 + taken <= window[1]
+    assert "pending" not in text  # No second terminal is needed.
+    assert all(rows(page) + 3 + taken <= window[1] for page in pages)
+    assert all(page.startswith(f"Part {number} of {len(pages)}") for number, page in enumerate(pages, 1))
+    whole = "".join("".join(page.splitlines()[1:]) for page in pages)
+    whole = "".join(whole.split()).replace("|", "")
+    assert "".join(reason.split()) in whole and "".join(command.split()) in whole
+
+
+def test_the_question_does_not_waste_its_rows_on_empty_lines():
+    command = (
+        "\n@'\nbody { color: red }\nh1 { color: blue }\n" + "p { margin: 0 }\n" * 20 + "'@ | Set-Content style.css\n\""
+    )
+    text, _ = question("opencode", saved(command), (112, 18))
+    assert "body { color: red }" in text and "Set-Content style.css" in text
 
 
 def test_every_time_needs_the_whole_action():
