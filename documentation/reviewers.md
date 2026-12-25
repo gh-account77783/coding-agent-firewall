@@ -147,8 +147,14 @@ of any other one with an OpenAI-compatible API (Chat Completions with a Bearer k
 | [Mistral](https://docs.mistral.ai/api) | `https://api.mistral.ai/v1` |
 | [AWS Bedrock](https://docs.aws.amazon.com/bedrock/latest/userguide/inference-chat-completions.html) with an API key | `https://bedrock-mantle.us-east-1.api.aws/v1`, with your region |
 | NVIDIA | `https://integrate.api.nvidia.com/v1` |
+| [Google Gemini](https://ai.google.dev/gemini-api/docs/openai) | `https://generativelanguage.googleapis.com/v1beta/openai` |
 
 Services that need another kind of sign-in, such as AWS SigV4, are not supported.
+
+Gemini gave no scores in our test (`gemini-3.5-flash-lite`), so setup asks
+[whether its yes is enough](#when-a-model-gives-no-score). With a free Gemini key, Google may use what you send to
+improve its products, and people may read it. See [Google's terms](https://ai.google.dev/gemini-api/terms) before you
+use one for private work.
 
 ### Claude models
 
@@ -174,6 +180,11 @@ coding-agent-firewall claude --supervisor-provider anthropic --supervisor-model 
 Setup keeps the key in your operating system's password store, or remembers the name of an
 environment variable that holds it. The settings file never contains the key. A key belongs to one
 address: if you change the address, you are asked for the key again.
+
+**On a computer that is not yours, or a cloud machine,** choose **Type it each time I start an agent**. The key is then
+saved nowhere. The firewall asks for it at each start, also when you resume a session, and it is gone when you close the
+agent. While the agent runs, it is an environment variable of that session, so the agent's own commands could read it,
+as with any variable you set yourself.
 
 For one session, name the variable yourself. Never put the key itself in a command:
 
