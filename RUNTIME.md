@@ -193,7 +193,8 @@ Approval forms appear inside the coding agent. Every form starts with the same t
 lines: what will run, then what the model thinks and why you are asked. The launcher
 notes the size of the terminal, and the form is made to fit it: Codex and OpenCode
 forms add the arguments when the first line had to shorten them, and leave out the
-middle when there is no room. `coding-agent-firewall pending` shows everything. An approval:
+middle when there is no room. In OpenCode an answer then shows all of it in parts, which decides
+nothing; `coding-agent-firewall pending` shows everything for all three. An approval:
 
 - covers exactly one tool call with exactly those arguments, once, unless you choose
   "every time in this session";
