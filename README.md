@@ -379,7 +379,7 @@ Starting and continuing:
 | `coding-agent-firewall` | Opens setup the first time. After that, shows a menu to start an agent. |
 | `coding-agent-firewall AGENT` | Starts that agent with the firewall. |
 | `coding-agent-firewall AGENT -- OPTIONS` | Everything after `--` goes to the agent itself, for example `claude -- --model sonnet`. |
-| `coding-agent-firewall AGENT resume` | Lists earlier sessions to continue. Claude Code and Codex only. |
+| `coding-agent-firewall claude resume`<br>`coding-agent-firewall codex resume` | Lists earlier sessions to continue. OpenCode has no list: use the ID it shows when you close it. |
 | `coding-agent-firewall AGENT resume ID` | Continues one session. |
 | `coding-agent-firewall AGENT resume ID --supervisor-context-limit 128k` | Continues a [full session](#when-a-session-is-full) with more room. |
 | `coding-agent-firewall AGENT --supervisor-model NAME` | Uses another checking model for this session, also when you resume it. |
@@ -389,9 +389,9 @@ Seeing what happens:
 
 | Command | What it does |
 | --- | --- |
-| `coding-agent-firewall AGENT hooks status --watch` | Shows [every decision live](#watch-every-decision-live). Without `--watch`, shows the recorded ones and ends. For OpenCode, leave out `hooks`. |
+| `coding-agent-firewall claude hooks status --watch`<br>`coding-agent-firewall codex hooks status --watch`<br>`coding-agent-firewall opencode status --watch` | Shows [every decision live](#watch-every-decision-live). Without `--watch`, shows the recorded ones and ends. The command for OpenCode has no `hooks`. |
 | `coding-agent-firewall pending` | Shows the complete action that is waiting for your answer, or else the last action. |
-| `coding-agent-firewall AGENT hooks list` | Lists recorded sessions. Claude Code and Codex only. |
+| `coding-agent-firewall claude hooks list`<br>`coding-agent-firewall codex hooks list` | Lists recorded sessions. Not available for OpenCode. |
 
 Settings and checks:
 
