@@ -26,9 +26,10 @@ shows the size before it starts. If the model you pick does not fit into the mem
 always thinks before it answers, setup says so and you can choose another.
 
 **An online service** is Anthropic or any service with an OpenAI-compatible API. Pick Anthropic,
-OpenAI, Mistral, AWS Bedrock (setup asks for your region) or NVIDIA, or choose **Another service** and type its
-address. Then setup asks for the model name and your API key. The key goes into your operating system's password
-store, or stays in an environment variable you name; it is never written to the settings file.
+OpenAI, Mistral, AWS Bedrock (setup asks for your region), NVIDIA or Google Gemini, or choose **Another service** and
+type its address. Then setup asks for the model name and your API key. The key goes into your operating system's password
+store, or stays in an environment variable you name. On a computer that is not yours, choose **Type it each time I start
+an agent**: then it is saved nowhere. It is never written to the settings file.
 The optional test finds out whether the key works and whether the service returns scores.
 
 **No model, only my rules** needs nothing else. You are asked about everything your rules do not
