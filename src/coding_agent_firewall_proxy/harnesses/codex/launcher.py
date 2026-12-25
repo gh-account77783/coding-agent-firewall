@@ -316,6 +316,10 @@ def main(argv):
         if args.check:
             from ..components.launching import check_configuration
 
+            from .hook_launcher import settings_conflict
+
+            if conflict := settings_conflict(native_args, env, os.getcwd()):
+                raise FirewallError(conflict)
             print("Native Codex hooks: callbacks can fail open on crash/timeout/malformed output.")
             for line in check_configuration(args, env):
                 print(line)

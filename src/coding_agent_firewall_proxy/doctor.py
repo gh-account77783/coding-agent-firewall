@@ -38,16 +38,19 @@ def line(good, text, fix=""):
 
 def check_claude(path):
     from .harnesses.claude_code.hooks import MINIMUM_VERSION
-    from .harnesses.claude_code.launcher import command_for, installed_version
+    from .harnesses.claude_code.launcher import command_for, hooks_refused, installed_version
 
     version = installed_version(command_for(path), dict(os.environ))
     if version is None or version < MINIMUM_VERSION:
         needed = ".".join(map(str, MINIMUM_VERSION))
         return line(False, f"Claude Code is older than {needed}", "claude update")
+    if refused := hooks_refused(os.getcwd(), os.environ):
+        return line(False, refused)
     return line(True, "Claude Code " + ".".join(map(str, version)))
 
 
 def check_codex(path):
+    from .harnesses.codex.hook_launcher import settings_conflict
     from .harnesses.codex.launcher import command_for, compatible, native_info
 
     info = native_info(command_for(path), dict(os.environ))
@@ -55,6 +58,8 @@ def check_codex(path):
         return line(False, "Codex is installed but has no tool hooks", "update Codex, then run doctor again")
     if info["login"] != "chatgpt":
         return line(False, "Codex is not signed in with ChatGPT", "codex login")
+    if conflict := settings_conflict([], os.environ, os.getcwd()):
+        return line(False, conflict)
     version = info["version"].split()[-1] if info["version"] else ""
     return line(True, f"Codex {version}. Check in Codex with /hooks that the firewall's hooks are trusted.")
 
