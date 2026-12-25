@@ -14,7 +14,7 @@ from coding_agent_firewall_proxy.rules import Policy
 from coding_agent_firewall_proxy.supervisor import OllamaSupervisor, messages_for
 from test_hosted_reviewers import HostedFixture, config, evaluate
 from test_ollama_models import LocalModel
-from test_opencode_launcher import arguments
+from test_opencode_launcher import arguments, confirm
 
 
 def scores(label="PASS"):
@@ -128,5 +128,6 @@ def test_opencode_readiness_binds_observed_version_not_reference(tmp_path, monke
         return SimpleNamespace(returncode=0)
 
     monkeypatch.setattr(opencode.subprocess, "run", run)
-    monkeypatch.setattr(opencode.subprocess, "Popen", lambda *a, **k: SimpleNamespace(wait=lambda: 0, poll=lambda: 0))
+    ended = SimpleNamespace(wait=lambda: 0, poll=lambda: 0)
+    monkeypatch.setattr(opencode.subprocess, "Popen", lambda command, **k: confirm(k, version) and ended)
     assert opencode.launch(["fixture"], [], arguments(tmp_path), {}) == 0

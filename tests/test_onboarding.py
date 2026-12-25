@@ -760,7 +760,7 @@ def test_concurrent_configuration_cannot_overwrite_new_settings(tmp_path):
 def test_native_launchers_receive_saved_configuration(tmp_path, monkeypatch):
     from coding_agent_firewall_proxy.harnesses.codex import launcher as codex
     from coding_agent_firewall_proxy.harnesses.opencode import launcher as opencode
-    from test_opencode_launcher import arguments
+    from test_opencode_launcher import arguments, native
 
     saved = local_setup(monkeypatch)
     args = SimpleNamespace(rules=None, policy=None, supervisor_url=None, supervisor_model=None)
@@ -782,7 +782,7 @@ def test_native_launchers_receive_saved_configuration(tmp_path, monkeypatch):
         return SimpleNamespace(returncode=0)
 
     monkeypatch.setattr(opencode.subprocess, "run", diagnostic)
-    monkeypatch.setattr(opencode.subprocess, "Popen", lambda *a, **kw: SimpleNamespace(wait=lambda: 0, poll=lambda: 0))
+    monkeypatch.setattr(opencode.subprocess, "Popen", lambda command, **kw: native(**kw))
     assert opencode.launch(["fixture-exe"], [], arguments(tmp_path), {}) == 0
     assert captured[0]["policy"] == saved["policy"]
     assert captured[0]["supervisor_model"] == saved["supervisor_model"]

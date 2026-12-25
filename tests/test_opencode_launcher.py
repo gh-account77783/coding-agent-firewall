@@ -1,6 +1,7 @@
 """Invocation-only settings, native registration gate and OFF behavior."""
 
 import json
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -19,6 +20,20 @@ def arguments(tmp_path):
         supervisor_url=None,
         supervisor_model=None,
     )
+
+
+def confirm(kwargs, version=launcher.VERSION):
+    """What the plugin does in every OpenCode process: it says that its hooks are in place."""
+    config = json.loads(Path(kwargs["env"]["CODING_AGENT_FIREWALL_OPENCODE_CONFIG"]).read_text())
+    ready = {"nonce": config["nonce"], "version": version, "workspace": config["workspace"]}
+    launcher.save(Path(config["ready_path"]), ready)
+    return config["nonce"]
+
+
+def native(**kwargs):
+    """OpenCode as the launcher starts it: its plugin confirms, and it ends."""
+    confirm(kwargs)
+    return SimpleNamespace(wait=lambda: 0, poll=lambda: 0)
 
 
 @pytest.mark.parametrize(
@@ -53,6 +68,7 @@ def test_native_settings_and_registration_gate(tmp_path, monkeypatch, native, ex
 
     def popen(command, **kwargs):
         launched.append((command, kwargs))
+        confirm(kwargs)
         return SimpleNamespace(wait=lambda: 0, poll=lambda: 0)
 
     monkeypatch.setattr(launcher.subprocess, "run", diagnostic)
@@ -83,6 +99,7 @@ def test_opencode_works_in_the_folder_that_is_protected(tmp_path, monkeypatch):
 
     def popen(command, **kwargs):
         started.append(kwargs)
+        confirm(kwargs)
         return SimpleNamespace(wait=lambda: 0, poll=lambda: 0)
 
     monkeypatch.setattr(launcher.subprocess, "run", check)
@@ -95,6 +112,36 @@ def test_opencode_works_in_the_folder_that_is_protected(tmp_path, monkeypatch):
     assert [(kwargs["cwd"], kwargs["env"]["PWD"]) for kwargs in started] == [
         (project.resolve(), str(project.resolve()))
     ] * 2
+
+
+@pytest.mark.parametrize("ends", ["never", "by itself"])
+def test_a_session_whose_plugin_does_not_confirm_is_closed_or_reported(tmp_path, monkeypatch, capsys, ends):
+    """OpenCode goes on without a plugin that fails. The check before the start is another process and proves nothing."""
+    from coding_agent_firewall_proxy.harnesses.components import launching
+
+    names, stopped = [], threading.Event()
+
+    def check(command, **kwargs):
+        if "--version" in command:
+            return SimpleNamespace(returncode=0, stdout="opencode v2.2.5\n")
+        names.append(confirm(kwargs))
+        return SimpleNamespace(returncode=0)
+
+    def popen(command, **kwargs):
+        config = json.loads(Path(kwargs["env"]["CODING_AGENT_FIREWALL_OPENCODE_CONFIG"]).read_text())
+        assert not Path(config["ready_path"]).exists() and config["nonce"] not in names
+        if ends == "by itself":
+            return SimpleNamespace(wait=lambda: 0, poll=lambda: 0)
+        return SimpleNamespace(wait=lambda: stopped.wait(10) and 1, poll=lambda: 1 if stopped.is_set() else None)
+
+    monkeypatch.setattr(launcher.subprocess, "run", check)
+    monkeypatch.setattr(launcher.subprocess, "Popen", popen)
+    monkeypatch.setattr(launcher, "CONFIRM_SECONDS", 0.2)
+    monkeypatch.setattr(launching, "stop_owned", lambda child: stopped.set())
+    assert launcher.launch(["fixture-exe"], [], arguments(tmp_path), {}) == 1
+    said = " ".join(capsys.readouterr().err.split())
+    assert ("OpenCode was closed: the firewall's plugin did not start" in said) == (ends == "never")
+    assert "nothing was checked" in said or "nothing would have been checked" in said
 
 
 def test_missing_plugin_never_launches_coding_client(tmp_path, monkeypatch):

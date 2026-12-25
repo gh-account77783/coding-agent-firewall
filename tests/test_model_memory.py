@@ -187,6 +187,7 @@ def test_codex_launcher_frees_the_model_when_codex_exits(tmp_path, monkeypatch, 
 
 def test_opencode_launcher_frees_the_model_when_opencode_exits(tmp_path, monkeypatch, ollama):
     from coding_agent_firewall_proxy.harnesses.opencode import launcher
+    from test_opencode_launcher import native
 
     monkeypatch.setenv("CODING_AGENT_FIREWALL_CONFIG_DIR", str(tmp_path / "config"))
     ollama.loaded = ["gemma4:e4b"]
@@ -204,7 +205,7 @@ def test_opencode_launcher_frees_the_model_when_opencode_exits(tmp_path, monkeyp
 
     def popen(command, **kwargs):
         seen["held"] = held_during_run(kwargs["env"]["CODING_AGENT_FIREWALL_OPENCODE_CONFIG"])
-        return SimpleNamespace(wait=lambda: 0, poll=lambda: 0)
+        return native(**kwargs)
 
     monkeypatch.setattr(launcher.subprocess, "run", diagnostic)
     monkeypatch.setattr(launcher.subprocess, "Popen", popen)

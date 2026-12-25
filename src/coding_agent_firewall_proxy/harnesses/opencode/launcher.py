@@ -10,6 +10,7 @@ from pathlib import Path
 import sqlite3
 import subprocess
 import sys
+import threading
 import time
 import uuid
 
@@ -22,6 +23,11 @@ from ..components.records import remember_root
 from ..components.session_summary import closing_lines
 
 VERSION = "2.2.5"  # Optional managed reference installation, not a launch allowlist.
+# A session confirms after one or two seconds. On a slow computer the check before it, which starts the same, sets the limit.
+CONFIRM_SECONDS = 8
+CONFIRM_AT_ONCE_SECONDS = 3  # For a start that brings its first message: it begins to work without a person who types.
+# Leaves the full-screen page, mouse reports and paste mode of a terminal program that could not tidy up itself.
+RESET_TERMINAL = "\x1b[?1049l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?2004l\x1b[?25h\x1b[0m\n"
 
 
 def default_state_dir():
@@ -160,6 +166,41 @@ def last_conversation(directory, began):
     return None
 
 
+def confirmed(ready, expected):
+    """Whether the plugin of exactly this session has registered its hooks."""
+    try:
+        return loads(ready.read_bytes()) == expected
+    except (OSError, FirewallError, ValueError):
+        return False
+
+
+def closing_unconfirmed(child, ready, expected, patience):
+    """Close OpenCode if its plugin does not confirm in time: it goes on without a plugin that fails, and then runs
+    everything unchecked. Returns a function that says whether that happened."""
+    from ..components.launching import stop_owned
+
+    closed = threading.Event()
+
+    def watch():
+        ends = time.monotonic() + patience
+        while child.poll() is None and not confirmed(ready, expected):
+            if time.monotonic() > ends:
+                closed.set()
+                stop_owned(child)
+                return
+            time.sleep(0.1)
+
+    watcher = threading.Thread(target=watch, daemon=True)
+    watcher.start()
+
+    def happened():
+        if closed.is_set():
+            watcher.join(timeout=15)
+        return closed.is_set()
+
+    return happened
+
+
 def launch(command, native, args, env):
     validate_args(native)
     observed_version = verify_version(command, env)
@@ -222,6 +263,7 @@ def launch(command, native, args, env):
         # missing and incompatible plugins before starting a coding conversation.
         # plugin.list reports installed descriptors without initializing hooks;
         # agent.list warms the location runtime and actually registers them.
+        probed = time.monotonic()
         probe = subprocess.run(
             command + ["api", "agent.list", "--standalone"],
             env=child_env,
@@ -235,6 +277,14 @@ def launch(command, native, args, env):
             raise FirewallError(
                 "OpenCode firewall plugin did not register successfully; coding launch withheld. Check native plugin policy/configuration."
             )
+        # The coding session is another process, so it must confirm for itself, with a name of its own.
+        config["nonce"] = expected["nonce"] = uuid.uuid4().hex
+        ready.unlink(missing_ok=True)
+        save(path, config)
+        took = time.monotonic() - probed
+        at_once = native[:1] == ["run"] or any(value.split("=", 1)[0] == "--prompt" for value in native)
+        patience = max(CONFIRM_AT_ONCE_SECONDS, 1.5 * took) if at_once else max(CONFIRM_SECONDS, 4 * took)
+        from ..components.launching import stop_owned
         from ..components.messages import ended, kept_settings, started
 
         option = state_option(args.state_dir, "opencode")
@@ -243,21 +293,35 @@ def launch(command, native, args, env):
         began = time.time()
         with model_memory.holding(config), watching_window(directory):
             child = subprocess.Popen(command + ["--standalone"] + native, env=child_env, cwd=workspace)
+            closed = closing_unconfirmed(child, ready, expected, patience)
+            code = 130
             try:
-                return child.wait()
+                code = child.wait()
             except KeyboardInterrupt:
-                return 130
+                pass
             finally:
-                if child.poll() is None:
-                    child.terminate()
-                    try:
-                        child.wait(timeout=5)
-                    except subprocess.TimeoutExpired:
-                        child.kill()
-                        child.wait()
+                stop_owned(child)
                 said = closing_lines(directory.glob("sessions/*/sessions.sqlite3"), began)
+                if closed():
+                    code = 1
+                    if sys.stdout.isatty():
+                        sys.stdout.write(RESET_TERMINAL)
+                        sys.stdout.flush()
+                    said = [
+                        "OpenCode was closed: the firewall's plugin did not start in it, so nothing would have been "
+                        "checked. Start it again. If this happens every time, an update of OpenCode may have changed "
+                        "how it loads plugins.",
+                        *said,
+                    ]
+                elif not confirmed(ready, expected):
+                    code = code or 1
+                    said = [
+                        "The firewall's plugin did not start in it. If you did work in it, nothing was checked.",
+                        *said,
+                    ]
                 native = last_conversation(directory, began)
                 ended(directory, native and f"coding-agent-firewall opencode resume {native}{option}", *said)
+            return code
 
 
 def main(argv):
