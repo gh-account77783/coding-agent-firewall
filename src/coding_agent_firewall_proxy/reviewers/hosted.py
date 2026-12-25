@@ -243,6 +243,8 @@ class HostedSupervisor:
             if isinstance(error, httpx.HTTPStatusError):
                 code = error.response.status_code
                 advice = {
+                    # Google answers a wrong key like this too.
+                    400: "The online service refused the request. Check the API key and the name of the model",
                     401: "The online service did not accept the API key",
                     403: "The online service does not let this API key use this model",
                     404: "The online service does not know this model. Check its exact name there, and the address",
