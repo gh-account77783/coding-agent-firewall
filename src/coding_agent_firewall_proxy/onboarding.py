@@ -29,7 +29,14 @@ from .contracts import FirewallError, input_token_limit, pass_gate
 from .programs import find, windows_tool
 from .reviewers import ollama_library as library
 from .reviewers.anthropic import ADDRESS as ANTHROPIC
-from .reviewers.factory import DEFAULT_KEY_ENVIRONMENT, FINE_TUNED_MODEL, create_reviewer, key_variable
+from .reviewers.factory import (
+    DEFAULT_KEY_ENVIRONMENT,
+    FINE_TUNED_MODEL,
+    SESSION_KEY,
+    create_reviewer,
+    key_variable,
+    session_key_missing,
+)
 from .reviewers.hosted import ANTHROPIC_HOST, endpoint
 from .reviewers.http import DIRECT
 from .tool_effects import server_pattern, server_patterns
@@ -497,6 +504,22 @@ def online_model_page(state):
     return "key"
 
 
+def type_session_key(screen):
+    """Ask for the key and keep it in this process and the agent it starts; it is written nowhere."""
+    os.environ[SESSION_KEY] = ui.text(screen, secret=True)
+
+
+def ask_session_key(config, env):
+    """Before a start: ask for a key that the user chose to type each time."""
+    if session_key_missing(config, env) and interactive():
+        body = (
+            f"For {config.get('supervisor_model')} at {config.get('supervisor_url')}. It is not shown while you type.",
+            "It is kept only until you close the agent.",
+        )
+        type_session_key(Screen("Type or paste your API key", body, back=False, saving=False))
+        env[SESSION_KEY] = os.environ[SESSION_KEY]
+
+
 def key_page(state):
     draft = state.draft
     if (draft.get("supervisor_url"), draft["supervisor_model"]) != tuple(
@@ -516,6 +539,11 @@ def key_page(state):
                 "store", "Type it now", "Your operating system's password store keeps it, so you do this only once."
             ),
             Option(
+                "session",
+                "Type it each time I start an agent",
+                "It is not saved on this computer. For a computer that is not yours, or a cloud machine.",
+            ),
+            Option(
                 "variable",
                 "Read it from an environment variable",
                 "You set it yourself in every terminal where you start your agent.",
@@ -529,6 +557,10 @@ def key_page(state):
         reference = uuid.uuid4().hex
         state.secrets[reference] = key
         draft.update(supervisor_credential_ref=reference, supervisor_key_env="", supervisor_env_file="")
+    elif choice == "session" or (choice == "keep" and session_key_missing(draft, os.environ)):
+        body = "It is not shown while you type, and it is not saved. You are asked again each time you start an agent."
+        inner(type_session_key, follow_up(1, "Type or paste your API key", body))
+        draft.update(supervisor_credential_ref="", supervisor_key_env=SESSION_KEY, supervisor_env_file="")
     elif choice == "variable":
         name = inner(
             ui.text,
@@ -537,7 +569,7 @@ def key_page(state):
                 "Which environment variable holds the key?",
                 f"Type the name of the variable, not the key. For example: {DEFAULT_KEY_ENVIRONMENT}",
             ),
-            draft.get("supervisor_key_env", ""),
+            "" if draft.get("supervisor_key_env") == SESSION_KEY else draft.get("supervisor_key_env", ""),
             check=lambda value: (
                 None
                 if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,127}", value)
@@ -593,6 +625,8 @@ def key_source(state):
         return "your operating system's password store"
     if draft.get("supervisor_env_file"):
         return f"{name} in {draft['supervisor_env_file']}"
+    if name == SESSION_KEY:
+        return "not saved, you type it each time"
     return f"{name}, " + ("set" if os.environ.get(name, "").strip() else "NOT set") + " in this terminal"
 
 
@@ -1554,7 +1588,10 @@ def resume_choice(kept, newer):
         return f"{input_token_limit(config.get('supervisor_context_limit')) // 1024}K tokens"
 
     def key(config):
-        return key_variable(config) or ("password store" if config.get("supervisor_credential_ref") else "none")
+        name = key_variable(config)
+        if name == SESSION_KEY:
+            return "typed each time"
+        return name or ("password store" if config.get("supervisor_credential_ref") else "none")
 
     lines = [
         (label, describe(kept), describe(newer))

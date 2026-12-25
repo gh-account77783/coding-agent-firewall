@@ -14,8 +14,8 @@ import subprocess
 import httpx
 
 from .contracts import FirewallError, input_token_limit
-from .onboarding import AGENTS
-from .reviewers.factory import add_arguments, create_reviewer
+from .onboarding import AGENTS, ask_session_key
+from .reviewers.factory import add_arguments, create_reviewer, session_key_missing
 from .reviewers.http import DIRECT
 from .rules import Policy
 from .model_memory import too_large
@@ -94,6 +94,12 @@ def check_reviewer(config, live):
         return line(True, "No model is used: your rules decide, and you decide about everything else")
     model = config.get("supervisor_model") or "gemma4:e4b"
     online = is_online(config)
+    if live:
+        ask_session_key(config, os.environ)
+    elif session_key_missing(config, os.environ):
+        text = f"Model {model} (online service): you type its key each time you start an agent. doctor --live tests it"
+        line(None, text)
+        return True
 
     async def run():
         async with httpx.AsyncClient(mounts=DIRECT) as client:
