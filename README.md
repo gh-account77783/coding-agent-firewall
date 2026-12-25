@@ -102,7 +102,7 @@ Setup asks where the checking model should run, or whether you want to work
 | --- | --- | --- |
 | **Privacy** | The check sends nothing out. Your coding agent still uses its own online service. | Your instructions, your policy, and the agent's exact commands and edits, also earlier ones, go to that service |
 | **Cost** | Free | The service may charge for each check |
-| **You need** | [Ollama](https://ollama.com/download), disk space and free memory | An API key for Anthropic, OpenAI, Mistral, AWS Bedrock, NVIDIA, or any other service with an OpenAI-compatible API |
+| **You need** | [Ollama](https://ollama.com/download), disk space and free memory | An API key for Anthropic, OpenAI, Mistral, AWS Bedrock, NVIDIA, Google Gemini, or any other service with an OpenAI-compatible API |
 | **Speed** | Depends on your computer; much slower without a graphics card | Depends on the service |
 
 As an example of the memory a local model needs while you work: Gemma 4 E4B uses about 4 GB of
