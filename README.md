@@ -389,7 +389,7 @@ Seeing what happens:
 
 | Command | What it does |
 | --- | --- |
-| `coding-agent-firewall claude hooks status --watch`<br>`coding-agent-firewall codex hooks status --watch`<br>`coding-agent-firewall opencode status --watch` | Shows [every decision live](#watch-every-decision-live). Without `--watch`, shows the recorded ones and ends. The command for OpenCode has no `hooks`. |
+| `coding-agent-firewall claude hooks status --watch`<br>`coding-agent-firewall codex hooks status --watch`<br>`coding-agent-firewall opencode status --watch` | Shows [every decision live](#watch-every-decision-live). Without `--watch`, shows the recorded ones and ends. |
 | `coding-agent-firewall pending` | Shows the complete action that is waiting for your answer, or else the last action. |
 | `coding-agent-firewall claude hooks list`<br>`coding-agent-firewall codex hooks list` | Lists recorded sessions. Not available for OpenCode. |
 
