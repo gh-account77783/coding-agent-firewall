@@ -157,3 +157,13 @@ def test_a_long_command_stays_on_one_line(monkeypatch, capsys):
     live_view.show((0, "allowed", "Bash: " + "git add shop.py && " * 9, "model: yes, score 1.00"))
     line = capsys.readouterr().out.rstrip("\n")
     assert len(line) < 100 and " ... " in line and line.endswith("   model: yes, score 1.00")
+
+
+def test_the_commands_of_the_other_agents_work_or_name_the_right_one(tmp_path, monkeypatch, capsys):
+    seen = []
+    monkeypatch.setattr(live_view, "follow", lambda targets, watch: seen.append(watch) or 0)
+    assert opencode(["hooks", "status", "--watch", "--state-dir", str(tmp_path)]) == 0 and seen == [True]
+    with pytest.raises(SystemExit):
+        opencode(["hooks", "list", "--state-dir", str(tmp_path)])
+    said = capsys.readouterr().err
+    assert "coding-agent-firewall opencode status" in said and "--firewall off" not in said

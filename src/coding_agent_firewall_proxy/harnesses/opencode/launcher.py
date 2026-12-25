@@ -332,6 +332,12 @@ def main(argv):
             verify_version(command)
             register_tool(command, args.state_dir)
             return 0
+        if native[:1] == ["hooks"]:  # Claude Code and Codex have their commands there.
+            if native[1:2] != ["status"]:
+                raise FirewallError(
+                    "OpenCode has no hooks commands. To see every decision: coding-agent-firewall opencode status --watch"
+                )
+            native = native[1:]
         if native[:1] == ["status"]:
             workspaces = Path(args.state_dir).expanduser().resolve() / "workspaces"
             if native[1:] == ["log"]:

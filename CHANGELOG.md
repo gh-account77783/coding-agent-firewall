@@ -18,8 +18,9 @@ All notable changes to this project are documented here. The format follows
 
 - When an online service refuses a request (HTTP 400), the message names the API key and the model as possible causes.
   Google answers a wrong key this way.
-- The README's command table shows the exact command for each agent where they differ, such as
-  `opencode status --watch` without `hooks`.
+- `opencode hooks status --watch` opens the live view, as for Claude Code and Codex. Before, it ended with an error that
+  did not name the right command, `opencode status --watch`.
+- The README's command table shows the exact command for each agent where they differ.
 
 ## [0.3.5] - 2026-12-25
 
