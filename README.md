@@ -12,6 +12,8 @@ compared with what you asked for *before* it runs.
 - Your rules forbid it: it is blocked.
 - It is doubtful: **you** are asked, in the same terminal.
 
+https://github.com/user-attachments/assets/ca091516-e356-4cab-835a-7fbdf9cb06db
+
 For example, you ask for a commit, and the agent also wants to push it to `main`:
 
 ![The firewall's question in Claude Code: "Run Bash: git push origin main? Model: no, score 0.00. The user only asked to commit the README change, not to push it to origin." Below it are Accept and Decline, and Decline is selected.](documentation/images/ask-claude-code.png)
