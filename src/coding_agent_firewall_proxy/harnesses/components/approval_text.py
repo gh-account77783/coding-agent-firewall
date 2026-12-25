@@ -155,6 +155,15 @@ def verdict_lines(saved, limit=REASON_LIMIT):
     return [model_answer(saved, limit, cause)]
 
 
+def origin_label(saved):
+    """What stands before "Run": which subagent asks, and the folder if it is not the project folder itself."""
+    folder = str(saved.get("folder") or "")
+    if len(folder) > 40:  # The end says which one it is.
+        folder = "..." + folder[-37:]
+    where = "[in " + printable(folder).replace("[", "(").replace("]", ")") + "] " if folder else ""
+    return agent_label(saved) + where
+
+
 def agent_label(saved):
     """Marks an action a subagent proposed, so the human knows who is asking."""
     if not saved.get("agent_id"):
@@ -227,7 +236,7 @@ def telling(lines):
 
 def headline(saved, actions, limit=SUMMARY_LIMIT, sized=False):
     """(the line that says what will run, whether it shows everything)."""
-    label = agent_label(saved) + "Run "
+    label = origin_label(saved) + "Run "
     room = limit - len(label) - 3 if sized else limit
     summaries = [action_summary(action, saved.get("workspace"), room, sized) for action in actions]
     return label + "; ".join(text for text, _ in summaries) + "?", len(summaries) == 1 and summaries[0][1]
@@ -255,14 +264,14 @@ def short_question(saved, actions, client, window=(80, 24)):
     if offered:
         rows, whole = excerpt(lines, room - 2, width)
         if whole and room > 4:
-            return [f"{agent_label(saved)}Run {names}?", *rows, *verdict], True
+            return [f"{origin_label(saved)}Run {names}?", *rows, *verdict], True
     if paged:
         room -= 1 + (not more)
         if room < 3:  # A small window: the action comes first, and the whole reason is one answer away.
             verdict = [clip(line, width - 3) for line in verdict]
             room = window[1] - taken - 4 - len(verdict)
     rows, whole = excerpt(lines, room if paged else min(room - 1 - rows_of(hint, width), 12), width)
-    return [f"{agent_label(saved)}Run {names}?", *rows, *([] if whole or paged else [hint]), *verdict], False
+    return [f"{origin_label(saved)}Run {names}?", *rows, *([] if whole or paged else [hint]), *verdict], False
 
 
 def whole_action(saved, window=(80, 24)):
@@ -277,7 +286,7 @@ def whole_action(saved, window=(80, 24)):
     if shown and reason == verdict_lines(saved):
         return []
     names = "; ".join(str(action.get("name", "tool")) for action in actions)
-    lines = [*reason, f"{agent_label(saved)}Run {names}?"]
+    lines = [*reason, f"{origin_label(saved)}Run {names}?"]
     rows = [row for line in lines for row in textwrap.wrap(line, width) or [""]]
     rows += folded(full_action(actions), width)
     size = max(3, window[1] - taken - 4)

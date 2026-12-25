@@ -74,6 +74,9 @@ Mode and from [subagents](harnesses.md#subagents). Shell commands appear as `Bas
 `apply_patch`, so use these names in your rules. Actions are checked one at a time: an earlier
 action may already have run when a later one is blocked.
 
+A command may run in any subfolder of the project; the question then starts with the folder, such as
+`[in src] Run Bash: npm test?`. A command that would run outside of the folder you started in is refused.
+
 Not checked:
 
 - Text that Codex types into a program that is already running (`write_stdin`).

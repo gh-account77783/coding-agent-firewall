@@ -211,6 +211,57 @@ def test_unknown_effects_need_human_and_expire(setup):
         adapter.close()
 
 
+def test_a_command_may_run_in_a_subfolder_and_the_question_names_it(setup, tmp_path):
+    """Codex 0.180 reports the folder of the command, not the one it was started in."""
+    seen, folder = [], tmp_path / "new playground"
+    folder.mkdir()
+
+    class Reviewer:
+        deployment = {}
+
+        async def review(self, messages):
+            seen.append(json.dumps(messages))
+            return Review("BLOCK", "Not asked for.", 0.1)
+
+    async def deny(saved):
+        seen.append(saved["question"])
+        return "denied"
+
+    async def go():
+        adapter = HookAdapter(setup, Reviewer(), deny)
+        await prompt(adapter, setup)
+        own = event(setup, tool_input={"command": "node engine.test.cjs"}, cwd=str(folder))
+        await adapter.process(own)
+        with pytest.raises(FirewallError, match="outside of the project folder"):
+            await adapter.process(event(setup, tool_use_id="call-two", cwd=str(tmp_path.parent)))
+        adapter.close()
+
+    asyncio.run(go())
+    model, question = seen
+    assert "new playground" in model  # The model judges a relative path by the folder it runs in.
+    assert question.startswith("[in new playground] Run Bash: node engine.test.cjs?")
+
+
+def test_paths_count_from_the_folder_of_the_command(setup, tmp_path):
+    (tmp_path / "sub").mkdir()
+    allow = [{"tool": "view_image", "kind": "function", "path": {"scope": "workspace"}}]
+    Path(setup["rules"]).write_text(json.dumps({"version": 2, "allow": allow, "ask": [], "deny": []}))
+    reviewer = Reviewer()
+    adapter = HookAdapter(setup, reviewer)
+
+    async def go():
+        await prompt(adapter, setup)
+        for number, (path, calls) in enumerate((("../a.png", 0), ("../../a.png", 1))):  # in the project, outside of it
+            own = {"tool_name": "view_image", "tool_input": {"path": path}, "tool_use_id": f"p{number}"}
+            await adapter.process(event(setup, cwd=str(tmp_path / "sub"), **own))
+            assert reviewer.calls == calls
+
+    try:
+        asyncio.run(go())
+    finally:
+        adapter.close()
+
+
 def test_no_instruction_or_wrong_session_cannot_release(setup):
     rule(setup, "allow")
     adapter = HookAdapter(setup, Reviewer())

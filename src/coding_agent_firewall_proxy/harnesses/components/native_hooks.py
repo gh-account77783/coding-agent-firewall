@@ -93,9 +93,6 @@ class Profile:
     # (with a delegation contract); each subagent tool call then reaches the same
     # PreToolUse hook with agent_id and is checked on its own.
     delegation: frozenset
-    # Claude Code reports the agent's current directory, which may be a
-    # subdirectory of the workspace; Codex reports the launch directory.
-    cwd_inside_workspace: bool
     # Claude Code delivers subagent reports and notices to the main agent as prompts.
     agent_prompts: bool
     # Claude Code can do the work of a message under a new turn that no prompt event announced.
@@ -129,7 +126,6 @@ CODEX = Profile(
     explicit_allow=False,
     turn_key="turn_id",
     delegation=delegation_names("codex"),
-    cwd_inside_workspace=False,
     agent_prompts=False,
     late_turns=False,
     greets=False,
@@ -152,7 +148,6 @@ CLAUDE = Profile(
     explicit_allow=True,
     turn_key="prompt_id",
     delegation=delegation_names("claude"),
-    cwd_inside_workspace=True,
     agent_prompts=True,
     late_turns=True,
     greets=True,
@@ -241,8 +236,8 @@ def action_for(data):
 
 
 def policy_for(config, cwd=None):
-    # bind() verifies every event's cwd is the workspace (Codex) or inside it
-    # (Claude Code), so relative tool paths resolve against that directory.
+    # bind() verifies that every event's cwd is the workspace or inside it, so relative tool paths resolve against
+    # that directory.
     return Policy.load(
         Path(config["rules"]) if config.get("rules") else None,
         Path(config["policy"]) if config.get("policy") else None,
@@ -256,6 +251,12 @@ def policy_for(config, cwd=None):
 def _inside(path, root):
     path, root = Path(path).resolve(), Path(root).resolve()
     return path == root or root in path.parents
+
+
+def _below(path, root):
+    """The folder an action runs in, as seen from the project folder; empty for the project folder itself."""
+    relative = str(Path(path).resolve().relative_to(Path(root).resolve()))
+    return "" if relative == "." else relative
 
 
 @dataclass(frozen=True)
@@ -312,19 +313,20 @@ class HookAdapter:
     def bind(self, data):
         cwd = data.get("cwd")
         workspace = self.config["workspace"]
-        cwd_ok = isinstance(cwd, str) and (
-            _inside(cwd, workspace)
-            if self.profile.cwd_inside_workspace
-            else Path(cwd).resolve() == Path(workspace).resolve()
-        )
         if (
             data.get("hook_event_name") not in self.profile.events
             or not isinstance(data.get("session_id"), str)
             or not data["session_id"]
             or len(data["session_id"]) > 256
-            or not cwd_ok
+            or not isinstance(cwd, str)
         ):
             raise FirewallError("Native hook event/session/workspace identity is invalid.")
+        # Claude Code reports the agent's current folder, Codex (since 0.180 at the latest) the folder of the command.
+        if not _inside(cwd, workspace):
+            raise FirewallError(
+                f"This would run in {cwd}, outside of the project folder {workspace}, where the firewall does not work. "
+                "Run it from the project folder, or ask the user to start the firewall in a folder that contains both."
+            )
         self.store.bind_harness(self.session, self.profile.provider, data["session_id"])
         if data["hook_event_name"] not in TURNLESS:
             if not isinstance(data.get("turn_id"), str) or not data["turn_id"]:
@@ -702,6 +704,7 @@ class HookAdapter:
                 "two_step": self.two_step,
                 "approval_transport": "mcp_input_required" if self.two_step else "mcp_elicitation",
                 "workspace": data["cwd"],
+                "folder": _below(data["cwd"], self.config["workspace"]),
                 "session_choice": offered,
                 **asked,
                 **approval_feedback(review),
