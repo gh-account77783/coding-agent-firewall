@@ -92,7 +92,7 @@ def started(config, watch, *extra, untrusted=""):
         "",
         *([untrusted, ""] if untrusted else []),
         *([problem, ""] if problem else []),
-        f"{'Once they are trusted' if untrusted else 'The firewall is on'}: {who}.",
+        f"{'Once they are trusted' if untrusted else 'Starting with the firewall'}: {who}.",
         *(["Your instructions and the agent's exact actions are sent there."] if online else []),
         f"It asks you {when_it_asks(config)}. The question opens here, in this terminal.",
         *extra,
