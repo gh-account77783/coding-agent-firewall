@@ -1,5 +1,6 @@
 """Native Codex hook integration with documented native failure limitations."""
 
+import os
 from pathlib import Path
 import re
 import sys
@@ -9,7 +10,7 @@ import uuid
 
 from .hooks import hook_environment, hook_overrides
 from ..components.messages import ended, kept_settings, started
-from ..components.native_hooks import CODEX
+from ..components.native_hooks import CODEX, SERVER_NAME
 from ..components.records import remember_root
 from ..components.session_summary import closing_lines
 from ... import model_memory
@@ -70,6 +71,68 @@ def _toml(text):
         return None
 
 
+def user_files(native_args, env):
+    """The user's own Codex settings files for this launch: config.toml and the one of a chosen profile."""
+    home = Path(env.get("CODEX_HOME") or Path.home() / ".codex")
+    profile = None
+    for index, arg in enumerate(native_args):
+        if arg == "--":
+            break
+        if arg in {"-p", "--profile"} and index + 1 < len(native_args):
+            profile = native_args[index + 1]
+        elif arg.startswith("--profile="):
+            profile = arg.split("=", 1)[1]
+    return [home / "config.toml"] + ([home / f"{profile}.config.toml"] if profile else [])
+
+
+def requirements_file():
+    """What an organization demands of Codex on this computer."""
+    if sys.platform == "win32":
+        return Path(os.environ.get("ProgramData") or r"C:\ProgramData") / "OpenAI" / "Codex" / "requirements.toml"
+    return Path("/etc/codex/requirements.toml")
+
+
+def settings_conflict(native_args, env, workspace):
+    """Why the firewall must not or cannot work beside these Codex settings, or None. Its launch would switch hooks on
+    again that the user switched off, and would replace an MCP server that has the firewall's name."""
+
+    def lines(path):
+        try:
+            return path.read_text(encoding="utf-8-sig")
+        except (OSError, ValueError):
+            return ""
+
+    rules = requirements_file()
+    if re.search(r"^\s*allow_managed_hooks_only\s*=\s*true\b", lines(rules), re.M):
+        return (
+            f"Your organization allows only its own hooks in Codex ({rules}), so the firewall could not check anything. "
+            "Ask your administrator."
+        )
+    off = None
+    for path in (*user_files(native_args, env), Path(workspace) / ".codex" / "config.toml"):
+        text = lines(path)
+        data = _toml(text)
+        if data is None:  # Python 3.10 has no reader for TOML, or the file has a mistake.
+            named = re.search(rf'^\s*\[\s*mcp_servers\s*\.\s*["\']?{SERVER_NAME}["\']?\s*[\].]', text, re.M)
+            switch = re.search(r"^\s*(?:features\s*\.\s*)?hooks\s*=\s*(true|false)\b", text, re.M)
+            hooks = switch and switch[1] == "true"
+        else:
+            servers, features = data.get("mcp_servers"), data.get("features")
+            named = isinstance(servers, dict) and SERVER_NAME in servers
+            hooks = features.get("hooks") if isinstance(features, dict) else None
+        if named:
+            return (
+                f"An MCP server named {SERVER_NAME!r} is defined in {path}. That name is reserved for the firewall's "
+                "review server; remove or rename that entry."
+            )
+        if hooks is not None:
+            off = None if hooks else path  # The last file that says anything about it decides, as in Codex.
+    return off and (
+        f"Hooks are switched off for Codex in {off} (features.hooks). The firewall needs hooks, and switching them on "
+        "would start your other hooks too. Remove that setting to use the firewall."
+    )
+
+
 def approval_routing(native_args, env):
     """Display-only view of the user's own Codex approval routing.
 
@@ -79,17 +142,8 @@ def approval_routing(native_args, env):
     reads config.toml, a --profile overlay and -c overrides; organization-managed
     requirements are not visible here. Returns banner lines.
     """
-    home = Path(env.get("CODEX_HOME") or Path.home() / ".codex")
     layers = []
-    profile = None
-    for index, arg in enumerate(native_args):
-        if arg == "--":
-            break
-        if arg in {"-p", "--profile"} and index + 1 < len(native_args):
-            profile = native_args[index + 1]
-        elif arg.startswith("--profile="):
-            profile = arg.split("=", 1)[1]
-    for path in [home / "config.toml"] + ([home / f"{profile}.config.toml"] if profile else []):
+    for path in user_files(native_args, env):
         try:
             data = _toml(path.read_text(encoding="utf-8"))
         except OSError:
@@ -147,6 +201,8 @@ def launch_hooks(command, args, native_args, env):
         raise FirewallError(
             "This conversation belongs to the retired gateway. Start a new native-hook conversation; the old journal is preserved."
         )
+    if conflict := settings_conflict(native_args, env, manifest["workspace"]):
+        raise FirewallError(conflict)
     settings = settings_for(args, manifest, env)
     Policy.load(
         Path(settings["FIREWALL_RULES"]) if settings["FIREWALL_RULES"] else None,

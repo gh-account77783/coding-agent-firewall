@@ -187,6 +187,48 @@ def reserved_server_owners(workspace, env):
     return owners
 
 
+def managed_folder():
+    """Where an organization puts Claude Code's managed settings on this computer."""
+    if sys.platform == "win32":
+        return Path(os.environ.get("ProgramFiles") or r"C:\Program Files") / "ClaudeCode"
+    return Path("/Library/Application Support/ClaudeCode" if sys.platform == "darwin" else "/etc/claude-code")
+
+
+def hooks_refused(workspace, env):
+    """Why the firewall's hooks must not or cannot run here, or None. Its launch would switch hooks on again that the
+    user switched off, the firewall's and all others; and under a managed policy they would silently not run.
+    A policy that comes from a server cannot be seen from here."""
+
+    def read(path):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    folder = managed_folder()
+    for path in (folder / "managed-settings.json", *sorted((folder / "managed-settings.d").glob("*.json"))):
+        data = read(path)
+        if data.get("allowManagedHooksOnly") is True or data.get("disableAllHooks") is True:
+            return (
+                f"Your organization allows only its own hooks in Claude Code ({path}), so the firewall could not check "
+                "anything. Ask your administrator."
+            )
+    project = Path(workspace) / ".claude"
+    home = Path(env.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+    # The first file that says anything about it decides, as in Claude Code.
+    for path in (project / "settings.local.json", project / "settings.json", home / "settings.json"):
+        choice = read(path).get("disableAllHooks")
+        if choice is True:
+            return (
+                f"Hooks are switched off for Claude Code in {path} (disableAllHooks). The firewall needs hooks, and "
+                "switching them on would start your other hooks too. Remove that setting to use the firewall."
+            )
+        if choice is not None:
+            break
+    return None
+
+
 def _same(a, b):
     return os.path.normcase(os.path.normpath(a)) == os.path.normcase(os.path.normpath(b))
 
@@ -220,6 +262,8 @@ def run(command, args, native_args, env, name, directory, workspace, manifest):
             f"An MCP server named {SERVER_NAME!r} is defined in " + ", ".join(owners) + ". "
             "That name is reserved for the firewall's review server; remove or rename that entry."
         )
+    if refused := hooks_refused(workspace, env):
+        raise FirewallError(refused)
     settings = settings_for(args, manifest, env)
     Policy.load(
         Path(settings["FIREWALL_RULES"]) if settings["FIREWALL_RULES"] else None,
@@ -338,6 +382,8 @@ def main(argv):
                 raise FirewallError(
                     f"An MCP server named {SERVER_NAME!r} is defined in " + ", ".join(owners) + "; remove or rename it."
                 )
+            if refused := hooks_refused(str(Path.cwd().resolve()), env):
+                raise FirewallError(refused)
             for line in check_configuration(args, env):
                 print(line)
             return 0
