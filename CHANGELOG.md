@@ -4,6 +4,18 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.5] - 2026-12-25
+
+### Fixed
+
+- **`opencode mini` and `opencode run` could work without any check, although the firewall said it was on.** These two
+  modes of OpenCode take their folder from the variable `PWD`. If it named another folder than the one the firewall had
+  checked, for example because the project was opened through a link in Git Bash, or with `--workspace`, OpenCode went on
+  without the firewall's plugin: nothing asked and nothing was recorded. OpenCode now gets the right folder. If it
+  still works in another one, the plugin blocks every action and says why. OpenCode's normal window, Claude Code and Codex
+  did not show this. Found in 0.3.4; earlier versions start OpenCode in the same way.
+- The README's link to pipx works again.
+
 ## [0.3.4] - 2026-12-24
 
 ### Fixed
