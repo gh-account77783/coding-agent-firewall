@@ -61,6 +61,7 @@ SERVICES = {
     "Mistral": "https://api.mistral.ai/v1",
     "AWS Bedrock": BEDROCK,
     "NVIDIA": "https://integrate.api.nvidia.com/v1",
+    "Google Gemini": "https://generativelanguage.googleapis.com/v1beta/openai",
 }
 # Offered for the Anthropic API; any other Claude model can be typed.
 CLAUDE_MODELS = ("claude-haiku-5-5", "claude-opus-5-6", "claude-sonnet-5-6")

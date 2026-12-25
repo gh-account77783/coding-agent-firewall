@@ -281,6 +281,7 @@ def test_a_claude_model_asks_whether_its_yes_is_enough(monkeypatch, typed):
         ("OpenAI", None, "https://api.openai.com/v1"),
         ("Mistral", None, "https://api.mistral.ai/v1"),
         ("NVIDIA", None, "https://integrate.api.nvidia.com/v1"),
+        ("Google Gemini", None, "https://generativelanguage.googleapis.com/v1beta/openai"),
         ("AWS Bedrock", "eu-west-1", "https://bedrock-mantle.eu-west-1.api.aws/v1"),
     ],
 )
