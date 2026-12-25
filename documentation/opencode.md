@@ -70,7 +70,7 @@ an earlier action may already have run when a later one is blocked.
   trust.
 
 Before your session starts, the firewall checks that its plugin is really loaded. If not,
-OpenCode does not start.
+OpenCode does not start. If OpenCode then works in another folder than the one that was checked, every action is blocked.
 
 One firewall process answers all events of an OpenCode server. If it ends, the action that is waiting
 for it is blocked, and the next event starts a new one.
