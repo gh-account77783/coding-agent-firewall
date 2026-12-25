@@ -69,18 +69,17 @@ export function helper(config, deadline = 195000) {  // review 180 s + margin
   return send;
 }
 
-// OpenCode goes on without a plugin whose setup fails. In a folder the firewall does not protect,
-// the plugin therefore stays and refuses every tool.
-async function refuseAll(ctx, config) {
-  const hook = await ctx.tool.hook("execute.before", async () => {
-    throw new Error(`The firewall protects ${config.workspace}, but OpenCode works in ${ctx.location?.directory}. ` +
-      "Nothing runs here. Tell the user to close OpenCode and start it again in the folder of the project.");
-  });
+// OpenCode goes on without a plugin whose setup fails. Where the firewall cannot work, the plugin
+// therefore stays and refuses every tool.
+async function refuseAll(ctx, reason) {
+  const hook = await ctx.tool.hook("execute.before", async () => { throw new Error(reason); });
   return async () => { await hook.dispose(); };
 }
 
 export async function setup(ctx, config, send = helper(config)) {
-  if (ctx.location?.directory !== config.workspace && typeof ctx.tool?.hook === "function") return refuseAll(ctx, config);
+  if (ctx.location?.directory !== config.workspace && typeof ctx.tool?.hook === "function")
+    return refuseAll(ctx, `The firewall protects ${config.workspace}, but OpenCode works in ${ctx.location?.directory}. ` +
+      "Nothing runs here. Tell the user to close OpenCode and start it again in the folder of the project.");
   requireSurface(ctx, config, ["session.hook", "session.get", "permission.hook", "tool.hook"], "server");
   if (config.native_choice_forms)
     requireSurface(ctx, config, ["rpc.register", "event.subscribe", "permission.assert"], "approval forms");
@@ -291,7 +290,12 @@ export async function setup(ctx, config, send = helper(config)) {
 export default {
   id: "coding-agent-firewall",
   async setup(ctx) {
-    const config = JSON.parse(readFileSync(process.env.CODING_AGENT_FIREWALL_OPENCODE_CONFIG, "utf8"));
-    return setup(ctx, config);
+    try {
+      return await setup(ctx, JSON.parse(readFileSync(process.env.CODING_AGENT_FIREWALL_OPENCODE_CONFIG, "utf8")));
+    } catch (error) {
+      if (typeof ctx.tool?.hook !== "function") throw error;
+      return refuseAll(ctx, `The firewall could not start in this session (${error?.message ?? error}), so nothing ` +
+        "runs. Tell the user to close OpenCode and start it again with the firewall.");
+    }
   },
 };

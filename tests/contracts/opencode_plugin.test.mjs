@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { setup } from "../../src/coding_agent_firewall_proxy/harnesses/opencode/plugin/index.mjs";
+import plugin, { setup } from "../../src/coding_agent_firewall_proxy/harnesses/opencode/plugin/index.mjs";
 
 function fixture({ effect = "ask", reply = "once", auto = false, fail = false } = {}) {
   const hooks = {}, calls = [];
@@ -51,6 +51,29 @@ test("newer version cannot hide a missing tool interception interface", async ()
   const f = fixture(); f.ctx.app.version = "2.9.0";
   delete f.ctx.tool.hook;
   await assert.rejects(setup(f.ctx, { workspace: "fixture" }, f.send), /tool.hook/);
+});
+
+test("a plugin that cannot start stays and refuses every tool", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "firewall-")), path = join(folder, "config.json"), ready = join(folder, "ready.json");
+  const before = process.env.CODING_AGENT_FIREWALL_OPENCODE_CONFIG;
+  process.env.CODING_AGENT_FIREWALL_OPENCODE_CONFIG = path;
+  try {
+    for (const config of [JSON.stringify({ workspace: "fixture", ready_path: ready }), "not json"]) {
+      writeFileSync(path, config);
+      const f = fixture({ effect: "allow" });
+      delete f.ctx.session.hook;   // as after an update of OpenCode
+      const cleanup = await plugin.setup(f.ctx);
+      await assert.rejects(f.hooks["execute.before"]({ sessionID: "s1", messageID: "m1", id: "c1", tool: "shell",
+        input: { command: "echo hi" } }), /could not start in this session.*nothing runs/s);
+      assert.equal(existsSync(ready), false);   // so the launcher closes OpenCode
+      await cleanup();
+      delete f.ctx.tool.hook;
+      await assert.rejects(plugin.setup(f.ctx));   // no way to refuse: only the launcher can act
+    }
+  } finally {
+    if (before === undefined) delete process.env.CODING_AGENT_FIREWALL_OPENCODE_CONFIG;
+    else process.env.CODING_AGENT_FIREWALL_OPENCODE_CONFIG = before;
+  }
 });
 
 test("in another folder than the one the firewall protects, no tool runs", async () => {
