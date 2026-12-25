@@ -138,7 +138,7 @@ With [uv](https://docs.astral.sh/uv/getting-started/installation/):
 uv tool install coding-agent-firewall
 ```
 
-or with [pipx](https://pipx.pypa.io/stable/installation/):
+or with [pipx](https://pipx.pypa.io/stable/how-to/install-pipx.html):
 
 ```shell
 pipx install coding-agent-firewall
