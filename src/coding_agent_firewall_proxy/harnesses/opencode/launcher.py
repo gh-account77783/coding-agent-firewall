@@ -211,6 +211,8 @@ def launch(command, native, args, env):
         **env,
         "OPENCODE_CONFIG_CONTENT": json.dumps(content),
         "CODING_AGENT_FIREWALL_OPENCODE_CONFIG": str(path),
+        # `mini` and `run` work in PWD, not in cwd. A shell can leave it at another folder, or at a link.
+        "PWD": str(workspace),
     }
     with run_lock(directory):
         save(path, config)

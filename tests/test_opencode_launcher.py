@@ -68,6 +68,35 @@ def test_native_settings_and_registration_gate(tmp_path, monkeypatch, native, ex
     assert not (tmp_path / "opencode.json").exists()
 
 
+def test_opencode_works_in_the_folder_that_is_protected(tmp_path, monkeypatch):
+    """`opencode mini` and `opencode run` follow PWD, which a shell may have left at another folder or at a link."""
+    started = []
+
+    def check(command, **kwargs):
+        if "--version" in command:
+            return SimpleNamespace(returncode=0, stdout="opencode v2.2.5\n")
+        started.append(kwargs)
+        config = json.loads(Path(kwargs["env"]["CODING_AGENT_FIREWALL_OPENCODE_CONFIG"]).read_text())
+        ready = {"nonce": config["nonce"], "version": launcher.VERSION, "workspace": config["workspace"]}
+        launcher.save(Path(config["ready_path"]), ready)
+        return SimpleNamespace(returncode=0)
+
+    def popen(command, **kwargs):
+        started.append(kwargs)
+        return SimpleNamespace(wait=lambda: 0, poll=lambda: 0)
+
+    monkeypatch.setattr(launcher.subprocess, "run", check)
+    monkeypatch.setattr(launcher.subprocess, "Popen", popen)
+    project = tmp_path / "project"
+    project.mkdir()
+    args = arguments(tmp_path)
+    args.workspace = str(project)
+    assert launcher.launch(["fixture-exe"], ["mini"], args, {"PWD": str(tmp_path)}) == 0
+    assert [(kwargs["cwd"], kwargs["env"]["PWD"]) for kwargs in started] == [
+        (project.resolve(), str(project.resolve()))
+    ] * 2
+
+
 def test_missing_plugin_never_launches_coding_client(tmp_path, monkeypatch):
     monkeypatch.setattr(
         launcher.subprocess, "run", lambda cmd, **kw: SimpleNamespace(returncode=0, stdout="opencode v2.2.5\n")
