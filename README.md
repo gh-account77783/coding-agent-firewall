@@ -12,7 +12,7 @@ compared with what you asked for *before* it runs.
 - Your rules forbid it: it is blocked.
 - It is doubtful: **you** are asked, in the same terminal.
 
-https://github.com/user-attachments/assets/ca091516-e356-4cab-835a-7fbdf9cb06db
+https://github.com/user-attachments/assets/67a2479e-83df-4928-9b4f-fe22d4677741
 
 For example, you ask for a commit, and the agent also wants to push it to `main`:
 
