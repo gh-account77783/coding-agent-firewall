@@ -16,6 +16,6 @@ readme = (Path(__file__).parent / "README.md").read_text(encoding="utf-8")
 readme = readme.replace("](documentation/images/", f"]({IMAGES}")
 video = r"^(https://github\.com/user-attachments/assets/[0-9a-f-]+)$"
 setup(
-    long_description=re.sub(video, r"[Watch the video (77 seconds)](\1)", readme, flags=re.M),
+    long_description=re.sub(video, r"[Watch the video (2 min 20 s)](\1)", readme, flags=re.M),
     long_description_content_type="text/markdown",
 )
