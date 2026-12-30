@@ -16,6 +16,9 @@ identifiers:
     value: "10.5281/zenodo.25322848"
     description: "All versions"
   - type: doi
+    value: "10.5281/zenodo.25639027"
+    description: "Version 0.3.6"
+  - type: doi
     value: "10.5281/zenodo.25417379"
     description: "Version 0.2.1"
   - type: doi
